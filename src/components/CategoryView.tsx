@@ -8,7 +8,15 @@ import {
   Briefcase, 
   Compass, 
   Calendar,
-  Layers
+  Layers,
+  FileText,
+  Award,
+  GraduationCap,
+  Landmark,
+  CheckSquare,
+  BookOpen,
+  School,
+  Cpu
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { CategoryType } from '../types';
@@ -27,6 +35,63 @@ export const CategoryView: React.FC<CategoryViewProps> = ({ category }) => {
   const [searchFilter, setSearchFilter] = useState('');
   const [selectedScope, setSelectedScope] = useState<'All' | 'Bihar' | 'Central'>('All');
   const [sortBy, setSortBy] = useState<'newest' | 'closing-soon'>('newest');
+
+  const getCategory3DIcon = (catId: CategoryType) => {
+    switch (catId) {
+      case 'jobs':
+        return {
+          icon: <Briefcase className="w-7 h-7 text-white drop-shadow-xs" />,
+          bg: 'from-blue-600 to-indigo-800 shadow-blue-500/40'
+        };
+      case 'admit-card':
+        return {
+          icon: <FileText className="w-7 h-7 text-white drop-shadow-xs" />,
+          bg: 'from-orange-500 to-amber-600 shadow-orange-500/40'
+        };
+      case 'results':
+        return {
+          icon: <Award className="w-7 h-7 text-white drop-shadow-xs" />,
+          bg: 'from-emerald-500 to-green-700 shadow-emerald-500/40'
+        };
+      case 'scholarships':
+        return {
+          icon: <GraduationCap className="w-7 h-7 text-white drop-shadow-xs" />,
+          bg: 'from-purple-600 to-violet-800 shadow-purple-500/40'
+        };
+      case 'schemes':
+        return {
+          icon: <Landmark className="w-7 h-7 text-white drop-shadow-xs" />,
+          bg: 'from-amber-400 to-yellow-600 shadow-amber-500/40'
+        };
+      case 'bihar':
+        return {
+          icon: <Compass className="w-7 h-7 text-white drop-shadow-xs" />,
+          bg: 'from-rose-500 to-red-700 shadow-rose-500/40'
+        };
+      case 'answer-key':
+        return {
+          icon: <CheckSquare className="w-7 h-7 text-white drop-shadow-xs" />,
+          bg: 'from-pink-500 to-fuchsia-700 shadow-pink-500/40'
+        };
+      case 'education':
+        return {
+          icon: <BookOpen className="w-7 h-7 text-white drop-shadow-xs" />,
+          bg: 'from-cyan-500 to-blue-700 shadow-cyan-500/40'
+        };
+      case 'university':
+        return {
+          icon: <School className="w-7 h-7 text-white drop-shadow-xs" />,
+          bg: 'from-indigo-600 to-blue-900 shadow-indigo-500/40'
+        };
+      default:
+        return {
+          icon: <Sparkles className="w-7 h-7 text-white drop-shadow-xs" />,
+          bg: 'from-blue-600 to-indigo-600 shadow-blue-500/40'
+        };
+    }
+  };
+
+  const categoryIconData = getCategory3DIcon(category);
 
   // Filter posts
   const categoryPosts = posts.filter(post => {
@@ -73,29 +138,36 @@ export const CategoryView: React.FC<CategoryViewProps> = ({ category }) => {
       </nav>
 
       {/* Category Header Banner */}
-      <div className="bg-gradient-to-r from-blue-50 via-indigo-50 to-slate-50 dark:from-slate-850 dark:via-slate-900 dark:to-slate-850 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 sm:p-8 space-y-3">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <div className="flex items-center gap-2 mb-1">
-              <span className={`px-2.5 py-0.5 rounded-lg text-xs font-bold border ${categoryInfo?.badgeBg || 'bg-blue-100 text-blue-800'}`}>
-                {isHindi ? categoryInfo?.labelHi : categoryInfo?.labelEn}
-              </span>
-              <span className="text-xs text-slate-500 font-semibold">
-                {categoryPosts.length} {isHindi ? 'उपलब्ध अपडेट्स' : 'Active Listings'}
-              </span>
+      <div className="bg-gradient-to-r from-blue-50/80 via-indigo-50/50 to-slate-50 dark:from-slate-850 dark:via-slate-900 dark:to-slate-850 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 sm:p-8 space-y-4 shadow-sm">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-5">
+          <div className="flex items-start sm:items-center gap-4">
+            <div className={`relative w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-gradient-to-br ${categoryIconData.bg} text-white flex items-center justify-center shadow-lg shrink-0 border border-white/20`}>
+              <div className="absolute inset-x-2 top-0.5 h-4 bg-gradient-to-b from-white/40 to-transparent rounded-t-xl pointer-events-none" />
+              {categoryIconData.icon}
             </div>
 
-            <h1 className="text-xl sm:text-3xl font-black text-slate-900 dark:text-white">
-              {isHindi ? categoryInfo?.labelHi : categoryInfo?.labelEn}
-            </h1>
-            <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 mt-1 max-w-2xl font-medium">
-              {isHindi ? categoryInfo?.descriptionHi : categoryInfo?.descriptionEn}
-            </p>
+            <div>
+              <div className="flex items-center gap-2 mb-1 flex-wrap">
+                <span className={`px-2.5 py-0.5 rounded-lg text-xs font-bold border ${categoryInfo?.badgeBg || 'bg-blue-100 text-blue-800'}`}>
+                  {isHindi ? categoryInfo?.labelHi : categoryInfo?.labelEn}
+                </span>
+                <span className="text-xs text-slate-500 dark:text-slate-400 font-semibold">
+                  {categoryPosts.length} {isHindi ? 'सत्यापित अपडेट्स 2026' : 'Verified 2026 Updates'}
+                </span>
+              </div>
+
+              <h1 className="text-xl sm:text-3xl font-black text-slate-900 dark:text-white">
+                {isHindi ? categoryInfo?.labelHi : categoryInfo?.labelEn}
+              </h1>
+              <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 mt-1 max-w-2xl font-medium">
+                {isHindi ? categoryInfo?.descriptionHi : categoryInfo?.descriptionEn}
+              </p>
+            </div>
           </div>
 
           <button
             onClick={navigateToHome}
-            className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-50 transition-colors self-start sm:self-auto cursor-pointer"
+            className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-750 transition-colors self-start sm:self-auto cursor-pointer shadow-2xs"
           >
             <ArrowLeft className="w-4 h-4" />
             <span>{isHindi ? 'सभी श्रेणियां' : 'All Updates'}</span>

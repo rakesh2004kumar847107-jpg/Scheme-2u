@@ -98,6 +98,8 @@ export interface ApplicationFee {
   scFee?: string;
   stFee?: string;
   scStPwd?: string;
+  pwbdFee?: string;
+  pwdFee?: string;
   female?: string;
   paymentMode?: string;
   feeExemptionNote?: string;
@@ -269,6 +271,9 @@ export interface PostItem {
   faqs?: FaqItem[];
   tags?: string[];
   seoKeywords?: string[];
+  customBannerImage?: string;
+  bannerType?: 'dynamic' | 'custom';
+  customBannerTitle?: string;
 }
 
 export type PolicyPageType = 

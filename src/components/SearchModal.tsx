@@ -9,7 +9,7 @@ export const SearchModal: React.FC = () => {
     setIsSearchModalOpen, 
     posts, 
     navigateToPost, 
-    navigateToCategory 
+    setActiveView 
   } = useApp();
   const [query, setQuery] = useState('');
   const isHindi = language === 'hi';
@@ -31,15 +31,28 @@ export const SearchModal: React.FC = () => {
 
   if (!isSearchModalOpen) return null;
 
-  const results = query.trim()
-    ? posts.filter(p => 
-        p.titleEn.toLowerCase().includes(query.toLowerCase()) ||
-        p.titleHi.toLowerCase().includes(query.toLowerCase()) ||
-        p.organizationEn.toLowerCase().includes(query.toLowerCase()) ||
-        p.organizationHi.toLowerCase().includes(query.toLowerCase()) ||
-        p.tags.some(t => t.toLowerCase().includes(query.toLowerCase()))
-      )
-    : posts.slice(0, 5);
+  const queryTrimmed = query.trim().toLowerCase();
+  const queryTokens = queryTrimmed ? queryTrimmed.split(/\s+/).filter(Boolean) : [];
+
+  const results = queryTrimmed
+    ? posts.filter(p => {
+        const text = [
+          p.titleEn,
+          p.titleHi,
+          p.organizationEn,
+          p.organizationHi,
+          p.shortSummaryEn,
+          p.shortSummaryHi,
+          p.category,
+          p.stateScope,
+          p.advertisementNumber,
+          ...(p.tags || []),
+          ...(p.seoKeywords || [])
+        ].join(' ').toLowerCase();
+
+        return queryTokens.every(token => text.includes(token));
+      })
+    : posts.slice(0, 6);
 
   const handleSelectPost = (slug: string) => {
     navigateToPost(slug);
@@ -47,11 +60,20 @@ export const SearchModal: React.FC = () => {
     setQuery('');
   };
 
+  const handleViewAllResults = (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (query.trim()) {
+      setActiveView({ type: 'search', query: query.trim() });
+      setIsSearchModalOpen(false);
+      setQuery('');
+    }
+  };
+
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center p-4 pt-16 sm:pt-20 bg-slate-950/70 backdrop-blur-xs animate-in fade-in duration-150">
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl w-full max-w-2xl shadow-2xl overflow-hidden flex flex-col max-h-[80vh]">
         {/* Search Input Bar */}
-        <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex items-center gap-3">
+        <form onSubmit={handleViewAllResults} className="p-4 border-b border-slate-200 dark:border-slate-800 flex items-center gap-3">
           <Search className="w-5 h-5 text-blue-600 dark:text-blue-400 shrink-0" />
           <input
             type="text"
@@ -63,19 +85,21 @@ export const SearchModal: React.FC = () => {
           />
           {query && (
             <button 
+              type="button"
               onClick={() => setQuery('')}
-              className="text-xs text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+              className="text-xs text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
             >
               Clear
             </button>
           )}
           <button
+            type="button"
             onClick={() => setIsSearchModalOpen(false)}
-            className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+            className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
-        </div>
+        </form>
 
         {/* Quick Tag Pills */}
         <div className="px-4 py-2 bg-slate-50 dark:bg-slate-850 border-b border-slate-200 dark:border-slate-800 flex items-center gap-1.5 overflow-x-auto text-xs no-scrollbar">
@@ -135,7 +159,17 @@ export const SearchModal: React.FC = () => {
 
         {/* Footer info */}
         <div className="p-3 bg-slate-50 dark:bg-slate-850 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between text-[11px] text-slate-500">
-          <span>Navigate with <kbd className="font-mono bg-white dark:bg-slate-900 px-1 py-0.5 rounded border border-slate-300 dark:border-slate-700">ESC</kbd> to close</span>
+          {query.trim() ? (
+            <button
+              onClick={() => handleViewAllResults()}
+              className="flex items-center gap-1.5 px-3 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-bold text-xs transition-colors cursor-pointer"
+            >
+              <span>{isHindi ? `सभी परिणाम सर्च पेज पर देखें` : `View full search page`}</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          ) : (
+            <span>Navigate with <kbd className="font-mono bg-white dark:bg-slate-900 px-1 py-0.5 rounded border border-slate-300 dark:border-slate-700">ESC</kbd> to close</span>
+          )}
           <span className="font-semibold text-blue-600 dark:text-blue-400">Scheme 2 U Search</span>
         </div>
       </div>

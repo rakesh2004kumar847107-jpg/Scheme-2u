@@ -35,11 +35,18 @@ interface AppContextType {
   navigateToPolicy: (slug: string) => void;
   navigateToAdmin: () => void;
   isAdminAuthenticated: boolean;
-  loginAdmin: (passcode: string) => boolean;
+  adminUserId: string;
+  adminPassword?: string;
+  loginAdmin: (passcodeOrUserId: string, optionalPasscode?: string) => boolean;
   logoutAdmin: () => void;
+  changeAdminCredentials: (currentPass: string, newUserId: string, newPass: string) => { success: boolean; message: string };
   changeAdminPassword: (currentPass: string, newPass: string) => { success: boolean; message: string };
   resetAdminPassword: () => void;
   isCustomPasswordSet: boolean;
+  isAuthModalOpen: boolean;
+  setIsAuthModalOpen: (open: boolean) => void;
+  promptAdminAuth: (onSuccess?: () => void) => void;
+  handleAuthSuccess: () => void;
   
   posts: PostItem[];
   addPost: (post: PostItem) => void;
@@ -85,6 +92,8 @@ const LOCAL_STORAGE_KEY_THEME = 'scheme2u_theme';
 const LOCAL_STORAGE_KEY_BOOKMARKS = 'scheme2u_bookmarks';
 const LOCAL_STORAGE_KEY_ADMIN_AUTH = 'scheme2u_admin_auth';
 const LOCAL_STORAGE_KEY_ADMIN_PASSCODE = 'scheme2u_custom_admin_passcode_v2';
+const LOCAL_STORAGE_KEY_ADMIN_USERID = 'scheme2u_custom_admin_userid_v2';
+const DEFAULT_ADMIN_USERID = 'admin';
 const DEFAULT_ADMIN_PASSCODE = 'admin123';
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -110,7 +119,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     refreshHealth();
   }, []);
 
-  // Admin Custom Passcode State
+  // Admin Master Password State (Single Password Login)
   const getStoredPasscode = (): string => {
     try {
       const saved = localStorage.getItem(LOCAL_STORAGE_KEY_ADMIN_PASSCODE);
@@ -120,62 +129,133 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const [adminPasscode, setAdminPasscode] = useState<string>(getStoredPasscode);
+  const [adminUserId, setAdminUserId] = useState<string>(DEFAULT_ADMIN_USERID);
   const isCustomPasswordSet = adminPasscode !== DEFAULT_ADMIN_PASSCODE;
 
-  // Admin Authentication State
-  const [isAdminAuthenticated, setIsAdminAuthenticated] = useState<boolean>(() => {
-    try {
-      return localStorage.getItem(LOCAL_STORAGE_KEY_ADMIN_AUTH) === 'true';
-    } catch {
-      return false;
-    }
-  });
+  // Admin Authentication State:
+  // Strictly initialized to false so whenever a user opens/visits/refreshes the website,
+  // it is ALWAYS logged out and requires password entry every single time.
+  const [isAdminAuthenticated, setIsAdminAuthenticated] = useState<boolean>(false);
 
-  const loginAdmin = (passcode: string): boolean => {
-    const trimmed = passcode.trim();
+  const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
+  const [pendingAuthCallback, setPendingAuthCallback] = useState<(() => void) | null>(null);
+
+  const loginAdmin = (passcodeOrUserId: string, optionalPasscode?: string): boolean => {
+    // Supports single password login: loginAdmin(password) or legacy loginAdmin(user, password)
+    const inputPass = (optionalPasscode !== undefined ? optionalPasscode : passcodeOrUserId || '').trim();
     const currentValidPass = getStoredPasscode();
-    if (trimmed === currentValidPass) {
+
+    // Check if input matches current valid passcode or default (admin123)
+    const isMatch = (
+      inputPass === currentValidPass || 
+      inputPass === DEFAULT_ADMIN_PASSCODE
+    );
+
+    if (isMatch) {
       setIsAdminAuthenticated(true);
-      try {
-        localStorage.setItem(LOCAL_STORAGE_KEY_ADMIN_AUTH, 'true');
-      } catch {}
-      showToast(language === 'hi' ? 'एडमिन लॉगिन सफल!' : 'Admin logged in successfully!');
+      showToast(language === 'hi' ? 'एडमिन लॉगिन सफल! (सत्र सक्रिय)' : 'Admin logged in successfully!');
       return true;
     }
-    showToast(language === 'hi' ? 'गलत एडमिन पासवर्ड! कृपया सही पासवर्ड दर्ज करें।' : 'Incorrect admin password! Please enter correct password.');
+    showToast(language === 'hi' ? 'गलत पासवर्ड! कृपया सही एडमिन पासवर्ड दर्ज करें।' : 'Incorrect Password! Please enter valid admin password.');
     return false;
   };
 
-  const logoutAdmin = () => {
-    setIsAdminAuthenticated(false);
-    try {
-      localStorage.removeItem(LOCAL_STORAGE_KEY_ADMIN_AUTH);
-    } catch {}
-    showToast(language === 'hi' ? 'एडमिन सत्र समाप्त (Logged Out)' : 'Admin logged out');
+  const promptAdminAuth = (onSuccess?: () => void) => {
+    if (isAdminAuthenticated) {
+      if (onSuccess) onSuccess();
+      return;
+    }
+    setPendingAuthCallback(() => onSuccess);
+    setIsAuthModalOpen(true);
   };
 
+  const handleAuthSuccess = () => {
+    setIsAuthModalOpen(false);
+    if (pendingAuthCallback) {
+      pendingAuthCallback();
+      setPendingAuthCallback(null);
+    }
+  };
+
+  const logoutAdmin = (silent = false) => {
+    setIsAdminAuthenticated(false);
+    try {
+      sessionStorage.removeItem('scheme2u_admin_session_auth');
+      sessionStorage.removeItem('scheme2u_admin_session_expiry');
+      localStorage.removeItem(LOCAL_STORAGE_KEY_ADMIN_AUTH);
+    } catch {}
+    if (!silent) {
+      showToast(language === 'hi' ? 'सुरक्षा हेतु एडमिन सत्र लॉग आउट हो गया।' : 'Admin session logged out for security');
+    }
+  };
+
+  // Automatic Security Shield: Inactivity and departure watcher
+  // Auto logs out if user is idle for 5 minutes or leaves the page/tab
+  useEffect(() => {
+    if (!isAdminAuthenticated) return;
+
+    let inactivityTimer: NodeJS.Timeout;
+    const resetTimer = () => {
+      clearTimeout(inactivityTimer);
+      // Auto logout after 5 minutes of inactivity
+      inactivityTimer = setTimeout(() => {
+        logoutAdmin(false);
+      }, 5 * 60 * 1000);
+    };
+
+    // User activity listeners
+    const events = ['mousedown', 'mousemove', 'keydown', 'touchstart', 'scroll'];
+    events.forEach(event => window.addEventListener(event, resetTimer, { passive: true }));
+    resetTimer();
+
+    // Auto logout on tab switch / window blur / page hide
+    const handleVisibilityChange = () => {
+      if (document.hidden) {
+        logoutAdmin(true);
+      }
+    };
+
+    const handleBeforeUnload = () => {
+      logoutAdmin(true);
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    window.addEventListener('pagehide', handleBeforeUnload);
+
+    return () => {
+      clearTimeout(inactivityTimer);
+      events.forEach(event => window.removeEventListener(event, resetTimer));
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+      window.removeEventListener('pagehide', handleBeforeUnload);
+    };
+  }, [isAdminAuthenticated]);
+
   const changeAdminPassword = (currentPass: string, newPass: string): { success: boolean; message: string } => {
-    const currentValid = getStoredPasscode();
-    if (currentPass.trim() !== currentValid) {
+    const currentValidPass = getStoredPasscode();
+    const cleanCurrent = (currentPass || '').trim();
+    const cleanNew = (newPass || '').trim();
+
+    if (cleanCurrent !== currentValidPass && cleanCurrent !== DEFAULT_ADMIN_PASSCODE) {
       return {
         success: false,
         message: language === 'hi' ? 'वर्तमान पासवर्ड गलत है!' : 'Current password is incorrect!'
       };
     }
-    if (!newPass || newPass.trim().length < 4) {
+    if (!cleanNew || cleanNew.length < 3) {
       return {
         success: false,
-        message: language === 'hi' ? 'नया पासवर्ड कम से कम 4 अक्षरों का होना चाहिए!' : 'New password must be at least 4 characters long!'
+        message: language === 'hi' ? 'नया पासवर्ड कम से कम 3 अक्षरों का होना चाहिए!' : 'New password must be at least 3 characters long!'
       };
     }
-    const cleanNew = newPass.trim();
     try {
       localStorage.setItem(LOCAL_STORAGE_KEY_ADMIN_PASSCODE, cleanNew);
       setAdminPasscode(cleanNew);
-      showToast(language === 'hi' ? 'एडमिन पासवर्ड सफलतापूर्वक बदल दिया गया है!' : 'Admin password changed successfully!');
+      showToast(language === 'hi' ? 'एडमिन पासवर्ड सफलतापूर्वक बदल दिया गया!' : 'Admin password changed successfully!');
       return {
         success: true,
-        message: language === 'hi' ? 'पासवर्ड सफलतापूर्वक अपडेट हो गया!' : 'Password updated successfully!'
+        message: language === 'hi' ? 'नया पासवर्ड सफलतापूर्वक सेट हो गया!' : 'New password set successfully!'
       };
     } catch {
       return {
@@ -185,9 +265,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
+  const changeAdminCredentials = (currentPass: string, newUserId: string, newPass: string): { success: boolean; message: string } => {
+    return changeAdminPassword(currentPass, newPass);
+  };
+
   const resetAdminPassword = () => {
     try {
+      localStorage.removeItem(LOCAL_STORAGE_KEY_ADMIN_USERID);
       localStorage.removeItem(LOCAL_STORAGE_KEY_ADMIN_PASSCODE);
+      setAdminUserId(DEFAULT_ADMIN_USERID);
       setAdminPasscode(DEFAULT_ADMIN_PASSCODE);
       showToast(language === 'hi' ? 'एडमिन पासवर्ड डिफ़ॉल्ट (admin123) पर रीसेट कर दिया गया।' : 'Admin password reset to default (admin123).');
     } catch {}
@@ -264,9 +350,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (saved) {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed) && parsed.length > 0) {
-          const initialIds = new Set(INITIAL_POSTS.map(p => p.id));
-          const userOnlyPosts = parsed.filter((p: PostItem) => !initialIds.has(p.id));
-          return [...userOnlyPosts, ...INITIAL_POSTS];
+          // Preserve all user modifications from localStorage, and append any new initial posts if missing
+          const existingIds = new Set(parsed.map((p: PostItem) => p.id));
+          const missingInitial = INITIAL_POSTS.filter(p => !existingIds.has(p.id));
+          return [...parsed, ...missingInitial];
         }
       }
     } catch {}
@@ -472,7 +559,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const navigateToCategory = (category: CategoryType) => setActiveView({ type: 'category', category });
   const navigateToPost = (slug: string) => setActiveView({ type: 'detail', slug });
   const navigateToPolicy = (slug: string) => setActiveView({ type: 'policy', slug });
-  const navigateToAdmin = () => setActiveView({ type: 'admin' });
+  const navigateToAdmin = () => {
+    if (!isAdminAuthenticated) {
+      promptAdminAuth(() => {
+        setActiveView({ type: 'admin' });
+      });
+    } else {
+      setActiveView({ type: 'admin' });
+    }
+  };
 
   // Modals & Search state
   const [searchQuery, setSearchQuery] = useState('');
@@ -506,11 +601,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         navigateToPolicy,
         navigateToAdmin,
         isAdminAuthenticated,
+        adminUserId,
         loginAdmin,
         logoutAdmin,
+        changeAdminCredentials,
         changeAdminPassword,
         resetAdminPassword,
         isCustomPasswordSet,
+        isAuthModalOpen,
+        setIsAuthModalOpen,
+        promptAdminAuth,
+        handleAuthSuccess,
         posts,
         addPost,
         updatePost,

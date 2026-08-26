@@ -40,6 +40,7 @@ export const Header: React.FC = () => {
     navigateToHome, 
     navigateToCategory, 
     navigateToAdmin,
+    promptAdminAuth,
     setActiveView,
     bookmarks,
     setIsSearchModalOpen,
@@ -61,18 +62,34 @@ export const Header: React.FC = () => {
     setIsMobileMenuOpen(false);
   };
 
-  const getCategoryIcon = (iconName: string) => {
+  const getCategoryIcon = (iconName: string, color?: string) => {
+    let iconElement = <Sparkles className="w-3.5 h-3.5" />;
     switch (iconName) {
-      case 'Briefcase': return <Briefcase className="w-4 h-4" />;
-      case 'FileText': return <FileText className="w-4 h-4" />;
-      case 'Award': return <Award className="w-4 h-4" />;
-      case 'CheckSquare': return <CheckSquare className="w-4 h-4" />;
-      case 'GraduationCap': return <GraduationCap className="w-4 h-4" />;
-      case 'Landmark': return <Landmark className="w-4 h-4" />;
-      case 'Compass': return <Compass className="w-4 h-4" />;
-      case 'ShieldCheck': return <ShieldCheck className="w-4 h-4" />;
-      case 'Cpu': return <Cpu className="w-4 h-4" />;
-      default: return <Sparkles className="w-4 h-4" />;
+      case 'Briefcase': iconElement = <Briefcase className="w-3.5 h-3.5" />; break;
+      case 'FileText': iconElement = <FileText className="w-3.5 h-3.5" />; break;
+      case 'Award': iconElement = <Award className="w-3.5 h-3.5" />; break;
+      case 'CheckSquare': iconElement = <CheckSquare className="w-3.5 h-3.5" />; break;
+      case 'GraduationCap': iconElement = <GraduationCap className="w-3.5 h-3.5" />; break;
+      case 'Landmark': iconElement = <Landmark className="w-3.5 h-3.5" />; break;
+      case 'Compass': iconElement = <Compass className="w-3.5 h-3.5" />; break;
+      case 'ShieldCheck': iconElement = <ShieldCheck className="w-3.5 h-3.5" />; break;
+      case 'Cpu': iconElement = <Cpu className="w-3.5 h-3.5" />; break;
+      default: iconElement = <Sparkles className="w-3.5 h-3.5" />; break;
+    }
+    return iconElement;
+  };
+
+  const getCategoryBadgeClass = (id: string) => {
+    switch (id) {
+      case 'jobs': return 'bg-blue-100 text-blue-700 dark:bg-blue-900/60 dark:text-blue-300';
+      case 'admit-card': return 'bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-300';
+      case 'results': return 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-300';
+      case 'scholarships': return 'bg-indigo-100 text-indigo-800 dark:bg-indigo-900/60 dark:text-indigo-300';
+      case 'schemes': return 'bg-teal-100 text-teal-800 dark:bg-teal-900/60 dark:text-teal-300';
+      case 'bihar': return 'bg-rose-100 text-rose-800 dark:bg-rose-900/60 dark:text-rose-300';
+      case 'services': return 'bg-sky-100 text-sky-800 dark:bg-sky-900/60 dark:text-sky-300';
+      case 'answer-key': return 'bg-purple-100 text-purple-800 dark:bg-purple-900/60 dark:text-purple-300';
+      default: return 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300';
     }
   };
 
@@ -171,28 +188,28 @@ export const Header: React.FC = () => {
 
       {/* Main Navigation Bar */}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex items-center justify-between h-16">
+        <div className="flex items-center justify-between h-16 sm:h-[70px]">
           {/* Logo & Brand Name */}
           <div className="flex items-center gap-3">
             <button
               id="brand-logo-btn"
               onClick={navigateToHome}
-              className="flex items-center gap-2.5 group text-left focus:outline-hidden cursor-pointer"
+              className="flex items-center gap-3 group text-left focus:outline-hidden cursor-pointer"
             >
-              <div className="relative w-10 h-10 rounded-2xl bg-gradient-to-br from-blue-500 via-indigo-600 to-indigo-900 text-white flex items-center justify-center font-black text-xl shadow-[0_6px_14px_rgba(37,99,235,0.4),0_2px_4px_rgba(0,0,0,0.1),inset_0_2px_2px_rgba(255,255,255,0.6),inset_0_-2px_4px_rgba(0,0,0,0.35)] group-hover:scale-105 group-hover:-translate-y-0.5 transition-all">
-                <div className="absolute inset-x-1.5 top-1 h-3 bg-gradient-to-b from-white/40 to-transparent rounded-t-xl pointer-events-none" />
-                <span className="tracking-tighter drop-shadow-[0_2px_3px_rgba(0,0,0,0.3)] relative z-10">S2U</span>
+              <div className="relative w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-gradient-to-br from-blue-600 via-indigo-600 to-indigo-900 text-white flex items-center justify-center font-black text-xl sm:text-2xl shadow-[0_6px_16px_rgba(37,99,235,0.45),0_2px_4px_rgba(0,0,0,0.1),inset_0_2px_2px_rgba(255,255,255,0.6),inset_0_-2px_4px_rgba(0,0,0,0.35)] group-hover:scale-105 group-hover:-translate-y-0.5 transition-all">
+                <div className="absolute inset-x-1.5 top-1 h-3.5 bg-gradient-to-b from-white/45 to-transparent rounded-t-xl pointer-events-none" />
+                <span className="tracking-tighter drop-shadow-[0_2px_3px_rgba(0,0,0,0.35)] relative z-10">S2U</span>
               </div>
               <div>
                 <div className="flex items-center gap-1.5">
-                  <span className="font-extrabold text-xl tracking-tight text-slate-900 dark:text-white">
+                  <span className="font-black text-xl sm:text-2xl tracking-tight text-slate-900 dark:text-white">
                     Scheme <span className="text-blue-600 dark:text-blue-400">2</span> U
                   </span>
-                  <span className="text-[10px] font-bold px-1.5 py-0.2 rounded bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300">
+                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300">
                     .in
                   </span>
                 </div>
-                <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400 leading-tight">
+                <p className="text-[11px] sm:text-xs font-semibold text-slate-500 dark:text-slate-400 leading-tight">
                   {isHindi ? 'सरकारी योजना & नौकरी पोर्टल' : 'Sarkari Schemes & Jobs Portal'}
                 </p>
               </div>
@@ -232,13 +249,13 @@ export const Header: React.FC = () => {
                       <button
                         key={cat.id}
                         onClick={() => handleCategoryClick(cat.id)}
-                        className="flex items-center gap-3 w-full px-3 py-2 text-left rounded-lg text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                        className="flex items-center gap-3 w-full px-3 py-2 text-left rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors group cursor-pointer"
                       >
-                        <div className="p-1 rounded bg-slate-100 dark:bg-slate-800 text-blue-600 dark:text-blue-400">
+                        <div className={`p-1.5 rounded-lg flex items-center justify-center transition-transform group-hover:scale-110 ${getCategoryBadgeClass(cat.id)}`}>
                           {getCategoryIcon(cat.icon)}
                         </div>
                         <div className="flex-1 truncate">
-                          <div className="font-semibold">{isHindi ? cat.labelHi : cat.labelEn}</div>
+                          <div className="font-bold text-slate-800 dark:text-slate-100">{isHindi ? cat.labelHi : cat.labelEn}</div>
                         </div>
                       </button>
                     ))}
@@ -247,78 +264,95 @@ export const Header: React.FC = () => {
               )}
             </div>
 
-            {/* Quick Priority Category Tabs */}
+            {/* Quick Priority Category Tabs with Attractive Micro-Icons */}
             <button
               id="nav-jobs-btn"
               onClick={() => handleCategoryClick('jobs')}
-              className={`px-3 py-2 rounded-lg text-sm font-semibold transition-colors ${
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
                 activeView.type === 'category' && activeView.category === 'jobs'
-                  ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300'
-                  : 'text-slate-700 hover:text-blue-600 dark:text-slate-300 dark:hover:text-blue-400'
+                  ? 'bg-blue-600 text-white shadow-md shadow-blue-600/20 scale-105'
+                  : 'text-slate-700 dark:text-slate-200 hover:bg-blue-50 hover:text-blue-700 dark:hover:bg-blue-950/60 dark:hover:text-blue-300'
               }`}
             >
-              {isHindi ? 'सरकारी नौकरी' : 'Jobs'}
+              <div className="w-5 h-5 rounded-lg bg-blue-500/20 text-blue-600 dark:text-blue-300 flex items-center justify-center">
+                <Briefcase className="w-3 h-3" />
+              </div>
+              <span>{isHindi ? 'सरकारी नौकरी' : 'Jobs'}</span>
             </button>
 
             <button
               id="nav-admit-btn"
               onClick={() => handleCategoryClick('admit-card')}
-              className={`px-3 py-2 rounded-lg text-sm font-semibold transition-colors ${
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
                 activeView.type === 'category' && activeView.category === 'admit-card'
-                  ? 'bg-amber-50 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
-                  : 'text-slate-700 hover:text-amber-600 dark:text-slate-300 dark:hover:text-amber-400'
+                  ? 'bg-amber-500 text-white shadow-md shadow-amber-500/20 scale-105'
+                  : 'text-slate-700 dark:text-slate-200 hover:bg-amber-50 hover:text-amber-700 dark:hover:bg-amber-950/60 dark:hover:text-amber-300'
               }`}
             >
-              {isHindi ? 'एडमिट कार्ड' : 'Admit Card'}
+              <div className="w-5 h-5 rounded-lg bg-amber-500/20 text-amber-600 dark:text-amber-400 flex items-center justify-center">
+                <FileText className="w-3 h-3" />
+              </div>
+              <span>{isHindi ? 'एडमिट कार्ड' : 'Admit Card'}</span>
             </button>
 
             <button
               id="nav-results-btn"
               onClick={() => handleCategoryClick('results')}
-              className={`px-3 py-2 rounded-lg text-sm font-semibold transition-colors ${
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
                 activeView.type === 'category' && activeView.category === 'results'
-                  ? 'bg-emerald-50 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
-                  : 'text-slate-700 hover:text-emerald-600 dark:text-slate-300 dark:hover:text-emerald-400'
+                  ? 'bg-emerald-600 text-white shadow-md shadow-emerald-600/20 scale-105'
+                  : 'text-slate-700 dark:text-slate-200 hover:bg-emerald-50 hover:text-emerald-700 dark:hover:bg-emerald-950/60 dark:hover:text-emerald-300'
               }`}
             >
-              {isHindi ? 'रिजल्ट' : 'Results'}
-            </button>
-
-            <button
-              id="nav-schemes-btn"
-              onClick={() => handleCategoryClick('schemes')}
-              className={`px-3 py-2 rounded-lg text-sm font-semibold transition-colors ${
-                activeView.type === 'category' && activeView.category === 'schemes'
-                  ? 'bg-teal-50 text-teal-800 dark:bg-teal-950/60 dark:text-teal-300'
-                  : 'text-slate-700 hover:text-teal-600 dark:text-slate-300 dark:hover:text-teal-400'
-              }`}
-            >
-              {isHindi ? 'सरकारी योजनाएं' : 'Schemes'}
+              <div className="w-5 h-5 rounded-lg bg-emerald-500/20 text-emerald-600 dark:text-emerald-300 flex items-center justify-center">
+                <Award className="w-3 h-3" />
+              </div>
+              <span>{isHindi ? 'रिजल्ट' : 'Results'}</span>
             </button>
 
             <button
               id="nav-scholarship-btn"
               onClick={() => handleCategoryClick('scholarships')}
-              className={`px-3 py-2 rounded-lg text-sm font-semibold transition-colors ${
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
                 activeView.type === 'category' && activeView.category === 'scholarships'
-                  ? 'bg-indigo-50 text-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300'
-                  : 'text-slate-700 hover:text-indigo-600 dark:text-slate-300 dark:hover:text-indigo-400'
+                  ? 'bg-purple-600 text-white shadow-md shadow-purple-600/20 scale-105'
+                  : 'text-slate-700 dark:text-slate-200 hover:bg-purple-50 hover:text-purple-700 dark:hover:bg-purple-950/60 dark:hover:text-purple-300'
               }`}
             >
-              {isHindi ? 'छात्रवृत्ति' : 'Scholarships'}
+              <div className="w-5 h-5 rounded-lg bg-purple-500/20 text-purple-600 dark:text-purple-300 flex items-center justify-center">
+                <GraduationCap className="w-3 h-3" />
+              </div>
+              <span>{isHindi ? 'छात्रवृत्ति' : 'Scholarships'}</span>
+            </button>
+
+            <button
+              id="nav-schemes-btn"
+              onClick={() => handleCategoryClick('schemes')}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                activeView.type === 'category' && activeView.category === 'schemes'
+                  ? 'bg-amber-600 text-white shadow-md shadow-amber-600/20 scale-105'
+                  : 'text-slate-700 dark:text-slate-200 hover:bg-amber-50 hover:text-amber-700 dark:hover:bg-amber-950/60 dark:hover:text-amber-300'
+              }`}
+            >
+              <div className="w-5 h-5 rounded-lg bg-amber-500/20 text-amber-600 dark:text-amber-300 flex items-center justify-center">
+                <Landmark className="w-3 h-3" />
+              </div>
+              <span>{isHindi ? 'योजनाएं' : 'Schemes'}</span>
             </button>
 
             <button
               id="nav-bihar-btn"
               onClick={() => handleCategoryClick('bihar')}
-              className={`px-3 py-2 rounded-lg text-sm font-bold flex items-center gap-1 transition-colors ${
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
                 activeView.type === 'category' && activeView.category === 'bihar'
-                  ? 'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300'
-                  : 'text-rose-600 hover:text-rose-700 dark:text-rose-400'
+                  ? 'bg-rose-600 text-white shadow-md shadow-rose-600/20 scale-105'
+                  : 'text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/60'
               }`}
             >
-              <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse"></span>
-              {isHindi ? 'बिहार स्पेशल' : 'Bihar Updates'}
+              <div className="w-5 h-5 rounded-lg bg-rose-500/20 text-rose-600 dark:text-rose-300 flex items-center justify-center">
+                <span className="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse"></span>
+              </div>
+              <span>{isHindi ? 'बिहार स्पेशल' : 'Bihar'}</span>
             </button>
           </nav>
 
@@ -384,13 +418,19 @@ export const Header: React.FC = () => {
             {/* Post Manager / Admin */}
             <button
               id="admin-manager-btn"
-              onClick={navigateToAdmin}
+              onClick={() => {
+                if (isAdminAuthenticated) {
+                  navigateToAdmin();
+                } else {
+                  promptAdminAuth(() => navigateToAdmin());
+                }
+              }}
               className={`hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all shadow-xs cursor-pointer ${
                 isAdminAuthenticated
                   ? 'bg-emerald-600 text-white hover:bg-emerald-700'
                   : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-blue-50 dark:hover:bg-blue-950/50 hover:text-blue-600 border border-slate-200 dark:border-slate-700'
               }`}
-              title={isAdminAuthenticated ? "Admin Dashboard (Logged In)" : "Admin Login / Post Manager"}
+              title={isAdminAuthenticated ? "Admin Dashboard (Logged In)" : "Admin Login / OTP Verification"}
             >
               <ShieldCheck className="w-3.5 h-3.5" />
               <span>{isAdminAuthenticated ? (isHindi ? 'एडमिन पैनल' : 'Admin Panel') : (isHindi ? 'एडमिन लॉगिन' : 'Admin Login')}</span>
@@ -439,12 +479,12 @@ export const Header: React.FC = () => {
               <button
                 key={cat.id}
                 onClick={() => handleCategoryClick(cat.id)}
-                className="flex items-center gap-2 p-2 rounded-lg text-left text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-50 dark:bg-slate-800 hover:bg-blue-50 hover:text-blue-600 transition-colors"
+                className="flex items-center gap-2 p-2 rounded-xl text-left text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-50 dark:bg-slate-850 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
               >
-                <div className="p-1 rounded bg-white dark:bg-slate-700 text-blue-600">
+                <div className={`p-1.5 rounded-lg flex items-center justify-center ${getCategoryBadgeClass(cat.id)}`}>
                   {getCategoryIcon(cat.icon)}
                 </div>
-                <span className="truncate">{isHindi ? cat.labelHi : cat.labelEn}</span>
+                <span className="truncate font-semibold">{isHindi ? cat.labelHi : cat.labelEn}</span>
               </button>
             ))}
           </div>
@@ -460,7 +500,14 @@ export const Header: React.FC = () => {
             </button>
 
             <button
-              onClick={() => { navigateToAdmin(); setIsMobileMenuOpen(false); }}
+              onClick={() => { 
+                setIsMobileMenuOpen(false);
+                if (isAdminAuthenticated) {
+                  navigateToAdmin();
+                } else {
+                  promptAdminAuth(() => navigateToAdmin());
+                }
+              }}
               className={`flex-1 py-2 px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 ${
                 isAdminAuthenticated
                   ? 'bg-emerald-600 text-white'

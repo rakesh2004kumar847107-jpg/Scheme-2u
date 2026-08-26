@@ -90,13 +90,13 @@ export const Footer: React.FC = () => {
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-8 text-xs">
           {/* Col 1: Brand & Bio */}
           <div className="space-y-4">
-            <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-xl bg-blue-600 flex items-center justify-center text-white font-black text-sm shadow-xs">
-                S2U
+            <div className="flex items-center gap-3">
+              <div className="relative w-11 h-11 rounded-2xl bg-gradient-to-br from-blue-600 via-indigo-600 to-indigo-900 text-white flex items-center justify-center font-black text-xl shadow-[0_4px_12px_rgba(37,99,235,0.4),inset_0_1px_2px_rgba(255,255,255,0.5)]">
+                <span className="tracking-tighter">S2U</span>
               </div>
               <div>
-                <span className="text-lg font-black text-slate-900 dark:text-white tracking-tight">Scheme 2 U</span>
-                <span className="block text-[10px] text-blue-600 dark:text-blue-400 font-bold tracking-wider uppercase">
+                <span className="text-xl font-black text-slate-900 dark:text-white tracking-tight">Scheme 2 U</span>
+                <span className="block text-[11px] text-blue-600 dark:text-blue-400 font-bold tracking-wider uppercase">
                   Educational & Govt Info Portal
                 </span>
               </div>

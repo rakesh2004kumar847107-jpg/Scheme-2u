@@ -10,14 +10,22 @@ import { CategoryView } from './components/CategoryView';
 import { PolicyPageView } from './components/PolicyPageView';
 import { AdminPostManager } from './components/AdminPostManager';
 import { BookmarksView } from './components/BookmarksView';
+import { SearchResultsView } from './components/SearchResultsView';
 import { Footer } from './components/Footer';
 import { SearchModal } from './components/SearchModal';
 import { AgeCalculatorModal } from './components/AgeCalculatorModal';
 import { SchemeFinderModal } from './components/SchemeFinderModal';
+import { AdminAuthModal } from './components/AdminAuthModal';
 import { CheckCircle2 } from 'lucide-react';
 
 const AppContent: React.FC = () => {
-  const { activeView, toastMessage } = useApp();
+  const { 
+    activeView, 
+    toastMessage, 
+    isAuthModalOpen, 
+    setIsAuthModalOpen, 
+    handleAuthSuccess 
+  } = useApp();
 
   return (
     <div className="min-h-screen flex flex-col bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 transition-colors">
@@ -54,6 +62,10 @@ const AppContent: React.FC = () => {
         {activeView.type === 'bookmarks' && (
           <BookmarksView />
         )}
+
+        {activeView.type === 'search' && (
+          <SearchResultsView initialQuery={activeView.query} />
+        )}
       </main>
 
       {/* Global Footer */}
@@ -63,6 +75,11 @@ const AppContent: React.FC = () => {
       <SearchModal />
       <AgeCalculatorModal />
       <SchemeFinderModal />
+      <AdminAuthModal 
+        isOpen={isAuthModalOpen} 
+        onClose={() => setIsAuthModalOpen(false)}
+        onSuccess={handleAuthSuccess}
+      />
 
       {/* Toast Notification Container */}
       {toastMessage && (

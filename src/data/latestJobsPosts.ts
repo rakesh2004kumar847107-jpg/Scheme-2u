@@ -43,15 +43,15 @@ export const LATEST_JOBS_POSTS: PostItem[] = [
       resultDate: 'December 2026'
     },
     applicationFee: {
-      generalFee: '₹100/-',
-      obcFee: '₹100/-',
-      ewsFee: '₹100/-',
-      scFee: '₹100/-',
-      stFee: '₹100/-',
-      female: '₹100/-',
-      scStPwd: '₹100/-',
-      paymentMode: 'Online Net Banking / Debit / Credit / UPI',
-      feeExemptionNote: 'सभी श्रेणियों (General, OBC, EWS, SC, ST, Female व दिव्यांग) के लिए आवेदन शुल्क ₹100/- निर्धारित है।'
+      generalFee: '₹750/-',
+      obcFee: '₹750/-',
+      ewsFee: '₹750/-',
+      scFee: '₹200/-',
+      stFee: '₹200/-',
+      female: '₹200/-',
+      scStPwd: '₹100/- (दिव्यांग PwBD 40%+)',
+      paymentMode: 'Online Net Banking / Debit Card / Credit Card / UPI',
+      feeExemptionNote: 'दिव्यांग (PwBD 40% या अधिक) अभ्यर्थियों के लिए आवेदन शुल्क मात्र ₹100/- है। बिहार के SC/ST व सभी महिला अभ्यर्थियों हेतु ₹200/- तथा सामान्य, ओबीसी, ईडब्ल्यूएस व अन्य राज्यों के अभ्यर्थियों के लिए ₹750/- निर्धारित है।'
     },
     ageLimit: {
       minAge: '18 Years (PRT) / 21 Years (TGT/PGT)',

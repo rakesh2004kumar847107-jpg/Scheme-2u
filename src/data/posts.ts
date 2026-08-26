@@ -687,7 +687,7 @@ const BASE_POSTS: PostItem[] = [
 
   // 6. PM Kisan 2026 (Updated Existing Article)
   {
-    id: 'pm-kisan-19th-installment-2026',
+    id: 'pm-kisan-samman-nidhi-2026',
     slug: 'pm-kisan-samman-nidhi-2026-beneficiary-status-ekyc',
     year: 2026,
     category: 'schemes',
@@ -732,11 +732,28 @@ const BASE_POSTS: PostItem[] = [
     eligibility: [
       {
         postName: 'Small & Marginal Landholding Farmer Families',
-        qualification: 'Cultivable agricultural land in applicant or family name',
-        eligibilityEn: 'Farmer families having cultivable landholding, Aadhaar-linked active bank account with completed eKYC.',
-        eligibilityHi: 'कृषि योग्य भूमि वाले किसान परिवार जिनका आधार व बैंक खाता NPCI से डीबीटी सक्रिय हो।'
+        qualification: 'Cultivable agricultural land in applicant or family name with valid revenue records',
+        eligibilityEn: 'All landholding farmer families with cultivable land in their name, valid Aadhaar and NPCI/DBT linked active bank account.',
+        eligibilityHi: 'सभी भूमिधारक किसान परिवार जिनके नाम पर कृषि योग्य भूमि हो, आधार एवं बैंक खाता NPCI डीबीटी सक्रिय हो तथा ई-केवाईसी पूर्ण हो।'
       }
     ],
+
+    requiredDocuments: {
+      en: [
+        'Aadhaar Card of Applicant Farmer / Family Head',
+        'Land Ownership Documents (Khatiyan / Jamabandi / Current Land Revenue Receipt / LPC)',
+        'Active Bank Account Passbook (Aadhaar Seeded with NPCI DBT Enabled)',
+        'Mobile Number linked with Aadhaar (for OTP verification & e-KYC)',
+        'Biometric / OTP-based e-KYC Confirmation'
+      ],
+      hi: [
+        'आवेदक किसान / परिवार के मुखिया का आधार कार्ड',
+        'भूमि स्वामित्व दस्तावेज (खतियान / जमाबंदी / चालू लगान रसीद / LPC)',
+        'सक्रिय बैंक खाता पासबुक (आधार एवं NPCI डीबीटी से लिंक)',
+        'आधार से लिंक चालू मोबाइल नंबर (OTP सत्यापन व e-KYC हेतु)',
+        'बायोमेट्रिक अथवा OTP आधारित e-KYC सत्यापन'
+      ]
+    },
 
     howToApply: {
       en: [
@@ -752,8 +769,10 @@ const BASE_POSTS: PostItem[] = [
     },
 
     officialLinks: {
-      applyOnlineUrl: 'https://pmkisan.gov.in',
-      officialWebsiteUrl: 'https://pmkisan.gov.in'
+      applyOnlineUrl: 'https://pmkisan.gov.in/RegistrationFormNew.aspx',
+      statusCheckUrl: 'https://pmkisan.gov.in/BeneficiaryStatus_New.aspx',
+      officialWebsiteUrl: 'https://pmkisan.gov.in',
+      officialNotificationPdfUrl: 'https://pmkisan.gov.in'
     },
 
     primarySourceName: 'Ministry of Agriculture Govt of India',
@@ -767,7 +786,7 @@ const BASE_POSTS: PostItem[] = [
       }
     ],
     tags: ['PM Kisan', 'Farmer Scheme', 'DBT', 'eKYC', 'Central Scheme 2026'],
-    seoKeywords: ['pm kisan status 2026', 'pm kisan ekyc online', 'pm kisan beneficiary list', 'pm kisan 19th installment date']
+    seoKeywords: ['pm kisan status 2026', 'pm kisan ekyc online', 'pm kisan beneficiary list', 'pm kisan installment status']
   },
 
   // 7. NEW ARTICLE: BSSC 2nd Inter Level Exam 2026
@@ -1294,9 +1313,11 @@ const BASE_POSTS: PostItem[] = [
 
     applicationFee: {
       generalObcEws: '₹750/-',
-      scStPwd: '₹200/- (Bihar Domicile)',
-      female: '₹200/- (Bihar Domicile Female)',
-      paymentMode: 'Online Payment Mode'
+      scStPwd: '₹200/- (Bihar SC / ST)',
+      female: '₹200/- (Bihar Female All Categories)',
+      pwbdFee: '₹100/- (Divyang / PwBD 40%+)',
+      paymentMode: 'Online Net Banking / Debit Card / UPI',
+      feeExemptionNote: 'दिव्यांग (PwBD) अभ्यर्थियों हेतु ₹100/-, बिहार SC/ST व सभी महिला उम्मीदवारों हेतु ₹200/- एवं सामान्य/ओबीसी/ईडब्ल्यूएस हेतु ₹750/-।'
     },
 
     ageLimit: {
