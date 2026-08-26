@@ -720,8 +720,8 @@ export const AdminPostManager: React.FC = () => {
 
         <div className="flex items-center gap-2 flex-wrap">
           <div className="hidden md:flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300 text-[11px] font-bold">
-            <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-            <span>{isHindi ? 'ऑटो-लॉगआउट सक्रिय (5 Min / Tab Exit)' : 'Auto-Logout Active'}</span>
+            <Clock className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+            <span>{isHindi ? 'सत्र सक्रिय (30 मिनट ऑटो-लॉगआउट)' : 'Session Active (30 Min Timeout)'}</span>
           </div>
 
           <button

@@ -132,10 +132,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [adminUserId, setAdminUserId] = useState<string>(DEFAULT_ADMIN_USERID);
   const isCustomPasswordSet = adminPasscode !== DEFAULT_ADMIN_PASSCODE;
 
-  // Admin Authentication State:
-  // Strictly initialized to false so whenever a user opens/visits/refreshes the website,
-  // it is ALWAYS logged out and requires password entry every single time.
-  const [isAdminAuthenticated, setIsAdminAuthenticated] = useState<boolean>(false);
+  // Admin Authentication State with 30-Minute Session Lifecycle
+  const checkInitialAdminAuth = (): boolean => {
+    try {
+      const auth = sessionStorage.getItem('scheme2u_admin_session_auth');
+      const expiry = sessionStorage.getItem('scheme2u_admin_session_expiry');
+      if (auth === 'true' && expiry) {
+        const expiryTime = parseInt(expiry, 10);
+        if (Date.now() < expiryTime) {
+          return true;
+        }
+      }
+    } catch {}
+    return false;
+  };
+
+  const [isAdminAuthenticated, setIsAdminAuthenticated] = useState<boolean>(checkInitialAdminAuth);
 
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [pendingAuthCallback, setPendingAuthCallback] = useState<(() => void) | null>(null);
@@ -153,7 +165,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     if (isMatch) {
       setIsAdminAuthenticated(true);
-      showToast(language === 'hi' ? 'एडमिन लॉगिन सफल! (सत्र सक्रिय)' : 'Admin logged in successfully!');
+      try {
+        sessionStorage.setItem('scheme2u_admin_session_auth', 'true');
+        sessionStorage.setItem('scheme2u_admin_session_expiry', String(Date.now() + 30 * 60 * 1000));
+      } catch {}
+      showToast(language === 'hi' ? 'एडमिन लॉगिन सफल! (30 मिनट सत्र सक्रिय)' : 'Admin logged in successfully! (30 min session active)');
       return true;
     }
     showToast(language === 'hi' ? 'गलत पासवर्ड! कृपया सही एडमिन पासवर्ड दर्ज करें।' : 'Incorrect Password! Please enter valid admin password.');
@@ -185,50 +201,35 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       localStorage.removeItem(LOCAL_STORAGE_KEY_ADMIN_AUTH);
     } catch {}
     if (!silent) {
-      showToast(language === 'hi' ? 'सुरक्षा हेतु एडमिन सत्र लॉग आउट हो गया।' : 'Admin session logged out for security');
+      showToast(language === 'hi' ? 'सुरक्षा हेतु एडमिन सत्र 30 मिनट बाद लॉग आउट हो गया।' : 'Admin session logged out after 30 minutes.');
     }
   };
 
-  // Automatic Security Shield: Inactivity and departure watcher
-  // Auto logs out if user is idle for 5 minutes or leaves the page/tab
+  // Automatic Security Shield: Inactivity watcher
+  // Auto logs out if user is idle for 30 minutes, resets timer on any user activity
   useEffect(() => {
     if (!isAdminAuthenticated) return;
 
     let inactivityTimer: NodeJS.Timeout;
     const resetTimer = () => {
       clearTimeout(inactivityTimer);
-      // Auto logout after 5 minutes of inactivity
+      try {
+        sessionStorage.setItem('scheme2u_admin_session_expiry', String(Date.now() + 30 * 60 * 1000));
+      } catch {}
+      // Auto logout after 30 minutes of inactivity
       inactivityTimer = setTimeout(() => {
         logoutAdmin(false);
-      }, 5 * 60 * 1000);
+      }, 30 * 60 * 1000);
     };
 
-    // User activity listeners
-    const events = ['mousedown', 'mousemove', 'keydown', 'touchstart', 'scroll'];
+    // User activity listeners across page (keystrokes, mouse moves, clicks, scrolling)
+    const events = ['mousedown', 'mousemove', 'keydown', 'touchstart', 'scroll', 'click', 'input'];
     events.forEach(event => window.addEventListener(event, resetTimer, { passive: true }));
     resetTimer();
-
-    // Auto logout on tab switch / window blur / page hide
-    const handleVisibilityChange = () => {
-      if (document.hidden) {
-        logoutAdmin(true);
-      }
-    };
-
-    const handleBeforeUnload = () => {
-      logoutAdmin(true);
-    };
-
-    document.addEventListener('visibilitychange', handleVisibilityChange);
-    window.addEventListener('beforeunload', handleBeforeUnload);
-    window.addEventListener('pagehide', handleBeforeUnload);
 
     return () => {
       clearTimeout(inactivityTimer);
       events.forEach(event => window.removeEventListener(event, resetTimer));
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
-      window.removeEventListener('beforeunload', handleBeforeUnload);
-      window.removeEventListener('pagehide', handleBeforeUnload);
     };
   }, [isAdminAuthenticated]);
 
