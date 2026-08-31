@@ -129,6 +129,26 @@ export const DetailView: React.FC = () => {
     return clean.startsWith('http://') || clean.startsWith('https://');
   };
 
+  const getYoutubeEmbedUrl = (url?: string): string | null => {
+    if (!url) return null;
+    try {
+      if (url.includes('youtube.com/watch?v=')) {
+        const id = url.split('v=')[1]?.split('&')[0];
+        return id ? `https://www.youtube.com/embed/${id}` : null;
+      }
+      if (url.includes('youtu.be/')) {
+        const id = url.split('youtu.be/')[1]?.split('?')[0];
+        return id ? `https://www.youtube.com/embed/${id}` : null;
+      }
+      if (url.includes('youtube.com/embed/')) {
+        return url;
+      }
+    } catch {
+      return null;
+    }
+    return null;
+  };
+
   const postTitle = (isHindi ? post.titleHi : post.titleEn) || post.titleEn;
   const postShortName = (isHindi ? post.postNameHi : post.postNameEn) || post.postNameEn || postTitle;
   
@@ -416,6 +436,29 @@ export const DetailView: React.FC = () => {
             )}
           </p>
         </div>
+
+        {/* Notice Box / Breaking Alert Callout (if configured) */}
+        {post.richContent?.noticeBox && (post.richContent.noticeBox.contentHi || post.richContent.noticeBox.contentEn) && (
+          <div className={`p-4 sm:p-5 rounded-2xl border text-xs sm:text-sm space-y-1.5 shadow-xs ${
+            post.richContent.noticeBox.boxType === 'warning' || post.richContent.noticeBox.type === 'warning'
+              ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200'
+              : post.richContent.noticeBox.boxType === 'important' || post.richContent.noticeBox.type === 'important'
+                ? 'bg-red-50 dark:bg-red-950/40 border-red-300 dark:border-red-700 text-red-900 dark:text-red-200'
+                : post.richContent.noticeBox.boxType === 'success' || post.richContent.noticeBox.type === 'success'
+                  ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-700 text-emerald-900 dark:text-emerald-200'
+                  : 'bg-blue-50 dark:bg-blue-950/40 border-blue-300 dark:border-blue-700 text-blue-900 dark:text-blue-200'
+          }`}>
+            <div className="flex items-center gap-2 font-extrabold text-sm sm:text-base">
+              <AlertTriangle className="w-4 h-4 shrink-0" />
+              <span>
+                {(isHindi ? post.richContent.noticeBox.titleHi : post.richContent.noticeBox.titleEn) || (isHindi ? 'महत्वपूर्ण सूचना' : 'Important Notice')}
+              </span>
+            </div>
+            <p className="leading-relaxed">
+              {(isHindi ? post.richContent.noticeBox.contentHi : post.richContent.noticeBox.contentEn) || post.richContent.noticeBox.contentEn}
+            </p>
+          </div>
+        )}
 
         {/* 1. RED HEADER SECTION: [Post Name] : Overviews */}
         <section className="space-y-4">
@@ -1385,85 +1428,110 @@ export const DetailView: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-                {post.importantDates?.notificationDate && (
-                  <tr className="bg-white dark:bg-slate-900">
-                    <td className="p-3 font-semibold text-slate-900 dark:text-white border-r border-slate-200 dark:border-slate-800">
-                      Official Notification Release Date
-                    </td>
-                    <td className="p-3 font-bold text-slate-800 dark:text-slate-200">
-                      {post.importantDates.notificationDate}
-                    </td>
-                  </tr>
-                )}
-                {post.importantDates?.applicationStart && (
-                  <tr className="bg-slate-50 dark:bg-slate-800/40">
-                    <td className="p-3 font-semibold text-slate-900 dark:text-white border-r border-slate-200 dark:border-slate-800">
-                      {isSchemeOrScholarship ? 'Portal Active / Start Date' : 'Starting Date of Application Form'}
-                    </td>
-                    <td className="p-3 font-bold text-blue-600 dark:text-blue-400">
-                      {post.importantDates.applicationStart}
-                    </td>
-                  </tr>
-                )}
-                {post.importantDates?.applicationLastDate && (
-                  <tr className="bg-red-50 dark:bg-red-950/40">
-                    <td className="p-3 font-bold text-red-900 dark:text-red-200 border-r border-slate-200 dark:border-slate-800">
-                      Last Date To Apply Online
-                    </td>
-                    <td className="p-3 font-black text-red-600 dark:text-red-400">
-                      {post.importantDates.applicationLastDate}
-                    </td>
-                  </tr>
-                )}
-                {post.importantDates?.feePaymentLastDate && (
-                  <tr className="bg-white dark:bg-slate-900">
-                    <td className="p-3 font-semibold text-slate-900 dark:text-white border-r border-slate-200 dark:border-slate-800">
-                      Last Date To Pay Application Fee
-                    </td>
-                    <td className="p-3 font-bold text-red-600 dark:text-red-400">
-                      {post.importantDates.feePaymentLastDate}
-                    </td>
-                  </tr>
-                )}
-                {post.importantDates?.correctionLastDate && (
-                  <tr className="bg-amber-50 dark:bg-amber-950/40">
-                    <td className="p-3 font-semibold text-amber-950 dark:text-amber-200 border-r border-slate-200 dark:border-slate-800">
-                      Application Correction Window
-                    </td>
-                    <td className="p-3 font-bold text-amber-700 dark:text-amber-300">
-                      {post.importantDates.correctionLastDate}
-                    </td>
-                  </tr>
-                )}
-                {post.importantDates?.admitCardDate && (
-                  <tr className="bg-slate-50 dark:bg-slate-800/40">
-                    <td className="p-3 font-semibold text-slate-900 dark:text-white border-r border-slate-200 dark:border-slate-800">
-                      Admit Card Release Date
-                    </td>
-                    <td className="p-3 font-bold text-slate-800 dark:text-slate-200">
-                      {post.importantDates.admitCardDate}
-                    </td>
-                  </tr>
-                )}
-                {post.importantDates?.examDate && (
-                  <tr className="bg-blue-50 dark:bg-blue-950/40">
-                    <td className="p-3 font-semibold text-blue-950 dark:text-blue-200 border-r border-slate-200 dark:border-slate-800">
-                      Exam Date
-                    </td>
-                    <td className="p-3 font-bold text-blue-700 dark:text-blue-300">
-                      {post.importantDates.examDate}
-                    </td>
-                  </tr>
-                )}
-                {post.importantDates?.scholarshipDisbursal && (
-                  <tr className="bg-emerald-50 dark:bg-emerald-950/40">
-                    <td className="p-3 font-semibold text-emerald-950 dark:text-emerald-200 border-r border-slate-200 dark:border-slate-800">
-                      DBT Disbursal / Direct Payment
-                    </td>
-                    <td className="p-3 font-bold text-emerald-700 dark:text-emerald-300">
-                      {post.importantDates.scholarshipDisbursal}
-                    </td>
-                  </tr>
+                {post.customImportantDates && post.customImportantDates.length > 0 ? (
+                  post.customImportantDates.map((dItem, dIdx) => (
+                    <tr 
+                      key={dItem.id || dIdx} 
+                      className={dItem.isHighlighted ? 'bg-red-50/80 dark:bg-red-950/40 font-bold' : dIdx % 2 === 0 ? 'bg-white dark:bg-slate-900' : 'bg-slate-50 dark:bg-slate-800/40'}
+                    >
+                      <td className="p-3 font-semibold text-slate-900 dark:text-white border-r border-slate-200 dark:border-slate-800">
+                        <div className="flex items-center justify-between gap-2">
+                          <span>{isHindi ? dItem.titleHi : dItem.titleEn}</span>
+                          {dItem.isHighlighted && (
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-red-600 text-white shrink-0">
+                              {isHindi ? 'महत्वपूर्ण' : 'Important'}
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                      <td className={`p-3 font-bold ${dItem.isHighlighted ? 'text-red-600 dark:text-red-400' : 'text-slate-800 dark:text-slate-200'}`}>
+                        {dItem.dateValue}
+                      </td>
+                    </tr>
+                  ))
+                ) : (
+                  <>
+                    {post.importantDates?.notificationDate && (
+                      <tr className="bg-white dark:bg-slate-900">
+                        <td className="p-3 font-semibold text-slate-900 dark:text-white border-r border-slate-200 dark:border-slate-800">
+                          Official Notification Release Date
+                        </td>
+                        <td className="p-3 font-bold text-slate-800 dark:text-slate-200">
+                          {post.importantDates.notificationDate}
+                        </td>
+                      </tr>
+                    )}
+                    {post.importantDates?.applicationStart && (
+                      <tr className="bg-slate-50 dark:bg-slate-800/40">
+                        <td className="p-3 font-semibold text-slate-900 dark:text-white border-r border-slate-200 dark:border-slate-800">
+                          {isSchemeOrScholarship ? 'Portal Active / Start Date' : 'Starting Date of Application Form'}
+                        </td>
+                        <td className="p-3 font-bold text-blue-600 dark:text-blue-400">
+                          {post.importantDates.applicationStart}
+                        </td>
+                      </tr>
+                    )}
+                    {post.importantDates?.applicationLastDate && (
+                      <tr className="bg-red-50 dark:bg-red-950/40">
+                        <td className="p-3 font-bold text-red-900 dark:text-red-200 border-r border-slate-200 dark:border-slate-800">
+                          Last Date To Apply Online
+                        </td>
+                        <td className="p-3 font-black text-red-600 dark:text-red-400">
+                          {post.importantDates.applicationLastDate}
+                        </td>
+                      </tr>
+                    )}
+                    {post.importantDates?.feePaymentLastDate && (
+                      <tr className="bg-white dark:bg-slate-900">
+                        <td className="p-3 font-semibold text-slate-900 dark:text-white border-r border-slate-200 dark:border-slate-800">
+                          Last Date To Pay Application Fee
+                        </td>
+                        <td className="p-3 font-bold text-red-600 dark:text-red-400">
+                          {post.importantDates.feePaymentLastDate}
+                        </td>
+                      </tr>
+                    )}
+                    {post.importantDates?.correctionLastDate && (
+                      <tr className="bg-amber-50 dark:bg-amber-950/40">
+                        <td className="p-3 font-semibold text-amber-950 dark:text-amber-200 border-r border-slate-200 dark:border-slate-800">
+                          Application Correction Window
+                        </td>
+                        <td className="p-3 font-bold text-amber-700 dark:text-amber-300">
+                          {post.importantDates.correctionLastDate}
+                        </td>
+                      </tr>
+                    )}
+                    {post.importantDates?.admitCardDate && (
+                      <tr className="bg-slate-50 dark:bg-slate-800/40">
+                        <td className="p-3 font-semibold text-slate-900 dark:text-white border-r border-slate-200 dark:border-slate-800">
+                          Admit Card Release Date
+                        </td>
+                        <td className="p-3 font-bold text-slate-800 dark:text-slate-200">
+                          {post.importantDates.admitCardDate}
+                        </td>
+                      </tr>
+                    )}
+                    {post.importantDates?.examDate && (
+                      <tr className="bg-blue-50 dark:bg-blue-950/40">
+                        <td className="p-3 font-semibold text-blue-950 dark:text-blue-200 border-r border-slate-200 dark:border-slate-800">
+                          Exam Date
+                        </td>
+                        <td className="p-3 font-bold text-blue-700 dark:text-blue-300">
+                          {post.importantDates.examDate}
+                        </td>
+                      </tr>
+                    )}
+                    {post.importantDates?.scholarshipDisbursal && (
+                      <tr className="bg-emerald-50 dark:bg-emerald-950/40">
+                        <td className="p-3 font-semibold text-emerald-950 dark:text-emerald-200 border-r border-slate-200 dark:border-slate-800">
+                          DBT Disbursal / Direct Payment
+                        </td>
+                        <td className="p-3 font-bold text-emerald-700 dark:text-emerald-300">
+                          {post.importantDates.scholarshipDisbursal}
+                        </td>
+                      </tr>
+                    )}
+                  </>
                 )}
               </tbody>
             </table>
@@ -1573,224 +1641,271 @@ export const DetailView: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-                {/* 1. Category-specific Primary & Secondary Links */}
-                {isFarmerScheme ? (
-                  <>
-                    {/* Status Check / Beneficiary Status */}
-                    <tr className="bg-white dark:bg-slate-900">
+                {/* Check if dynamicLinks are provided */}
+                {post.dynamicLinks && post.dynamicLinks.length > 0 ? (
+                  post.dynamicLinks.map((dLink, dIdx) => (
+                    <tr key={dLink.id || dIdx} className={dIdx % 2 === 0 ? 'bg-white dark:bg-slate-900' : 'bg-slate-50 dark:bg-slate-800/40'}>
                       <td className="p-3.5 font-bold text-slate-900 dark:text-white border-r border-slate-200 dark:border-slate-800">
-                        {isHindi ? 'पीएम किसान लाभार्थी स्थिति जांच (Beneficiary Status Check)' : 'PM Kisan Beneficiary Status Check'}
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span>{isHindi ? dLink.titleHi : dLink.titleEn}</span>
+                          {dLink.isHighlighted && (
+                            <span className="px-2 py-0.5 rounded-full text-[9px] font-black bg-red-600 text-white animate-pulse">
+                              HOT
+                            </span>
+                          )}
+                        </div>
                       </td>
                       <td className="p-3.5 text-center">
-                        <a
-                          href={post.officialLinks?.statusCheckUrl || post.officialLinks?.applyOnlineUrl || 'https://pmkisan.gov.in/BeneficiaryStatus_New.aspx'}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-black text-xs shadow-xs transition-transform hover:scale-105 cursor-pointer"
-                        >
-                          <span>Click Here</span>
-                          <ExternalLink className="w-3.5 h-3.5" />
-                        </a>
-                      </td>
-                    </tr>
-
-                    {/* New Farmer Registration */}
-                    <tr className="bg-slate-50 dark:bg-slate-800/40">
-                      <td className="p-3.5 font-bold text-slate-900 dark:text-white border-r border-slate-200 dark:border-slate-800">
-                        {isHindi ? 'नया किसान पंजीकरण (New Farmer Registration)' : 'New Farmer Registration Online'}
-                      </td>
-                      <td className="p-3.5 text-center">
-                        <a
-                          href={post.officialLinks?.applyOnlineUrl || 'https://pmkisan.gov.in/RegistrationFormNew.aspx'}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs shadow-xs transition-transform hover:scale-105 cursor-pointer"
-                        >
-                          <span>Click Here</span>
-                          <ExternalLink className="w-3.5 h-3.5" />
-                        </a>
-                      </td>
-                    </tr>
-                  </>
-                ) : isStudentScholarship ? (
-                  <>
-                    {/* Scholarship Online Apply */}
-                    <tr className="bg-white dark:bg-slate-900">
-                      <td className="p-3.5 font-bold text-slate-900 dark:text-white border-r border-slate-200 dark:border-slate-800">
-                        {isHindi ? 'छात्रवृत्ति ऑनलाइन आवेदन (Apply Online)' : 'Apply Online / Student Registration'}
-                      </td>
-                      <td className="p-3.5 text-center">
-                        {isValidLink(post.officialLinks?.applyOnlineUrl) ? (
+                        {isValidLink(dLink.url) ? (
                           <a
-                            href={post.officialLinks.applyOnlineUrl}
+                            href={dLink.url}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-black text-xs shadow-xs transition-transform hover:scale-105 cursor-pointer"
+                            className={`inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl font-bold text-xs shadow-xs transition-transform hover:scale-105 cursor-pointer text-white ${
+                              dLink.linkType === 'pdf'
+                                ? 'bg-emerald-600 hover:bg-emerald-700'
+                                : dLink.linkType === 'result'
+                                  ? 'bg-emerald-600 hover:bg-emerald-700'
+                                  : dLink.linkType === 'admit-card'
+                                    ? 'bg-red-600 hover:bg-red-700'
+                                    : dLink.linkType === 'social'
+                                      ? 'bg-green-600 hover:bg-green-700'
+                                      : 'bg-blue-600 hover:bg-blue-700'
+                            }`}
                           >
-                            <span>Click Here</span>
-                            <ExternalLink className="w-3.5 h-3.5" />
+                            <span>{(isHindi ? dLink.buttonLabelHi : dLink.buttonLabelEn) || (dLink.linkType === 'pdf' ? 'Download PDF' : 'Click Here')}</span>
+                            {dLink.linkType === 'pdf' ? <Download className="w-3.5 h-3.5" /> : <ExternalLink className="w-3.5 h-3.5" />}
                           </a>
                         ) : (
-                          <span className="inline-block px-3 py-1 rounded-lg bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 font-bold text-xs">
-                            Active on Portal
+                          <span className="inline-block px-3 py-1 rounded-lg bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300 font-bold text-xs">
+                            {dLink.statusBadge || (isHindi ? 'शीघ्र उपलब्ध' : 'Coming Soon')}
                           </span>
                         )}
                       </td>
                     </tr>
-
-                    {/* Status Check if available */}
-                    {post.officialLinks?.statusCheckUrl && (
-                      <tr className="bg-slate-50 dark:bg-slate-800/40">
-                        <td className="p-3.5 font-bold text-slate-900 dark:text-white border-r border-slate-200 dark:border-slate-800">
-                          {isHindi ? 'आवेदन स्थिति जांच (Check Application Status)' : 'Check Application Status'}
-                        </td>
-                        <td className="p-3.5 text-center">
-                          <a
-                            href={post.officialLinks.statusCheckUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs shadow-xs transition-transform hover:scale-105 cursor-pointer"
-                          >
-                            <span>Click Here</span>
-                            <ExternalLink className="w-3.5 h-3.5" />
-                          </a>
-                        </td>
-                      </tr>
-                    )}
-                  </>
-                ) : isAdmitCardOrResult ? (
-                  <>
-                    {post.officialLinks?.admitCardUrl && (
-                      <tr className="bg-white dark:bg-slate-900">
-                        <td className="p-3.5 font-bold text-slate-900 dark:text-white border-r border-slate-200 dark:border-slate-800">
-                          {isHindi ? 'एडमिट कार्ड डाउनलोड करें (Download Admit Card)' : 'Download Admit Card / Hall Ticket'}
-                        </td>
-                        <td className="p-3.5 text-center">
-                          <a
-                            href={post.officialLinks.admitCardUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-black text-xs shadow-xs transition-transform hover:scale-105 cursor-pointer"
-                          >
-                            <span>Download Now</span>
-                            <ExternalLink className="w-3.5 h-3.5" />
-                          </a>
-                        </td>
-                      </tr>
-                    )}
-
-                    {post.officialLinks?.resultUrl && (
-                      <tr className="bg-white dark:bg-slate-900">
-                        <td className="p-3.5 font-bold text-slate-900 dark:text-white border-r border-slate-200 dark:border-slate-800">
-                          {isHindi ? 'रिजल्ट / स्कोरकार्ड चेक करें (Check Result)' : 'Check Result / Score Card'}
-                        </td>
-                        <td className="p-3.5 text-center">
-                          <a
-                            href={post.officialLinks.resultUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs shadow-xs transition-transform hover:scale-105 cursor-pointer"
-                          >
-                            <span>Check Result</span>
-                            <ExternalLink className="w-3.5 h-3.5" />
-                          </a>
-                        </td>
-                      </tr>
-                    )}
-
-                    {post.officialLinks?.applyOnlineUrl && (
-                      <tr className="bg-slate-50 dark:bg-slate-800/40">
-                        <td className="p-3.5 font-bold text-slate-900 dark:text-white border-r border-slate-200 dark:border-slate-800">
-                          {isHindi ? 'आधिकारिक पोर्टल लिंक' : 'Official Portal Link'}
-                        </td>
-                        <td className="p-3.5 text-center">
-                          <a
-                            href={post.officialLinks.applyOnlineUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-black text-xs shadow-xs transition-transform hover:scale-105 cursor-pointer"
-                          >
-                            <span>Click Here</span>
-                            <ExternalLink className="w-3.5 h-3.5" />
-                          </a>
-                        </td>
-                      </tr>
-                    )}
-                  </>
+                  ))
                 ) : (
                   <>
-                    {/* Apply Online Link for Jobs / General */}
-                    <tr className="bg-white dark:bg-slate-900">
+                    {/* 1. Category-specific Primary & Secondary Links */}
+                    {isFarmerScheme ? (
+                      <>
+                        {/* Status Check / Beneficiary Status */}
+                        <tr className="bg-white dark:bg-slate-900">
+                          <td className="p-3.5 font-bold text-slate-900 dark:text-white border-r border-slate-200 dark:border-slate-800">
+                            {isHindi ? 'पीएम किसान लाभार्थी स्थिति जांच (Beneficiary Status Check)' : 'PM Kisan Beneficiary Status Check'}
+                          </td>
+                          <td className="p-3.5 text-center">
+                            <a
+                              href={post.officialLinks?.statusCheckUrl || post.officialLinks?.applyOnlineUrl || 'https://pmkisan.gov.in/BeneficiaryStatus_New.aspx'}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-black text-xs shadow-xs transition-transform hover:scale-105 cursor-pointer"
+                            >
+                              <span>Click Here</span>
+                              <ExternalLink className="w-3.5 h-3.5" />
+                            </a>
+                          </td>
+                        </tr>
+
+                        {/* New Farmer Registration */}
+                        <tr className="bg-slate-50 dark:bg-slate-800/40">
+                          <td className="p-3.5 font-bold text-slate-900 dark:text-white border-r border-slate-200 dark:border-slate-800">
+                            {isHindi ? 'नया किसान पंजीकरण (New Farmer Registration)' : 'New Farmer Registration Online'}
+                          </td>
+                          <td className="p-3.5 text-center">
+                            <a
+                              href={post.officialLinks?.applyOnlineUrl || 'https://pmkisan.gov.in/RegistrationFormNew.aspx'}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs shadow-xs transition-transform hover:scale-105 cursor-pointer"
+                            >
+                              <span>Click Here</span>
+                              <ExternalLink className="w-3.5 h-3.5" />
+                            </a>
+                          </td>
+                        </tr>
+                      </>
+                    ) : isStudentScholarship ? (
+                      <>
+                        {/* Scholarship Online Apply */}
+                        <tr className="bg-white dark:bg-slate-900">
+                          <td className="p-3.5 font-bold text-slate-900 dark:text-white border-r border-slate-200 dark:border-slate-800">
+                            {isHindi ? 'छात्रवृत्ति ऑनलाइन आवेदन (Apply Online)' : 'Apply Online / Student Registration'}
+                          </td>
+                          <td className="p-3.5 text-center">
+                            {isValidLink(post.officialLinks?.applyOnlineUrl) ? (
+                              <a
+                                href={post.officialLinks.applyOnlineUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-black text-xs shadow-xs transition-transform hover:scale-105 cursor-pointer"
+                              >
+                                <span>Click Here</span>
+                                <ExternalLink className="w-3.5 h-3.5" />
+                              </a>
+                            ) : (
+                              <span className="inline-block px-3 py-1 rounded-lg bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 font-bold text-xs">
+                                Active on Portal
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+
+                        {/* Status Check if available */}
+                        {post.officialLinks?.statusCheckUrl && (
+                          <tr className="bg-slate-50 dark:bg-slate-800/40">
+                            <td className="p-3.5 font-bold text-slate-900 dark:text-white border-r border-slate-200 dark:border-slate-800">
+                              {isHindi ? 'आवेदन स्थिति जांच (Check Application Status)' : 'Check Application Status'}
+                            </td>
+                            <td className="p-3.5 text-center">
+                              <a
+                                href={post.officialLinks.statusCheckUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs shadow-xs transition-transform hover:scale-105 cursor-pointer"
+                              >
+                                <span>Click Here</span>
+                                <ExternalLink className="w-3.5 h-3.5" />
+                              </a>
+                            </td>
+                          </tr>
+                        )}
+                      </>
+                    ) : isAdmitCardOrResult ? (
+                      <>
+                        {post.officialLinks?.admitCardUrl && (
+                          <tr className="bg-white dark:bg-slate-900">
+                            <td className="p-3.5 font-bold text-slate-900 dark:text-white border-r border-slate-200 dark:border-slate-800">
+                              {isHindi ? 'एडमिट कार्ड डाउनलोड करें (Download Admit Card)' : 'Download Admit Card / Hall Ticket'}
+                            </td>
+                            <td className="p-3.5 text-center">
+                              <a
+                                href={post.officialLinks.admitCardUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-black text-xs shadow-xs transition-transform hover:scale-105 cursor-pointer"
+                              >
+                                <span>Download Now</span>
+                                <ExternalLink className="w-3.5 h-3.5" />
+                              </a>
+                            </td>
+                          </tr>
+                        )}
+
+                        {post.officialLinks?.resultUrl && (
+                          <tr className="bg-white dark:bg-slate-900">
+                            <td className="p-3.5 font-bold text-slate-900 dark:text-white border-r border-slate-200 dark:border-slate-800">
+                              {isHindi ? 'रिजल्ट / स्कोरकार्ड चेक करें (Check Result)' : 'Check Result / Score Card'}
+                            </td>
+                            <td className="p-3.5 text-center">
+                              <a
+                                href={post.officialLinks.resultUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs shadow-xs transition-transform hover:scale-105 cursor-pointer"
+                              >
+                                <span>Check Result</span>
+                                <ExternalLink className="w-3.5 h-3.5" />
+                              </a>
+                            </td>
+                          </tr>
+                        )}
+
+                        {post.officialLinks?.applyOnlineUrl && (
+                          <tr className="bg-slate-50 dark:bg-slate-800/40">
+                            <td className="p-3.5 font-bold text-slate-900 dark:text-white border-r border-slate-200 dark:border-slate-800">
+                              {isHindi ? 'आधिकारिक पोर्टल लिंक' : 'Official Portal Link'}
+                            </td>
+                            <td className="p-3.5 text-center">
+                              <a
+                                href={post.officialLinks.applyOnlineUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-black text-xs shadow-xs transition-transform hover:scale-105 cursor-pointer"
+                              >
+                                <span>Click Here</span>
+                                <ExternalLink className="w-3.5 h-3.5" />
+                              </a>
+                            </td>
+                          </tr>
+                        )}
+                      </>
+                    ) : (
+                      <>
+                        {/* Apply Online Link for Jobs / General */}
+                        <tr className="bg-white dark:bg-slate-900">
+                          <td className="p-3.5 font-bold text-slate-900 dark:text-white border-r border-slate-200 dark:border-slate-800">
+                            {isHindi ? 'ऑनलाइन आवेदन करें (Online Apply)' : 'Online Apply'}
+                          </td>
+                          <td className="p-3.5 text-center">
+                            {isValidLink(post.officialLinks?.applyOnlineUrl) ? (
+                              <a
+                                href={post.officialLinks.applyOnlineUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-black text-xs shadow-xs transition-transform hover:scale-105 cursor-pointer"
+                              >
+                                <span>Click Here</span>
+                                <ExternalLink className="w-3.5 h-3.5" />
+                              </a>
+                            ) : (
+                              <span className="inline-block px-3 py-1 rounded-lg bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 font-bold text-xs">
+                                Link Active on {post.importantDates?.applicationStart || '01/09/2026'}
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                      </>
+                    )}
+
+                    {/* Official Notification / Guidelines PDF */}
+                    <tr className="bg-slate-50 dark:bg-slate-800/40">
                       <td className="p-3.5 font-bold text-slate-900 dark:text-white border-r border-slate-200 dark:border-slate-800">
-                        {isHindi ? 'ऑनलाइन आवेदन करें (Online Apply)' : 'Online Apply'}
+                        {isSchemeOrScholarship ? (isHindi ? 'योजना आधिकारिक मार्गदर्शिका / आदेश (Official Guidelines)' : 'Official Guidelines PDF') : (isHindi ? 'आधिकारिक विस्तृत अधिसूचना (Official Notification PDF)' : 'Official Notification PDF')}
                       </td>
                       <td className="p-3.5 text-center">
-                        {isValidLink(post.officialLinks?.applyOnlineUrl) ? (
+                        {isValidLink(post.officialLinks?.officialNotificationPdfUrl) ? (
                           <a
-                            href={post.officialLinks.applyOnlineUrl}
+                            href={post.officialLinks.officialNotificationPdfUrl}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-black text-xs shadow-xs transition-transform hover:scale-105 cursor-pointer"
+                            className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-xs transition-colors cursor-pointer"
                           >
-                            <span>Click Here</span>
-                            <ExternalLink className="w-3.5 h-3.5" />
+                            <Download className="w-3.5 h-3.5" />
+                            <span>Download PDF</span>
                           </a>
                         ) : (
-                          <span className="inline-block px-3 py-1 rounded-lg bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 font-bold text-xs">
-                            Link Active on {post.importantDates?.applicationStart || '01/09/2026'}
-                          </span>
+                          <a
+                            href={post.primarySourceUrl || '#'}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-xs transition-colors cursor-pointer"
+                          >
+                            <span>Click Here</span>
+                          </a>
                         )}
+                      </td>
+                    </tr>
+
+                    {/* Official Website */}
+                    <tr className="bg-white dark:bg-slate-900">
+                      <td className="p-3.5 font-bold text-slate-900 dark:text-white border-r border-slate-200 dark:border-slate-800">
+                        {isHindi ? 'आधिकारिक वेबसाइट (Official Website)' : 'Official Website'}
+                      </td>
+                      <td className="p-3.5 text-center">
+                        <a
+                          href={post.primarySourceUrl || post.officialLinks?.officialWebsiteUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs shadow-xs transition-colors cursor-pointer"
+                        >
+                          <span>Click Here</span>
+                          <ExternalLink className="w-3.5 h-3.5" />
+                        </a>
                       </td>
                     </tr>
                   </>
                 )}
-
-                {/* Official Notification / Guidelines PDF */}
-                <tr className="bg-slate-50 dark:bg-slate-800/40">
-                  <td className="p-3.5 font-bold text-slate-900 dark:text-white border-r border-slate-200 dark:border-slate-800">
-                    {isSchemeOrScholarship ? (isHindi ? 'योजना आधिकारिक मार्गदर्शिका / आदेश (Official Guidelines)' : 'Official Guidelines PDF') : (isHindi ? 'आधिकारिक विस्तृत अधिसूचना (Official Notification PDF)' : 'Official Notification PDF')}
-                  </td>
-                  <td className="p-3.5 text-center">
-                    {isValidLink(post.officialLinks?.officialNotificationPdfUrl) ? (
-                      <a
-                        href={post.officialLinks.officialNotificationPdfUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-xs transition-colors cursor-pointer"
-                      >
-                        <Download className="w-3.5 h-3.5" />
-                        <span>Download PDF</span>
-                      </a>
-                    ) : (
-                      <a
-                        href={post.primarySourceUrl || '#'}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-xs transition-colors cursor-pointer"
-                      >
-                        <span>Click Here</span>
-                      </a>
-                    )}
-                  </td>
-                </tr>
-
-                {/* Official Website */}
-                <tr className="bg-white dark:bg-slate-900">
-                  <td className="p-3.5 font-bold text-slate-900 dark:text-white border-r border-slate-200 dark:border-slate-800">
-                    {isHindi ? 'आधिकारिक वेबसाइट (Official Website)' : 'Official Website'}
-                  </td>
-                  <td className="p-3.5 text-center">
-                    <a
-                      href={post.primarySourceUrl || post.officialLinks?.officialWebsiteUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs shadow-xs transition-colors cursor-pointer"
-                    >
-                      <span>Click Here</span>
-                      <ExternalLink className="w-3.5 h-3.5" />
-                    </a>
-                  </td>
-                </tr>
 
                 {/* WhatsApp Group */}
                 <tr className="bg-slate-50 dark:bg-slate-800/40">
@@ -1829,6 +1944,99 @@ export const DetailView: React.FC = () => {
             </table>
           </div>
         </section>
+
+        {/* Rich Article Headings (if configured) */}
+        {post.richContent?.headings && post.richContent.headings.length > 0 && (
+          <div className="space-y-6">
+            {post.richContent.headings.map((hItem, hIdx) => (
+              <section key={hItem.id || hIdx} className="space-y-3">
+                <div className="text-center">
+                  <h2 className={`font-black text-red-600 dark:text-red-500 uppercase tracking-tight ${hItem.level === 'h3' ? 'text-base sm:text-lg' : 'text-lg sm:text-xl'}`}>
+                    {isHindi ? hItem.titleHi : hItem.titleEn}
+                  </h2>
+                  <div className="w-16 h-1 bg-red-600 dark:bg-red-500 mx-auto mt-1 rounded-full" />
+                </div>
+                {(hItem.contentHi || hItem.contentEn) && (
+                  <p className="text-xs sm:text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
+                    {(isHindi ? hItem.contentHi : hItem.contentEn) || hItem.contentEn}
+                  </p>
+                )}
+                {((isHindi && hItem.bulletPointsHi && hItem.bulletPointsHi.length > 0) || (hItem.bulletPointsEn && hItem.bulletPointsEn.length > 0)) && (
+                  <ul className="space-y-2 list-none text-xs sm:text-sm text-slate-700 dark:text-slate-300">
+                    {((isHindi && hItem.bulletPointsHi ? hItem.bulletPointsHi : hItem.bulletPointsEn) || []).map((bPoint, bIdx) => (
+                      <li key={bIdx} className="flex items-start gap-2">
+                        <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                        <span>{bPoint}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+            ))}
+          </div>
+        )}
+
+        {/* YouTube Video Player Embed (if provided) */}
+        {post.richContent?.youtubeVideoUrl && getYoutubeEmbedUrl(post.richContent.youtubeVideoUrl) && (
+          <section className="space-y-3">
+            <div className="text-center">
+              <h2 className="text-lg sm:text-xl font-black text-red-600 dark:text-red-500 uppercase tracking-tight">
+                {isHindi ? 'वीडियो गाइड व संपूर्ण जानकारी' : 'Official Video Guide & Explainer'}
+              </h2>
+              <div className="w-16 h-1 bg-red-600 dark:bg-red-500 mx-auto mt-1 rounded-full" />
+            </div>
+            <div className="aspect-video w-full rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-800 shadow-md bg-black">
+              <iframe
+                src={getYoutubeEmbedUrl(post.richContent.youtubeVideoUrl)!}
+                title="Post Video Guide"
+                className="w-full h-full"
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                allowFullScreen
+              />
+            </div>
+          </section>
+        )}
+
+        {/* PDF Notification Viewer Callout (if provided) */}
+        {post.richContent?.pdfViewerUrl && isValidLink(post.richContent.pdfViewerUrl) && (
+          <section className="p-4 sm:p-5 rounded-2xl bg-gradient-to-r from-red-50 via-slate-50 to-orange-50 dark:from-slate-800 dark:to-slate-850 border border-red-200 dark:border-red-900/50 flex items-center justify-between flex-wrap gap-3 shadow-xs">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-red-600 text-white flex items-center justify-center font-black shadow-xs">
+                PDF
+              </div>
+              <div>
+                <h4 className="font-extrabold text-sm text-slate-900 dark:text-white">
+                  {isHindi ? 'आधिकारिक विस्तृत अधिसूचना पीडीएफ' : 'Official Notification PDF Document'}
+                </h4>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  {isHindi ? 'विभाग द्वारा जारी मूल पीडीएफ दस्तावेज़ डाउनलोड करें' : 'Download official notification guidelines document'}
+                </p>
+              </div>
+            </div>
+            <a
+              href={post.richContent.pdfViewerUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-xs shadow-xs flex items-center gap-1.5 cursor-pointer"
+            >
+              <Download className="w-4 h-4" />
+              <span>{isHindi ? 'पीडीएफ डाउनलोड करें' : 'Download PDF'}</span>
+            </a>
+          </section>
+        )}
+
+        {/* Custom Disclaimer Notice (if provided) */}
+        {post.richContent?.customDisclaimer && (post.richContent.customDisclaimer.contentHi || post.richContent.customDisclaimer.contentEn) && (
+          <section className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-800 text-xs text-slate-600 dark:text-slate-300 space-y-1">
+            <div className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+              <AlertCircle className="w-4 h-4 text-amber-500" />
+              <span>{(isHindi ? post.richContent.customDisclaimer.titleHi : post.richContent.customDisclaimer.titleEn) || (isHindi ? 'विशेष अस्वीकरण' : 'Disclaimer')}</span>
+            </div>
+            <p className="leading-relaxed">
+              {(isHindi ? post.richContent.customDisclaimer.contentHi : post.richContent.customDisclaimer.contentEn) || post.richContent.customDisclaimer.contentEn}
+            </p>
+          </section>
+        )}
 
         {/* 10. RED HEADER SECTION: निष्कर्ष (Conclusion) */}
         <section className="space-y-3 border-t border-slate-100 dark:border-slate-800 pt-6">

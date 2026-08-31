@@ -192,14 +192,116 @@ export interface ConflictLogItem {
   resolutionNotes?: string;
 }
 
+export type PostType = 
+  | 'job'
+  | 'result'
+  | 'admit-card'
+  | 'answer-key'
+  | 'admission'
+  | 'scholarship'
+  | 'scheme'
+  | 'notification';
+
+export type PostStatus = 'draft' | 'published' | 'scheduled';
+
+export interface CustomImportantDate {
+  id: string;
+  label?: string;
+  titleEn?: string;
+  titleHi?: string;
+  labelHi?: string;
+  value?: string;
+  dateValue?: string;
+  isHighlight?: boolean;
+  isHighlighted?: boolean;
+  category?: 'application' | 'exam' | 'admitCard' | 'result' | 'correction' | 'interview' | 'other';
+}
+
+export interface DynamicLink {
+  id: string;
+  title?: string;
+  titleEn?: string;
+  titleHi?: string;
+  buttonText?: string;
+  buttonTextHi?: string;
+  buttonLabelEn?: string;
+  buttonLabelHi?: string;
+  url: string;
+  linkType: 'apply' | 'notification' | 'admitCard' | 'result' | 'answerKey' | 'website' | 'login' | 'correction' | 'syllabus' | 'telegram' | 'whatsapp' | 'other' | 'pdf' | 'admit-card' | 'social';
+  openInNewTab?: boolean;
+  buttonStyle?: 'primary' | 'success' | 'danger' | 'amber' | 'purple' | 'outline';
+  isHighlighted?: boolean;
+  statusBadge?: string;
+}
+
+export interface SeoMetadata {
+  seoTitle?: string;
+  metaDescription?: string;
+  focusKeyword?: string;
+  secondaryKeywords?: string[];
+  slug?: string;
+  canonicalUrl?: string;
+  metaRobots?: 'index, follow' | 'noindex, follow' | 'index, nofollow' | 'noindex, nofollow';
+  ogTitle?: string;
+  ogDescription?: string;
+  ogImage?: string;
+  twitterTitle?: string;
+  twitterDescription?: string;
+  schemaType?: 'JobPosting' | 'Article' | 'NewsArticle' | 'Event' | 'EducationEvent' | 'FAQPage';
+}
+
+export interface ArticleHeading {
+  id: string;
+  level: 'h2' | 'h3';
+  titleEn: string;
+  titleHi?: string;
+  contentEn?: string;
+  contentHi?: string;
+  bulletPointsEn?: string[];
+  bulletPointsHi?: string[];
+}
+
+export interface NoticeAlertBox {
+  type?: 'info' | 'warning' | 'important' | 'success';
+  boxType?: 'info' | 'warning' | 'important' | 'success';
+  titleEn?: string;
+  titleHi?: string;
+  textEn?: string;
+  textHi?: string;
+  contentEn?: string;
+  contentHi?: string;
+}
+
+export interface CustomTableBlock {
+  titleEn: string;
+  titleHi?: string;
+  headers: string[];
+  rows: string[][];
+}
+
+export interface RichArticleContent {
+  headings?: ArticleHeading[];
+  noticeBox?: NoticeAlertBox;
+  customTable?: CustomTableBlock;
+  quoteHighlight?: { en?: string; hi?: string; contentEn?: string; contentHi?: string };
+  youtubeVideoUrl?: string;
+  pdfViewerUrl?: string;
+  customDisclaimer?: { en?: string; hi?: string; titleEn?: string; titleHi?: string; contentEn?: string; contentHi?: string };
+}
+
 export interface PostItem {
   id: string;
   slug: string;
   year: number; // e.g., 2026
   category: CategoryType;
   subcategory?: string;
+  postType?: PostType;
+  postStatus?: PostStatus;
+  scheduledPublishDate?: string;
   stateScope: 'Bihar' | 'Central' | 'All India' | 'State Specific';
   department?: string;
+  examName?: string;
+  examNameHi?: string;
   organizationEn: string;
   organizationHi: string;
   postNameEn: string;
@@ -208,6 +310,8 @@ export interface PostItem {
   titleHi: string;
   shortSummaryEn: string;
   shortSummaryHi: string;
+  longDescriptionEn?: string;
+  longDescriptionHi?: string;
 
   advertisementNumber?: string;
   notificationNumber?: string;
@@ -216,6 +320,9 @@ export interface PostItem {
   totalVacanciesOrAmount?: string;
   vacancyBreakdown?: VacancyBreakdown;
   salaryPayScale?: string;
+  jobLocation?: string;
+  experience?: string;
+  authorName?: string;
 
   computedStatus: ComputedStatus;
   verificationStatus: VerificationStatus;
@@ -231,6 +338,7 @@ export interface PostItem {
   lastVerifiedDate: string;
 
   importantDates: ImportantDates;
+  customImportantDates?: CustomImportantDate[];
   applicationFee?: ApplicationFee;
   ageLimit?: AgeLimit;
   eligibility?: EligibilityItem[];
@@ -261,6 +369,7 @@ export interface PostItem {
   };
 
   officialLinks: OfficialLinks;
+  dynamicLinks?: DynamicLink[];
   primarySourceName: string;
   primarySourceUrl: string;
   fieldSources?: Record<string, FieldSourceRef>;
@@ -271,6 +380,8 @@ export interface PostItem {
   faqs?: FaqItem[];
   tags?: string[];
   seoKeywords?: string[];
+  seo?: SeoMetadata;
+  richContent?: RichArticleContent;
   customBannerImage?: string;
   bannerType?: 'dynamic' | 'custom';
   customBannerTitle?: string;
