@@ -35,6 +35,7 @@ import { useApp } from '../context/AppContext';
 import { PostItem, CategoryType } from '../types';
 import { CATEGORIES } from '../data/categories';
 import { SmartPostEditor } from './SmartPostEditor';
+import { AIResearchDuplicatePanel } from './AIResearchDuplicatePanel';
 
 // Generates a random 5-character alphanumeric captcha
 const generateCaptchaCode = (): string => {
@@ -170,7 +171,7 @@ export const AdminPostManager: React.FC = () => {
   const [passwordChangeStatus, setPasswordChangeStatus] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
   // Active Admin Tab
-  const [adminTab, setAdminTab] = useState<'posts' | 'audit' | 'sources' | 'security'>('posts');
+  const [adminTab, setAdminTab] = useState<'posts' | 'ai_research' | 'audit' | 'sources' | 'security'>('posts');
 
   // Search & Filter state in All Posts tab
   const [postSearchQuery, setPostSearchQuery] = useState('');
@@ -476,6 +477,18 @@ export const AdminPostManager: React.FC = () => {
         {/* Tab Navigation */}
         <div className="flex items-center gap-2 pt-2 border-t border-slate-800 overflow-x-auto text-xs font-bold">
           <button
+            onClick={() => { setAdminTab('ai_research'); setIsEditing(false); }}
+            className={`px-4 py-2 rounded-xl transition-all flex items-center gap-2 cursor-pointer shrink-0 border ${
+              adminTab === 'ai_research' && !isEditing 
+                ? 'bg-gradient-to-r from-purple-600 to-blue-600 text-white border-purple-400 shadow-md' 
+                : 'text-purple-300 hover:text-white hover:bg-slate-800 border-purple-500/30'
+            }`}
+          >
+            <Sparkles className="w-4 h-4 text-amber-300" />
+            <span>{isHindi ? '⚡ AI Research & Duplicate System v2.0' : '⚡ AI Research & Duplicate v2.0'}</span>
+          </button>
+
+          <button
             onClick={() => { setAdminTab('posts'); setIsEditing(false); }}
             className={`px-4 py-2 rounded-xl transition-all flex items-center gap-2 cursor-pointer shrink-0 ${
               adminTab === 'posts' && !isEditing 
@@ -563,6 +576,18 @@ export const AdminPostManager: React.FC = () => {
             isHindiDefault={isHindi}
           />
         </div>
+      )}
+
+      {/* TAB: MASTER AI RESEARCH & DUPLICATE PREVENTION SYSTEM v2.0 */}
+      {adminTab === 'ai_research' && !isEditing && (
+        <AIResearchDuplicatePanel 
+          onPostPublished={(newPost) => {
+            setAdminTab('posts');
+          }}
+          onPostUpdated={(updatedPost) => {
+            setAdminTab('posts');
+          }}
+        />
       )}
 
       {/* TAB: ALL POSTS LIST */}

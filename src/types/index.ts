@@ -385,6 +385,124 @@ export interface PostItem {
   customBannerImage?: string;
   bannerType?: 'dynamic' | 'custom';
   customBannerTitle?: string;
+
+  // Master Prompt v2.0 enhancements
+  session?: string;
+  qualityScores?: QualityScores;
+  factSheet?: FactSheet;
+  primaryArticleId?: string;
+  duplicateScore?: number;
+  officialSources?: Array<{ name: string; url: string; type?: string; verifiedAt?: string; isOfficial?: boolean }>;
+  verificationScore?: number;
+  sourceQualityScore?: number;
+  canonicalUrl?: string;
+  publishedAt?: string;
+}
+
+export type ContentDecision = 'UPDATE_EXISTING' | 'CREATE_NEW' | 'MANUAL_REVIEW';
+
+export interface QualityScores {
+  accuracy: number; // 0-100
+  sourceQuality: number; // 0-100
+  completeness: number; // 0-100
+  seo: number; // 0-100
+  readability: number; // 0-100
+  duplicateSafety: number; // 0-100
+}
+
+export interface FactSheetSource {
+  name: string;
+  url: string;
+  verified: boolean;
+  type: string;
+  domainVerified?: boolean;
+}
+
+export interface FactSheetConflict {
+  field: string;
+  sourceA: string;
+  sourceB: string;
+  note: string;
+}
+
+export interface FactSheet {
+  topic: string;
+  authority: string;
+  department: string;
+  category: string;
+  postType: string;
+  year: number;
+  session?: string;
+  currentStatus: string;
+  importantDates: Record<string, string>;
+  eligibility: string[];
+  educationalQualification: string;
+  ageLimit: {
+    minAge?: string;
+    maxAge?: string;
+    asOnDate?: string;
+    relaxationRule?: string;
+  };
+  applicationFee: Record<string, string>;
+  vacancyDetails: string;
+  salaryBenefits: string;
+  requiredDocuments: string[];
+  selectionProcess: string[];
+  examDetails?: string;
+  resultMeritListDetails?: string;
+  admissionDetails?: string;
+  howToCheck: string[];
+  howToApply: string[];
+  importantInstructions: string[];
+  officialWebsite: string;
+  officialLinks: Record<string, string>;
+  sourcesList: FactSheetSource[];
+  verificationStatus: VerificationStatus;
+  conflicts?: FactSheetConflict[];
+}
+
+export interface DuplicateMatch {
+  post: PostItem;
+  score: number; // 0-100%
+  reasons: string[];
+  isSameEvent: boolean;
+  isSameCycle: boolean;
+  yearMatch: boolean;
+  sessionMatch: boolean;
+  suggestedAction: ContentDecision;
+}
+
+export interface ArticleComparisonChange {
+  field: string;
+  fieldLabel: string;
+  oldVal: string;
+  newVal: string;
+}
+
+export interface ArticleComparison {
+  existingPost: PostItem;
+  newPostCandidate: PostItem;
+  changes: {
+    added: string[];
+    updated: ArticleComparisonChange[];
+    expired: string[];
+    removedOrCorrected: string[];
+  };
+}
+
+export interface AuditLogEntry {
+  id: string;
+  action: 'CREATE' | 'UPDATE' | 'PUBLISH' | 'DRAFT' | 'ARCHIVE' | 'RESEARCH' | 'CONFLICT_DETECTED';
+  postId: string;
+  postTitle?: string;
+  previousStatus?: string;
+  newStatus?: string;
+  timestamp: string;
+  researchStatus?: string;
+  verificationStatus?: string;
+  duplicateStatus?: string;
+  changesSummary?: string;
+  details?: Record<string, any>;
 }
 
 export type PolicyPageType = 
