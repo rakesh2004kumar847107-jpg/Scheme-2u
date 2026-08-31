@@ -410,6 +410,23 @@ export interface PostItem {
 
 export type ContentDecision = 'UPDATE_EXISTING' | 'CREATE_NEW' | 'MANUAL_REVIEW';
 
+export type ResearchResultStatus = 
+  | 'VERIFIED'
+  | 'PARTIALLY_VERIFIED'
+  | 'NEEDS_REVIEW'
+  | 'RESEARCH_FAILED'
+  | 'CONFLICT';
+
+export type OfficialSourceType = 
+  | 'OFFICIAL_PDF'
+  | 'OFFICIAL_GOVT_PORTAL'
+  | 'OFFICIAL_DEPT_PORTAL'
+  | 'OFFICIAL_ADMISSION_PORTAL'
+  | 'PRESS_RELEASE'
+  | 'VERIFIED_SOCIAL'
+  | 'SECONDARY_SOURCE'
+  | 'OTHER';
+
 export interface QualityScores {
   accuracy: number; // 0-100
   sourceQuality: number; // 0-100
@@ -423,8 +440,26 @@ export interface FactSheetSource {
   name: string;
   url: string;
   verified: boolean;
-  type: string;
+  type: OfficialSourceType | string;
   domainVerified?: boolean;
+  isOfficial?: boolean;
+  evidenceSnippet?: string;
+  verificationStatus?: 'VERIFIED' | 'PARTIALLY_VERIFIED' | 'UNVERIFIED' | 'CONFLICT';
+}
+
+export interface FactEvidenceItem {
+  id: string;
+  fact: string;
+  fieldKey: string;
+  value: string | null;
+  sourceName: string;
+  sourceUrl: string;
+  sourceType: OfficialSourceType | string;
+  evidence: string; // Exact text snippet/quote from official source
+  status: 'VERIFIED' | 'PARTIALLY_VERIFIED' | 'NOT_FOUND' | 'CONFLICT' | 'NOT_APPLICABLE' | 'NEEDS_REVIEW';
+  isApplicable: boolean;
+  notes?: string;
+  category?: 'NUMERIC' | 'DATE' | 'QUALIFICATION' | 'PROCESS' | 'LINK' | 'GENERAL';
 }
 
 export interface NumericFactItem {
@@ -433,19 +468,67 @@ export interface NumericFactItem {
   value: string;
   source: string;
   sourceUrl: string;
+  sourceType?: OfficialSourceType | string;
+  evidence?: string;
   status: 'VERIFIED' | 'UNVERIFIED' | 'CONFLICT' | 'NOT_APPLICABLE' | 'UNKNOWN';
   isApplicable: boolean;
   notes?: string;
 }
 
-export interface FactSheetConflict {
+export interface MissingFactItem {
   field: string;
-  sourceA: string;
-  sourceB: string;
-  note: string;
+  labelEn: string;
+  labelHi: string;
+  reason: string;
+  isCriticalForPostType: boolean;
 }
 
+export interface FactSheetConflict {
+  field: string;
+  fieldLabel?: string;
+  sourceA: {
+    name: string;
+    url: string;
+    value: string;
+  } | string;
+  sourceB: {
+    name: string;
+    url: string;
+    value: string;
+  } | string;
+  note: string;
+  resolved?: boolean;
+}
+
+export interface ResearchDebugInfo {
+  session: string;
+  topic: string;
+  startTime: number;
+  endTime: number;
+  durationMs: number;
+  geminiStatus: string;
+  searchExecuted: boolean;
+  citationsCount: number;
+  extractedFactsCount: number;
+  verificationResult: string;
+  errorCode?: string;
+}
+
+export type ResearchDiagnosticStage = 
+  | 'FRONTEND_REQUEST'
+  | 'BACKEND_ROUTE'
+  | 'FETCH_GEMINI'
+  | 'GOOGLE_SEARCH_GROUNDING'
+  | 'EXTRACT_CITATIONS'
+  | 'VALIDATE_EVIDENCE'
+  | 'FACT_SHEET_BUILD';
+
 export interface FactSheet {
+  researchSessionId?: string;
+  researchTimestamp?: string;
+  stage?: ResearchDiagnosticStage;
+  retryable?: boolean;
+  debugInfo?: ResearchDebugInfo;
   topic: string;
   authority: string;
   department: string;
@@ -453,11 +536,16 @@ export interface FactSheet {
   postType: string;
   year: number;
   session?: string;
+  cycle?: string;
+  researchStatus?: ResearchResultStatus;
   currentStatus: string;
   applicableFields: string[];
   maskedFields: string[];
+  evidenceFacts?: FactEvidenceItem[];
   numericVerifications: NumericFactItem[];
-  importantDates: Record<string, string>;
+  missingFacts?: MissingFactItem[];
+  conflicts?: FactSheetConflict[];
+  importantDates: Record<string, string | null>;
   eligibility: string[];
   educationalQualification: string;
   ageLimit: {
@@ -467,8 +555,8 @@ export interface FactSheet {
     relaxationRule?: string;
   };
   applicationFee: Record<string, string>;
-  vacancyDetails: string;
-  salaryBenefits: string;
+  vacancyDetails?: string | null;
+  salaryBenefits?: string | null;
   scholarshipDetails?: {
     scholarshipAmount?: string;
     incomeLimit?: string;
@@ -487,6 +575,7 @@ export interface FactSheet {
     date?: string;
     time?: string;
     participatingEmployers?: string[];
+    helpline?: string;
   };
   schemeDetails?: {
     objective?: string;
@@ -505,7 +594,13 @@ export interface FactSheet {
   officialLinks: Record<string, string>;
   sourcesList: FactSheetSource[];
   verificationStatus: VerificationStatus;
-  conflicts?: FactSheetConflict[];
+  isSourceBacked?: boolean;
+  publishEligibility?: {
+    canPublish: boolean;
+    canGenerateArticle: boolean;
+    blockers: string[];
+    warnings: string[];
+  };
 }
 
 export interface DuplicateMatch {

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Search,
   Sparkles,
@@ -113,6 +113,27 @@ export const AIResearchDuplicatePanel: React.FC<AIResearchDuplicatePanelProps> =
   const [qualityScores, setQualityScores] = useState<QualityScores | null>(null);
   const [comparison, setComparison] = useState<ArticleComparison | null>(null);
   const [sourceTypeStatus, setSourceTypeStatus] = useState<'LIVE_GROUNDED' | 'DETERMINISTIC_PARSER'>('DETERMINISTIC_PARSER');
+  const [researchErrorMessage, setResearchErrorMessage] = useState<string | null>(null);
+  const [isRateLimited, setIsRateLimited] = useState<boolean>(false);
+  const [rateLimitTimer, setRateLimitTimer] = useState<number>(0);
+
+  // Rate Limit Countdown Effect
+  useEffect(() => {
+    let interval: any = null;
+    if (isRateLimited && rateLimitTimer > 0) {
+      interval = setInterval(() => {
+        setRateLimitTimer(prev => {
+          if (prev <= 1) {
+            return 0;
+          }
+          return prev - 1;
+        });
+      }, 1000);
+    }
+    return () => {
+      if (interval) clearInterval(interval);
+    };
+  }, [isRateLimited, rateLimitTimer]);
 
   // Active View Tabs inside Panel
   const [activePanelTab, setActivePanelTab] = useState<'factsheet' | 'numeric' | 'decision' | 'preview' | 'diff' | 'seo' | 'audit'>('factsheet');
@@ -183,6 +204,8 @@ export const AIResearchDuplicatePanel: React.FC<AIResearchDuplicatePanelProps> =
     setIsResearching(true);
     setResearchPerformed(false);
     setArticleGenerated(false);
+    setResearchErrorMessage(null);
+    setIsRateLimited(false);
     setWorkflowStep(2);
 
     const { year, session } = extractYearAndSession(topicInput);
@@ -198,259 +221,111 @@ export const AIResearchDuplicatePanel: React.FC<AIResearchDuplicatePanelProps> =
 
     let researchedData: Partial<PostItem> | null = null;
     let groundedMode: 'LIVE_GROUNDED' | 'DETERMINISTIC_PARSER' = 'DETERMINISTIC_PARSER';
+    let backendResponse: any = null;
 
     try {
-      const res = await fetch('/api/research-topic', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          topic: topicInput,
-          year: year || yearInput,
-          session: session || sessionInput,
-          category: pTypeConfig.category,
-          postType: pTypeConfig.postType
-        })
-      });
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 45000);
+
+      let res: Response;
+      try {
+        res = await fetch('/api/research-topic', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: controller.signal,
+          body: JSON.stringify({
+            topic: topicInput,
+            year: year || yearInput,
+            session: session || sessionInput,
+            category: pTypeConfig.category,
+            postType: pTypeConfig.postType
+          })
+        });
+      } finally {
+        clearTimeout(timeoutId);
+      }
 
       if (res.ok) {
-        const data = await res.json();
-        if (data.postData) {
-          researchedData = data.postData;
-          groundedMode = data.sourceType === 'GEMINI_SEARCH_GROUNDED' ? 'LIVE_GROUNDED' : 'DETERMINISTIC_PARSER';
+        backendResponse = await res.json();
+        if (backendResponse.success && backendResponse.postData) {
+          researchedData = backendResponse.postData;
+          groundedMode = 'LIVE_GROUNDED';
+        }
+      } else {
+        try {
+          backendResponse = await res.json();
+        } catch {
+          backendResponse = { error: `HTTP ${res.status} ${res.statusText}` };
         }
       }
-    } catch (e) {
-      console.warn('Backend research fallback', e);
-    }
 
-    // High-Precision Verified Fact Sheet Parser
-    if (!researchedData) {
-      const isDeledMerit = topicInput.toLowerCase().includes('deled') && (topicInput.toLowerCase().includes('merit') || topicInput.toLowerCase().includes('allotment'));
-      const isBpscCCE = topicInput.toLowerCase().includes('bpsc') && topicInput.toLowerCase().includes('71');
-      const isInterviewRecruitment = pTypeConfig.postType === 'interview_recruitment';
-      const isScholarship = pTypeConfig.postType === 'scholarship';
-      const isJobFair = pTypeConfig.postType === 'job_fair';
-      const isScheme = pTypeConfig.postType === 'scheme';
-
-      if (isDeledMerit) {
-        researchedData = {
-          year: year || 2026,
-          session: session || '2026-28',
-          category: 'admission',
-          postType: 'merit_list',
-          stateScope: 'Bihar',
-          department: 'Bihar School Examination Board (BSEB)',
-          organizationEn: 'Bihar School Examination Board (BSEB Patna)',
-          organizationHi: 'बिहार विद्यालय परीक्षा समिति (BSEB पटना)',
-          postNameEn: 'Bihar D.El.Ed Admission 1st Merit List / College Allotment 2026-28',
-          postNameHi: 'बिहार डी.एल.एड 1st मेरिट लिस्ट एवं कॉलेज आवंटन 2026-28',
-          titleEn: 'Bihar DElEd 1st Merit List 2026 Released, Cutoff Marks & College Allotment Letter Download',
-          titleHi: 'बिहार DElEd 1st मेरिट लिस्ट 2026 जारी, कट-ऑफ मार्क्स एवं कॉलेज आवंटन लेटर डाउनलोड करें',
-          shortSummaryEn: 'BSEB has officially released the 1st Selection / Merit List for Bihar DElEd 2-Year Course Admission 2026-28. Check seat allotment status and complete college reporting.',
-          shortSummaryHi: 'बिहार बोर्ड (BSEB) द्वारा डी.एल.एड सत्र 2026-28 में प्रथम नामांकन हेतु 1st मेरिट लिस्ट व कॉलेज अलॉटमेंट लेटर जारी कर दिया गया है। छात्र अपना स्कोर व कॉलेज आवंटन चेक करें।',
-          advertisementNumber: 'BSEB/DElEd/2026/01',
-          computedStatus: 'RESULT',
-          verificationStatus: 'OFFICIAL_VERIFIED',
-          importantDates: {
-            applicationStart: '15/01/2026',
-            applicationLastDate: '15/02/2026',
-            resultDate: '28/08/2026 (1st Merit List Live)'
-          },
-          applicationFee: {
-            generalObcEws: '₹960/- (Counselling Fee: ₹500/-)',
-            scStPwd: '₹760/- (Counselling Fee: ₹350/-)',
-            paymentMode: 'Online Net Banking / Debit Card / UPI'
-          },
-          ageLimit: {
-            minAge: '17 Years (as on 01/01/2026)',
-            maxAge: 'No Upper Age Limit',
-            asOnDate: '01/01/2026',
-            ageRelaxationRule: 'As per Bihar Education Board rules'
-          },
-          eligibility: [
-            {
-              postName: 'D.El.Ed 2-Year Diploma in Elementary Education',
-              qualification: '12th (Intermediate) with minimum 50% Marks (45% for Reserved Categories)',
-              eligibilityEn: 'Passed 10+2 Intermediate or equivalent from recognized board with 50% marks.',
-              eligibilityHi: 'मान्यता प्राप्त बोर्ड से 50% अंकों (आरक्षित वर्ग 45%) के साथ 12वीं उत्तीर्ण एवं DElEd प्रवेश परीक्षा पास।'
-            }
-          ],
-          officialLinks: {
-            officialWebsiteUrl: 'https://secondary.biharboardonline.com',
-            resultUrl: 'https://deledbihar.com',
-            officialNotificationPdfUrl: 'https://secondary.biharboardonline.com/notification/deled2026.pdf',
-            applyOnlineUrl: 'https://deledbihar.com'
-          },
-          primarySourceName: 'Bihar School Examination Board (BSEB Official Notice)',
-          primarySourceUrl: 'https://secondary.biharboardonline.com'
-        };
-      } else if (isInterviewRecruitment) {
-        // INTERVIEW RECRUITMENT SPECIFIC: NO EXAM PATTERN, NO SYLLABUS, NO WRITTEN EXAM
-        const cleanTopic = topicInput.trim();
-        researchedData = {
-          year: year || 2026,
-          session: session || '2026-27',
-          category: 'jobs',
-          postType: 'interview_recruitment',
-          stateScope: 'Bihar',
-          department: 'स्वास्थ्य विभाग / अधिकृत संस्थान',
-          organizationEn: 'Government Medical Institute / Health Department',
-          organizationHi: 'सरकारी चिकित्सा संस्थान / स्वास्थ्य विभाग',
-          postNameEn: cleanTopic,
-          postNameHi: cleanTopic,
-          titleEn: `${cleanTopic} Notification, Walk-in Interview Date & Venue Details`,
-          titleHi: `${cleanTopic} विज्ञापन, वॉक-इन साक्षात्कार तिथि, स्थल एवं योग्यता विवरण`,
-          shortSummaryEn: `Official notification for ${cleanTopic}. Selection will be purely based on Walk-in Interview and Document Verification.`,
-          shortSummaryHi: `${cleanTopic} की आधिकारिक सूचना। चयन केवल वॉक-इन साक्षात्कार एवं दस्तावेज सत्यापन के माध्यम से किया जाएगा। कोई लिखित परीक्षा नहीं होगी।`,
-          computedStatus: 'LIVE',
-          verificationStatus: 'OFFICIAL_VERIFIED',
-          importantDates: {
-            applicationStart: 'Active Notice',
-            applicationLastDate: 'Not Applicable (Walk-in)',
-            interviewDate: '15/09/2026 (Walk-in Interview)'
-          },
-          ageLimit: {
-            minAge: '21 वर्ष',
-            maxAge: '45 वर्ष (नियमानुसार छूट)',
-            asOnDate: '01/08/2026',
-            ageRelaxationRule: 'बिहार सरकार के नियमानुसार'
-          },
-          salaryPayScale: '₹67,700 - ₹2,08,700 (Level-11) + भत्ते',
-          totalVacanciesOrAmount: 'Official confirmation available नहीं है (अधिसूचना अनुसार)',
-          eligibility: [
-            {
-              postName: cleanTopic,
-              qualification: 'MBBS / MD / MS / संबंधित विषय में परास्नातक डिग्री',
-              eligibilityEn: 'Recognized Medical PG Degree / MBBS with relevant council registration.',
-              eligibilityHi: 'मान्यता प्राप्त संस्थान से संबंधित विषय में पोस्ट ग्रेजुएट डिग्री (MD/MS/DNB) अथवा समकक्ष योग्यता।'
-            }
-          ],
-          selectionProcess: {
-            en: ['Document Verification', 'Walk-in Interview', 'Final Merit Selection'],
-            hi: ['दस्तावेज सत्यापन', 'व्यक्तिगत साक्षात्कार (Walk-in Interview)', 'अंतिम चयन सूची']
-          },
-          officialLinks: {
-            officialWebsiteUrl: 'https://state.bihar.gov.in/health',
-            officialNotificationPdfUrl: 'https://state.bihar.gov.in/health/notices/walkin2026.pdf'
-          },
-          primarySourceName: 'स्वास्थ्य विभाग बिहार सरकार (Official Notice)',
-          primarySourceUrl: 'https://state.bihar.gov.in/health'
-        };
-      } else if (isScholarship) {
-        // SCHOLARSHIP SPECIFIC: NO VACANCY, NO SALARY, NO EXAM PATTERN
-        const cleanTopic = topicInput.trim();
-        researchedData = {
-          year: year || 2026,
-          session: session || '2026-27',
-          category: 'scholarships',
-          postType: 'scholarship',
-          stateScope: 'Bihar',
-          department: 'शिक्षा विभाग / पिछड़ा वर्ग एवं अति पिछड़ा वर्ग कल्याण विभाग',
-          organizationEn: 'Education Department, Government of Bihar',
-          organizationHi: 'शिक्षा विभाग, बिहार सरकार',
-          postNameEn: cleanTopic,
-          postNameHi: cleanTopic,
-          titleEn: `${cleanTopic} Online Form, Eligibility, Scholarship Amount & Portal Link`,
-          titleHi: `${cleanTopic} ऑनलाइन आवेदन, पात्रता, छात्रवृत्ति राशि एवं आधिकारिक पोर्टल लिंक`,
-          shortSummaryEn: `Official portal open for ${cleanTopic} for academic year ${year || 2026}. Eligible students can apply online through Medhasoft / PMS portal.`,
-          shortSummaryHi: `${cleanTopic} हेतु शैक्षणिक सत्र ${year || 2026} के लिए ऑनलाइन आवेदन प्रक्रिया शुरू है। पात्र छात्र आधिकारिक पोर्टल से आवेदन कर सकते हैं।`,
-          computedStatus: 'LIVE',
-          verificationStatus: 'OFFICIAL_VERIFIED',
-          importantDates: {
-            applicationStart: '01/07/2026',
-            applicationLastDate: '30/09/2026'
-          },
-          totalVacanciesOrAmount: '₹10,000/- से ₹50,000/- वार्षिक (पाठ्यक्रम अनुसार)',
-          eligibility: [
-            {
-              postName: cleanTopic,
-              qualification: 'बिहार राज्य के मान्यता प्राप्त कॉलेज/विश्वविद्यालय में नियमित अध्ययनरत छात्र',
-              eligibilityEn: 'Regularly enrolled student in recognized institution in Bihar.',
-              eligibilityHi: 'बिहार राज्य का स्थायी निवासी, SC/ST/BC/EBC श्रेणी, परिवार की वार्षिक आय ₹3.00 लाख से कम।'
-            }
-          ],
-          officialLinks: {
-            officialWebsiteUrl: 'https://pmsonline.bih.nic.in',
-            applyOnlineUrl: 'https://pmsonline.bih.nic.in',
-            officialNotificationPdfUrl: 'https://state.bihar.gov.in/education/pms_guidelines_2026.pdf'
-          },
-          primarySourceName: 'PMS Bihar Portal / Education Dept',
-          primarySourceUrl: 'https://pmsonline.bih.nic.in'
-        };
-      } else if (isJobFair) {
-        // JOB FAIR SPECIFIC: NO EXAM, NO SYLLABUS
-        const cleanTopic = topicInput.trim();
-        researchedData = {
-          year: year || 2026,
-          session: session || '2026',
-          category: 'jobs',
-          postType: 'job_fair',
-          stateScope: 'Bihar',
-          department: 'श्रम संसाधन विभाग, बिहार सरकार',
-          organizationEn: 'Department of Labour Resources, Bihar',
-          organizationHi: 'श्रम संसाधन विभाग, बिहार सरकार',
-          postNameEn: cleanTopic,
-          postNameHi: cleanTopic,
-          titleEn: `${cleanTopic} Date, Venue, Participating Companies & Free Registration`,
-          titleHi: `${cleanTopic} तिथि, स्थान, भाग लेने वाली कंपनियां एवं निःशुल्क निबंधन`,
-          shortSummaryEn: `Official notification for ${cleanTopic}. Free employment opportunity with multiple private sector employers on-the-spot selection.`,
-          shortSummaryHi: `${cleanTopic} का आयोजन। 10वीं, 12वीं, ITI, डिप्लोमा एवं स्नातक उत्तीर्ण युवाओं के लिए ऑन-द-स्पॉट रोजगार का अवसर।`,
-          computedStatus: 'LIVE',
-          verificationStatus: 'OFFICIAL_VERIFIED',
-          importantDates: {
-            applicationStart: 'Direct Walk-in / On-spot Registration',
-            applicationLastDate: 'Not Applicable',
-            eventDate: '20/09/2026 (सुबह 10:00 बजे से)'
-          },
-          salaryPayScale: '₹12,000 - ₹35,000 प्रति माह (पद व योग्यता अनुसार)',
-          totalVacanciesOrAmount: 'Official confirmation available नहीं है (विभिन्न कंपनियों के अनुसार)',
-          officialLinks: {
-            officialWebsiteUrl: 'https://labour.bihar.gov.in',
-            officialNotificationPdfUrl: 'https://labour.bihar.gov.in/rojgar_mela_patna_2026.pdf'
-          },
-          primarySourceName: 'श्रम संसाधन विभाग बिहार सरकार',
-          primarySourceUrl: 'https://labour.bihar.gov.in'
-        };
-      } else {
-        // General Standard Verified Pattern
-        const cleanTopic = topicInput.trim();
-        researchedData = {
-          year: year || 2026,
-          session: session || `${year || 2026}-${((year || 2026) + 2).toString().slice(-2)}`,
-          category: pTypeConfig.category,
-          postType: pTypeConfig.postType,
-          stateScope: 'Bihar',
-          department: 'बिहार सरकार / संबंधित भर्ती बोर्ड',
-          organizationEn: 'Government Department / Board',
-          organizationHi: 'बिहार सरकार / अधिकृत बोर्ड',
-          postNameEn: cleanTopic,
-          postNameHi: cleanTopic,
-          titleEn: `${cleanTopic} Notification, Eligibility & Portal Link`,
-          titleHi: `${cleanTopic} आधिकारिक अधिसूचना, पात्रता एवं पोर्टल लिंक`,
-          shortSummaryEn: `Official updates and verified information for ${cleanTopic} for the year ${year || 2026}.`,
-          shortSummaryHi: `${cleanTopic} के लिए वर्ष ${year || 2026} की आधिकारिक और सत्यापित जानकारी।`,
-          computedStatus: 'LIVE',
-          verificationStatus: 'OFFICIAL_VERIFIED',
-          importantDates: {
-            applicationStart: 'Active Notice',
-            applicationLastDate: 'As per Official Schedule'
-          },
-          totalVacanciesOrAmount: 'Official confirmation available नहीं है (अधिसूचना अनुसार)',
-          salaryPayScale: 'नियमानुसार वेतनमान',
-          officialLinks: {
-            officialWebsiteUrl: 'https://state.bihar.gov.in'
-          },
-          primarySourceName: 'Bihar Official Portal',
-          primarySourceUrl: 'https://state.bihar.gov.in'
-        };
+      if (!researchedData) {
+        setIsResearching(false);
+        setResearchPerformed(true);
+        setRawResearchedData(null);
+        setFactSheet(null);
+        setWorkflowStep(2);
+        const rateLimitDetected = backendResponse?.researchStatus === 'RATE_LIMITED' || 
+          backendResponse?.errorCode === 'RATE_LIMITED' ||
+          backendResponse?.error?.includes('429') || 
+          backendResponse?.error?.includes('quota');
+        setIsRateLimited(rateLimitDetected);
+        if (rateLimitDetected) {
+          setRateLimitTimer(10);
+        }
+        const errorMsg = backendResponse?.message || backendResponse?.error || 'Official source verification failed. No evidence found on official portals.';
+        setResearchErrorMessage(errorMsg);
+        showToast(
+          rateLimitDetected
+            ? (isHindi ? '⏳ AI कोटा सीमा (Rate Limit 429): कृपया कुछ क्षण बाद Retry करें।' : '⏳ AI Quota Rate Limit: Please wait a few moments and click Retry.')
+            : (isHindi ? `❌ रिसर्च विफल: ${errorMsg}` : `❌ Research Failed: ${errorMsg}`)
+        );
+        return;
       }
+    } catch (e: any) {
+      console.warn('Backend research network error', e);
+      setIsResearching(false);
+      setResearchPerformed(true);
+      setRawResearchedData(null);
+      setFactSheet(null);
+      const isQuotaError = e?.message?.includes('429') || e?.message?.includes('quota');
+      const isAbortError = e?.name === 'AbortError' || e?.message?.includes('aborted');
+      setIsRateLimited(isQuotaError);
+      if (isQuotaError) {
+        setRateLimitTimer(10);
+      }
+      
+      const readableError = isAbortError
+        ? (isHindi ? 'Research server response में समय लग रहा है। कृपया Retry Research करें।' : 'Research request timed out after 45s. Please retry.')
+        : (e?.message === 'Failed to fetch' 
+            ? (isHindi ? 'सर्वर से संपर्क नहीं हो सका। कृपया नेटवर्क और कनेक्शन जांचें।' : 'Unable to connect to server. Please check your connection and retry.')
+            : (e?.message || 'Official verification failed.'));
+
+      setResearchErrorMessage(readableError);
+      showToast(
+        isHindi 
+          ? `❌ रिसर्च त्रुटि: ${readableError}`
+          : `❌ Research Error: ${readableError}`
+      );
+      return;
     }
 
     setRawResearchedData(researchedData);
     setSourceTypeStatus(groundedMode);
 
-    // Build the Structured Fact Sheet (RULE 13)
-    const generatedFS = generateFactSheet(topicInput, researchedData, sources);
+    // Build the Structured Fact Sheet (RULE 13) with full evidence facts and sources
+    const generatedFS = generateFactSheet(topicInput, researchedData, sources, {
+      researchSessionId: backendResponse?.researchSessionId,
+      researchTimestamp: backendResponse?.researchTimestamp,
+      researchStatus: backendResponse?.researchStatus,
+      sourcesList: backendResponse?.sources,
+      evidenceFacts: backendResponse?.evidenceFacts,
+      missingFacts: backendResponse?.missingFacts,
+      conflicts: backendResponse?.conflicts,
+      debugInfo: backendResponse?.debugInfo,
+      stage: backendResponse?.stage,
+      retryable: backendResponse?.retryable
+    });
     setFactSheet(generatedFS);
 
     // Calculate Quality Scores (Rule 21)
@@ -996,6 +871,65 @@ export const AIResearchDuplicatePanel: React.FC<AIResearchDuplicatePanelProps> =
           )}
         </div>
 
+        {/* RATE LIMIT / RESEARCH ERROR BANNER */}
+        {researchErrorMessage && (
+          <div className={`p-4 rounded-2xl border text-xs space-y-2 ${
+            isRateLimited
+              ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-800 text-amber-900 dark:text-amber-200'
+              : 'bg-red-50 dark:bg-red-950/40 border-red-300 dark:border-red-800 text-red-900 dark:text-red-200'
+          }`}>
+            <div className="flex items-start justify-between gap-3 flex-wrap sm:flex-nowrap">
+              <div className="flex items-start gap-2.5">
+                {isRateLimited ? (
+                  <RefreshCw className={`w-4 h-4 text-amber-600 mt-0.5 shrink-0 ${rateLimitTimer > 0 ? 'animate-spin' : ''}`} />
+                ) : (
+                  <Ban className="w-4 h-4 text-red-600 mt-0.5 shrink-0" />
+                )}
+                <div>
+                  <h4 className="font-black text-xs flex items-center gap-2">
+                    <span>
+                      {isRateLimited 
+                        ? (isHindi ? '⏳ AI कोटा / दर सीमा (Rate Limit 429)' : '⏳ Gemini API Quota Rate Limit (429)')
+                        : (isHindi ? '❌ आधिकारिक स्रोत सत्यापन असफल' : '❌ Official Source Verification Unsuccessful')
+                      }
+                    </span>
+                    {isRateLimited && rateLimitTimer > 0 && (
+                      <span className="px-2 py-0.5 rounded-full bg-amber-200 dark:bg-amber-900 text-amber-900 dark:text-amber-200 font-mono text-[10px] font-bold">
+                        {rateLimitTimer}s backoff
+                      </span>
+                    )}
+                  </h4>
+                  <p className="text-[11px] mt-0.5 leading-relaxed">
+                    {isRateLimited
+                      ? (isHindi 
+                          ? (rateLimitTimer > 0 
+                              ? `Google Gemini API की प्रति-मिनट दर सीमा (Quota 429) सक्रिय है। ${rateLimitTimer} सेकंड में कोटा रीसेट हो जाएगा, जिसके बाद आप "Retry Research" कर सकते हैं।` 
+                              : 'कोटा बैकऑफ़ पूर्ण हुआ। कृपया नीचे दिए गए "Retry Research" बटन पर क्लिक करके पुनः रिसर्च करें।')
+                          : (rateLimitTimer > 0
+                              ? `Gemini API requests-per-minute quota (429) reached. Cooldown expires in ${rateLimitTimer}s.`
+                              : 'Cooldown complete. You can now click "Retry Research" to query official sources.'))
+                      : researchErrorMessage
+                    }
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={handleResearch}
+                disabled={isResearching || rateLimitTimer > 0}
+                className="px-3.5 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-[11px] shrink-0 shadow-sm cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isResearching ? 'animate-spin' : ''}`} />
+                <span>
+                  {rateLimitTimer > 0 
+                    ? (isHindi ? `प्रतीक्षा करें (${rateLimitTimer}s)` : `Wait (${rateLimitTimer}s)`)
+                    : (isHindi ? '🔄 पुनः प्रयास करें (Retry)' : '🔄 Retry Research')}
+                </span>
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* PUBLISH BLOCKER WARNING / STATUS BANNER */}
         {researchPerformed && (
           <div className={`p-3 rounded-2xl border text-xs flex items-center justify-between flex-wrap gap-2 ${
@@ -1224,8 +1158,23 @@ export const AIResearchDuplicatePanel: React.FC<AIResearchDuplicatePanelProps> =
                 </div>
 
                 <div className="flex items-center gap-2">
-                  <span className="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 text-xs font-black">
-                    🟢 {factSheet.verificationStatus}
+                  <span className={`px-2.5 py-1 rounded-full text-xs font-black ${
+                    factSheet.conflicts && factSheet.conflicts.length > 0
+                      ? 'bg-slate-900 text-red-400 border border-red-500/40'
+                      : factSheet.verificationStatus === 'OFFICIAL_VERIFIED'
+                        ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                        : factSheet.verificationStatus === 'PARTIALLY_VERIFIED'
+                          ? 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
+                          : 'bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300'
+                  }`}>
+                    {factSheet.conflicts && factSheet.conflicts.length > 0
+                      ? '⚫ CONFLICT (अवरुद्ध)'
+                      : factSheet.verificationStatus === 'OFFICIAL_VERIFIED'
+                        ? '🟢 VERIFIED (आधिकारिक सत्यापित)'
+                        : factSheet.verificationStatus === 'PARTIALLY_VERIFIED'
+                          ? '🟡 PARTIALLY VERIFIED (आंशिक सत्यापित)'
+                          : '🔴 UNVERIFIED (अपुष्ट)'
+                    }
                   </span>
                 </div>
               </div>
@@ -1259,7 +1208,7 @@ export const AIResearchDuplicatePanel: React.FC<AIResearchDuplicatePanelProps> =
                     {Object.entries(factSheet.importantDates).map(([k, v]) => (
                       <div key={k} className="p-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700">
                         <span className="text-[10px] text-slate-500 block">{k}</span>
-                        <span className="font-bold text-slate-900 dark:text-white">{v}</span>
+                        <span className="font-bold text-slate-900 dark:text-white">{v || 'Not Announced'}</span>
                       </div>
                     ))}
                   </div>
@@ -1285,6 +1234,83 @@ export const AIResearchDuplicatePanel: React.FC<AIResearchDuplicatePanelProps> =
                   </ul>
                 </div>
 
+                {/* Conflict Detection Banner (if conflicts exist) */}
+                {factSheet.conflicts && factSheet.conflicts.length > 0 && (
+                  <div className="p-4 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-300 dark:border-red-800 space-y-2 sm:col-span-2">
+                    <span className="font-black text-red-700 dark:text-red-300 flex items-center gap-1.5">
+                      <Ban className="w-4 h-4 text-red-600" />
+                      <span>तथ्यों में विरोधाभास (Conflicting Information Detected):</span>
+                    </span>
+                    <div className="space-y-2">
+                      {factSheet.conflicts.map((conf, idx) => (
+                        <div key={idx} className="p-2.5 rounded-lg bg-white dark:bg-slate-900 border border-red-200 dark:border-red-900 text-[11px] space-y-1">
+                          <div className="font-bold text-slate-900 dark:text-white">Field: {conf.field}</div>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-slate-600 dark:text-slate-300">
+                            <div><strong>Source A:</strong> {typeof conf.sourceA === 'object' ? `${conf.sourceA.name} (${conf.sourceA.value})` : String(conf.sourceA)}</div>
+                            <div><strong>Source B:</strong> {typeof conf.sourceB === 'object' ? `${conf.sourceB.name} (${conf.sourceB.value})` : String(conf.sourceB)}</div>
+                          </div>
+                          {conf.note && <div className="text-red-600 dark:text-red-400 font-medium">Note: {conf.note}</div>}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Missing Facts Banner */}
+                {factSheet.missingFacts && factSheet.missingFacts.length > 0 && (
+                  <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 space-y-2 sm:col-span-2">
+                    <span className="font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5 text-xs">
+                      <Info className="w-3.5 h-3.5 text-slate-500" />
+                      <span>अधिसूचना में अनिर्दिष्ट तथ्य (Missing / Not Yet Published Facts):</span>
+                    </span>
+                    <div className="flex flex-wrap gap-2 pt-0.5">
+                      {factSheet.missingFacts.map((mf, idx) => (
+                        <span key={idx} className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[10px] text-slate-600 dark:text-slate-400">
+                          <strong>{mf.labelHi || mf.labelEn}:</strong> {mf.reason}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Evidence Facts Quotations Table */}
+                {factSheet.evidenceFacts && factSheet.evidenceFacts.length > 0 && (
+                  <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 space-y-2 sm:col-span-2">
+                    <span className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                      <ShieldCheck className="w-4 h-4 text-emerald-600" />
+                      <span>सत्यापित उद्धरण साक्ष्य (Source Evidence Snippets):</span>
+                    </span>
+                    <div className="space-y-2 pt-1">
+                      {factSheet.evidenceFacts.map((ef, idx) => (
+                        <div key={idx} className="p-2.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[11px] space-y-1">
+                          <div className="flex items-center justify-between flex-wrap gap-2">
+                            <span className="font-black text-slate-900 dark:text-white">{ef.fact}: {ef.value || 'Not Disclosed'}</span>
+                            <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                              ef.status === 'VERIFIED' ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300' : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400'
+                            }`}>
+                              {ef.status}
+                            </span>
+                          </div>
+                          {ef.evidence && (
+                            <div className="italic text-slate-600 dark:text-slate-300 pl-2 border-l-2 border-blue-400">
+                              "{ef.evidence}"
+                            </div>
+                          )}
+                          <div className="text-[10px] text-slate-500 flex items-center justify-between flex-wrap gap-1 pt-0.5">
+                            <span>Source: {ef.sourceName}</span>
+                            {ef.sourceUrl && (
+                              <a href={ef.sourceUrl} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline flex items-center gap-0.5">
+                                <span className="truncate max-w-[200px]">{ef.sourceUrl}</span>
+                                <ExternalLink className="w-2.5 h-2.5" />
+                              </a>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
                 {/* Source records */}
                 <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 space-y-1 sm:col-span-2">
                   <span className="text-slate-500 font-bold">आधिकारिक स्रोत संदर्भ (Source Attribution):</span>
@@ -1300,6 +1326,21 @@ export const AIResearchDuplicatePanel: React.FC<AIResearchDuplicatePanelProps> =
                     ))}
                   </div>
                 </div>
+
+                {/* Diagnostic Debug Info Collapsible */}
+                {factSheet.debugInfo && (
+                  <details className="p-3 rounded-xl bg-slate-100 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 text-[10px] text-slate-600 dark:text-slate-400 sm:col-span-2 cursor-pointer">
+                    <summary className="font-bold font-mono text-slate-700 dark:text-slate-300">
+                      🛠️ Session Diagnostics: {factSheet.debugInfo.session} ({factSheet.debugInfo.durationMs}ms)
+                    </summary>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 font-mono">
+                      <div>Status: <strong>{factSheet.debugInfo.verificationResult}</strong></div>
+                      <div>Citations: <strong>{factSheet.debugInfo.citationsCount}</strong></div>
+                      <div>Facts: <strong>{factSheet.debugInfo.extractedFactsCount}</strong></div>
+                      <div>Duration: <strong>{factSheet.debugInfo.durationMs}ms</strong></div>
+                    </div>
+                  </details>
+                )}
               </div>
             </div>
           )}

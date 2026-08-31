@@ -12,7 +12,12 @@ import {
   OfficialSourceRegistry,
   NumericFactItem,
   FactSheetSource,
-  FactSheetConflict
+  FactSheetConflict,
+  ResearchResultStatus,
+  FactEvidenceItem,
+  MissingFactItem,
+  ResearchDebugInfo,
+  ResearchDiagnosticStage
 } from '../types';
 
 /**
@@ -644,50 +649,68 @@ export function analyzeDuplicates(
 export function generateFactSheet(
   topic: string,
   postData: Partial<PostItem>,
-  sources: OfficialSourceRegistry[] = []
+  sources: OfficialSourceRegistry[] = [],
+  extraOptions?: {
+    researchSessionId?: string;
+    researchTimestamp?: string;
+    researchStatus?: ResearchResultStatus;
+    sourcesList?: FactSheetSource[];
+    evidenceFacts?: FactEvidenceItem[];
+    missingFacts?: MissingFactItem[];
+    conflicts?: FactSheetConflict[];
+    debugInfo?: ResearchDebugInfo;
+    stage?: ResearchDiagnosticStage;
+    retryable?: boolean;
+  }
 ): FactSheet {
   const { year, session } = extractYearAndSession(topic);
   const postTypeConfig = detectDetailedPostType(topic);
 
-  // Match sources from registry
-  const matchedSources = sources.filter(s => 
-    s.active && (
-      (postData.organizationEn && s.name.toLowerCase().includes(postData.organizationEn.toLowerCase().split(' ')[0])) ||
-      s.state === 'Bihar' ||
-      s.url.includes('.gov.in') ||
-      s.url.includes('.nic.in')
-    )
-  ).slice(0, 4);
+  // Match sources from registry or backend returned sourcesList
+  let sourcesList: FactSheetSource[] = [];
 
-  const sourcesList: FactSheetSource[] = matchedSources.map(s => ({
-    name: s.name,
-    url: s.url,
-    verified: true,
-    type: s.type,
-    domainVerified: s.officialDomainVerified
-  }));
+  if (extraOptions?.sourcesList && extraOptions.sourcesList.length > 0) {
+    sourcesList = extraOptions.sourcesList;
+  } else {
+    const matchedSources = sources.filter(s => 
+      s.active && (
+        (postData.organizationEn && s.name.toLowerCase().includes(postData.organizationEn.toLowerCase().split(' ')[0])) ||
+        s.state === 'Bihar' ||
+        s.url.includes('.gov.in') ||
+        s.url.includes('.nic.in')
+      )
+    ).slice(0, 4);
 
-  if (sourcesList.length === 0 && postData.primarySourceUrl) {
-    sourcesList.push({
-      name: postData.primarySourceName || 'Official Department Portal',
-      url: postData.primarySourceUrl,
+    sourcesList = matchedSources.map(s => ({
+      name: s.name,
+      url: s.url,
       verified: true,
-      type: 'Govt Department',
-      domainVerified: postData.primarySourceUrl.includes('.gov.in') || postData.primarySourceUrl.includes('.nic.in')
-    });
+      type: s.type,
+      domainVerified: s.officialDomainVerified
+    }));
+
+    if (sourcesList.length === 0 && postData.primarySourceUrl) {
+      sourcesList.push({
+        name: postData.primarySourceName || 'Official Department Portal',
+        url: postData.primarySourceUrl,
+        verified: true,
+        type: 'Govt Department',
+        domainVerified: postData.primarySourceUrl.includes('.gov.in') || postData.primarySourceUrl.includes('.nic.in')
+      });
+    }
   }
 
-  // Numeric Fact Verification
+  // Numeric Fact Verification - Incorporate evidence facts if provided by search grounding backend
   const numericVerifications = verifyNumericFacts(
     topic, 
     postData, 
     postTypeConfig, 
-    postData.primarySourceUrl || 'https://bihar.gov.in',
-    postData.primarySourceName || 'Official Notification'
+    postData.primarySourceUrl || sourcesList[0]?.url || 'https://bihar.gov.in',
+    postData.primarySourceName || sourcesList[0]?.name || 'Official Notification'
   );
 
-  // Dates Map - Filtered by applicability
-  const importantDatesMap: Record<string, string> = {};
+  // Dates Map - Filtered by applicability & null-safe
+  const importantDatesMap: Record<string, string | null> = {};
   if (postData.importantDates?.applicationStart && !postTypeConfig.maskedFields.includes('applicationStart')) {
     importantDatesMap['Application Start'] = postData.importantDates.applicationStart;
   }
@@ -791,7 +814,16 @@ export function generateFactSheet(
     ];
   }
 
+  const conflicts = extraOptions?.conflicts || [];
+  const missingFacts = extraOptions?.missingFacts || [];
+  const evidenceFacts = extraOptions?.evidenceFacts || [];
+
   return {
+    researchSessionId: extraOptions?.researchSessionId,
+    researchTimestamp: extraOptions?.researchTimestamp,
+    stage: extraOptions?.stage || 'FACT_SHEET_BUILD',
+    retryable: extraOptions?.retryable ?? false,
+    debugInfo: extraOptions?.debugInfo,
     topic,
     authority: postData.organizationHi || postData.organizationEn || 'बिहार सरकार / अधिकृत बोर्ड',
     department: postData.department || postData.organizationEn || 'शिक्षा विभाग / संबंधित विभाग',
@@ -802,7 +834,10 @@ export function generateFactSheet(
     currentStatus: postData.computedStatus || 'LIVE',
     applicableFields: postTypeConfig.applicableFields,
     maskedFields: postTypeConfig.maskedFields,
+    evidenceFacts,
     numericVerifications,
+    missingFacts,
+    conflicts,
     importantDates: importantDatesMap,
     eligibility: (postData.eligibility || []).map(e => e.eligibilityHi || e.qualification),
     educationalQualification: (postData.eligibility && postData.eligibility[0]?.qualification) || 'आधिकारिक अधिसूचना में निर्दिष्ट योग्यता अनुसार',
@@ -831,11 +866,10 @@ export function generateFactSheet(
       'आवेदन / प्रक्रिया से पूर्व आधिकारिक विज्ञापन को ध्यानपूर्वक पढ़ें।',
       'केवल आधिकारिक वेबसाइट लिंक का ही उपयोग करें।'
     ],
-    officialWebsite: postData.officialLinks?.officialWebsiteUrl || 'https://bihar.gov.in',
+    officialWebsite: postData.officialLinks?.officialWebsiteUrl || (sourcesList[0]?.url || 'https://bihar.gov.in'),
     officialLinks: officialLinksMap,
     sourcesList,
-    verificationStatus: postData.verificationStatus || 'OFFICIAL_VERIFIED',
-    conflicts: []
+    verificationStatus: conflicts.length > 0 ? 'REJECTED' : (postData.verificationStatus || 'OFFICIAL_VERIFIED')
   };
 }
 
