@@ -480,12 +480,12 @@ export const AdminPostManager: React.FC = () => {
             onClick={() => { setAdminTab('ai_research'); setIsEditing(false); }}
             className={`px-4 py-2 rounded-xl transition-all flex items-center gap-2 cursor-pointer shrink-0 border ${
               adminTab === 'ai_research' && !isEditing 
-                ? 'bg-gradient-to-r from-purple-600 to-blue-600 text-white border-purple-400 shadow-md' 
+                ? 'bg-gradient-to-r from-purple-600 to-blue-600 text-white border-purple-400 shadow-md ring-2 ring-purple-400/30' 
                 : 'text-purple-300 hover:text-white hover:bg-slate-800 border-purple-500/30'
             }`}
           >
-            <Sparkles className="w-4 h-4 text-amber-300" />
-            <span>{isHindi ? '⚡ AI Research & Duplicate System v2.0' : '⚡ AI Research & Duplicate v2.0'}</span>
+            <Sparkles className="w-4 h-4 text-amber-300 animate-pulse" />
+            <span>{isHindi ? '🧠 AI Content Manager (रिसर्च एवं पब्लिश)' : '🧠 AI CONTENT MANAGER'}</span>
           </button>
 
           <button

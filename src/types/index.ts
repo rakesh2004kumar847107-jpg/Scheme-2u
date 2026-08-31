@@ -81,6 +81,8 @@ export interface ImportantDates {
   correctionLastDate?: string;
   admitCardDate?: string;
   examDate?: string;
+  interviewDate?: string;
+  eventDate?: string;
   answerKeyDate?: string;
   objectionStartDate?: string;
   objectionLastDate?: string;
@@ -194,13 +196,20 @@ export interface ConflictLogItem {
 
 export type PostType = 
   | 'job'
+  | 'interview_recruitment'
+  | 'written_exam_recruitment'
+  | 'admission'
+  | 'merit_list'
   | 'result'
   | 'admit-card'
   | 'answer-key'
-  | 'admission'
   | 'scholarship'
   | 'scheme'
-  | 'notification';
+  | 'job_fair'
+  | 'counselling'
+  | 'certificate'
+  | 'notification'
+  | 'other';
 
 export type PostStatus = 'draft' | 'published' | 'scheduled';
 
@@ -418,6 +427,17 @@ export interface FactSheetSource {
   domainVerified?: boolean;
 }
 
+export interface NumericFactItem {
+  fact: string;
+  fieldKey: string;
+  value: string;
+  source: string;
+  sourceUrl: string;
+  status: 'VERIFIED' | 'UNVERIFIED' | 'CONFLICT' | 'NOT_APPLICABLE' | 'UNKNOWN';
+  isApplicable: boolean;
+  notes?: string;
+}
+
 export interface FactSheetConflict {
   field: string;
   sourceA: string;
@@ -434,6 +454,9 @@ export interface FactSheet {
   year: number;
   session?: string;
   currentStatus: string;
+  applicableFields: string[];
+  maskedFields: string[];
+  numericVerifications: NumericFactItem[];
   importantDates: Record<string, string>;
   eligibility: string[];
   educationalQualification: string;
@@ -446,6 +469,30 @@ export interface FactSheet {
   applicationFee: Record<string, string>;
   vacancyDetails: string;
   salaryBenefits: string;
+  scholarshipDetails?: {
+    scholarshipAmount?: string;
+    incomeLimit?: string;
+    courseCriteria?: string;
+    categoryCriteria?: string;
+    renewalProcess?: string;
+  };
+  interviewDetails?: {
+    interviewDate?: string;
+    interviewVenue?: string;
+    reportingTime?: string;
+  };
+  jobFairDetails?: {
+    organizer?: string;
+    venue?: string;
+    date?: string;
+    time?: string;
+    participatingEmployers?: string[];
+  };
+  schemeDetails?: {
+    objective?: string;
+    benefitAmount?: string;
+    targetBeneficiaries?: string;
+  };
   requiredDocuments: string[];
   selectionProcess: string[];
   examDetails?: string;

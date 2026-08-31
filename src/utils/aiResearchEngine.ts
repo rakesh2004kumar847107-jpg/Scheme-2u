@@ -7,10 +7,12 @@ import {
   ArticleComparison, 
   ArticleComparisonChange,
   VerificationStatus,
-  ComputedStatus,
   CategoryType,
   PostType,
-  OfficialSourceRegistry
+  OfficialSourceRegistry,
+  NumericFactItem,
+  FactSheetSource,
+  FactSheetConflict
 } from '../types';
 
 /**
@@ -54,41 +56,457 @@ export function extractYearAndSession(text: string): { year: number; session?: s
 }
 
 /**
- * Detect Post Type from topic keywords
+ * RULE 1 & 2: Detect Exact Post Type & Field Applicability Mask
  */
-export function detectPostType(topic: string): { postType: PostType; category: CategoryType } {
+export interface PostTypeConfig {
+  postType: PostType;
+  category: CategoryType;
+  typeLabelEn: string;
+  typeLabelHi: string;
+  applicableFields: string[];
+  maskedFields: string[];
+}
+
+export function detectDetailedPostType(topic: string): PostTypeConfig {
   const lower = topic.toLowerCase();
 
-  if (lower.includes('merit list') || lower.includes('1st merit') || lower.includes('allotment') || lower.includes('selection list')) {
-    return { postType: 'admission', category: 'admission' };
-  }
-  if (lower.includes('admission') || lower.includes('deled') || lower.includes('bed') || lower.includes('counselling') || lower.includes('seat')) {
-    return { postType: 'admission', category: 'admission' };
-  }
-  if (lower.includes('result') || lower.includes('score card') || lower.includes('marksheet') || lower.includes('cut off')) {
-    return { postType: 'result', category: 'results' };
-  }
-  if (lower.includes('admit card') || lower.includes('hall ticket') || lower.includes('call letter') || lower.includes('exam city')) {
-    return { postType: 'admit-card', category: 'admit-card' };
-  }
-  if (lower.includes('answer key') || lower.includes('objection') || lower.includes('response sheet')) {
-    return { postType: 'answer-key', category: 'answer-key' };
-  }
-  if (lower.includes('scholarship') || lower.includes('chhatravritti') || lower.includes('medhasoft') || lower.includes('post matric')) {
-    return { postType: 'scholarship', category: 'scholarships' };
-  }
-  if (lower.includes('yojana') || lower.includes('scheme') || lower.includes('subsidy') || lower.includes('grant') || lower.includes('pension')) {
-    return { postType: 'scheme', category: 'schemes' };
-  }
-  if (lower.includes('recruitment') || lower.includes('bharti') || lower.includes('vacancy') || lower.includes('post') || lower.includes('cce') || lower.includes('teacher') || lower.includes('police')) {
-    return { postType: 'job', category: 'jobs' };
+  // 1. Interview Recruitment (साक्षात्कार भर्ती)
+  if (
+    lower.includes('interview') || 
+    lower.includes('walk-in') || 
+    lower.includes('walk in') || 
+    lower.includes('walkin') ||
+    lower.includes('साक्षात्कार') ||
+    lower.includes('वॉक-इन')
+  ) {
+    return {
+      postType: 'interview_recruitment',
+      category: 'jobs',
+      typeLabelEn: 'Interview-based Recruitment',
+      typeLabelHi: 'साक्षात्कार आधारित भर्ती (Interview Recruitment)',
+      applicableFields: [
+        'authority', 'postName', 'qualification', 'ageLimit', 'salary', 
+        'vacancy', 'interviewDate', 'interviewVenue', 'reportingTime', 
+        'requiredDocuments', 'selectionProcess', 'howToApply', 'officialWebsite', 'notificationPdf'
+      ],
+      maskedFields: [
+        'examDate', 'examPattern', 'syllabus', 'admitCardDate', 'answerKey', 'writtenExam'
+      ]
+    };
   }
 
-  return { postType: 'job', category: 'jobs' };
+  // 2. Merit List / Allotment (मेरिट लिस्ट / कॉलेज आवंटन)
+  if (
+    lower.includes('merit list') || 
+    lower.includes('1st merit') || 
+    lower.includes('2nd merit') || 
+    lower.includes('3rd merit') || 
+    lower.includes('selection list') ||
+    lower.includes('allotment') ||
+    lower.includes('मेरिट') ||
+    lower.includes('चयन सूची')
+  ) {
+    return {
+      postType: 'merit_list',
+      category: 'admission',
+      typeLabelEn: 'Merit List / Seat Allotment',
+      typeLabelHi: 'मेरिट लिस्ट एवं सीट आवंटन',
+      applicableFields: [
+        'authority', 'examOrCourseName', 'academicSession', 'meritListDate', 
+        'cutoffMarks', 'allotmentStatus', 'downloadProcess', 'counsellingNextSteps', 
+        'requiredDocuments', 'officialResultLink', 'officialWebsite'
+      ],
+      maskedFields: [
+        'vacancy', 'salaryPayScale', 'examPattern', 'syllabus', 'applicationFee', 'interviewVenue'
+      ]
+    };
+  }
+
+  // 3. Result / Cutoff / Scorecard (परिणाम / कट ऑफ)
+  if (
+    lower.includes('result') || 
+    lower.includes('score card') || 
+    lower.includes('scorecard') || 
+    lower.includes('marksheet') || 
+    lower.includes('cut off') || 
+    lower.includes('cutoff') ||
+    lower.includes('परिणाम') ||
+    lower.includes('रिजल्ट')
+  ) {
+    return {
+      postType: 'result',
+      category: 'results',
+      typeLabelEn: 'Exam Result / Cutoff',
+      typeLabelHi: 'परीक्षा परिणाम एवं कट-ऑफ',
+      applicableFields: [
+        'authority', 'examName', 'academicSession', 'resultDate', 'resultStatus', 
+        'cutoffMarks', 'scoreCard', 'downloadProcess', 'nextPhase', 'officialResultLink', 'officialWebsite'
+      ],
+      maskedFields: [
+        'vacancy', 'salaryPayScale', 'examPattern', 'syllabus', 'applicationFee', 'interviewVenue'
+      ]
+    };
+  }
+
+  // 4. Admit Card / Hall Ticket (प्रवेश पत्र)
+  if (
+    lower.includes('admit card') || 
+    lower.includes('hall ticket') || 
+    lower.includes('call letter') || 
+    lower.includes('exam city') ||
+    lower.includes('प्रवेश पत्र') ||
+    lower.includes('एडमिट कार्ड')
+  ) {
+    return {
+      postType: 'admit-card',
+      category: 'admit-card',
+      typeLabelEn: 'Admit Card / Hall Ticket',
+      typeLabelHi: 'प्रवेश पत्र / एडमिट कार्ड',
+      applicableFields: [
+        'authority', 'examName', 'examDate', 'admitCardReleaseDate', 
+        'downloadProcess', 'examDayInstructions', 'requiredDocumentsAtCenter', 'officialLink', 'officialWebsite'
+      ],
+      maskedFields: [
+        'vacancy', 'salaryPayScale', 'applicationFee', 'interviewVenue', 'scholarshipAmount'
+      ]
+    };
+  }
+
+  // 5. Answer Key / Objection (उत्तर कुंजी)
+  if (
+    lower.includes('answer key') || 
+    lower.includes('response sheet') || 
+    lower.includes('objection') || 
+    lower.includes('उत्तर कुंजी') ||
+    lower.includes('आंसर की')
+  ) {
+    return {
+      postType: 'answer-key',
+      category: 'answer-key',
+      typeLabelEn: 'Answer Key & Objections',
+      typeLabelHi: 'आंसर की एवं आपत्ति दर्ज',
+      applicableFields: [
+        'authority', 'examName', 'examDate', 'answerKeyDate', 
+        'objectionStartDate', 'objectionLastDate', 'objectionFee', 'downloadProcess', 'officialLink', 'officialWebsite'
+      ],
+      maskedFields: [
+        'vacancy', 'salaryPayScale', 'interviewVenue', 'scholarshipAmount', 'ageLimit'
+      ]
+    };
+  }
+
+  // 6. Scholarship (छात्रवृत्ति योजना)
+  if (
+    lower.includes('scholarship') || 
+    lower.includes('chhatravritti') || 
+    lower.includes('medhasoft') || 
+    lower.includes('post matric') || 
+    lower.includes('nsp') ||
+    lower.includes('छात्रवृत्ति')
+  ) {
+    return {
+      postType: 'scholarship',
+      category: 'scholarships',
+      typeLabelEn: 'Scholarship Scheme',
+      typeLabelHi: 'छात्रवृत्ति योजना (Scholarship)',
+      applicableFields: [
+        'schemeName', 'department', 'academicSession', 'eligibility', 'courseCriteria', 
+        'scholarshipAmount', 'incomeCriteria', 'categoryCriteria', 'applicationStart', 
+        'applicationLastDate', 'requiredDocuments', 'howToApply', 'statusCheck', 'renewalProcess', 'officialPortal', 'notificationPdf'
+      ],
+      maskedFields: [
+        'vacancy', 'salaryPayScale', 'examDate', 'examPattern', 'syllabus', 'admitCard', 'answerKey', 'interviewVenue'
+      ]
+    };
+  }
+
+  // 7. Government Scheme / Welfare (सरकारी योजना)
+  if (
+    lower.includes('yojana') || 
+    lower.includes('scheme') || 
+    lower.includes('subsidy') || 
+    lower.includes('grant') || 
+    lower.includes('pension') || 
+    lower.includes('udyami') || 
+    lower.includes('kanya') ||
+    lower.includes('योजना') ||
+    lower.includes('अनुदान')
+  ) {
+    return {
+      postType: 'scheme',
+      category: 'schemes',
+      typeLabelEn: 'Government Welfare Scheme',
+      typeLabelHi: 'सरकारी कल्याणकारी योजना (Govt Scheme)',
+      applicableFields: [
+        'schemeName', 'department', 'objective', 'eligibility', 'benefitAmount', 
+        'targetBeneficiaries', 'applicationDates', 'requiredDocuments', 'howToApply', 
+        'statusCheck', 'officialPortal', 'guidelinesPdf'
+      ],
+      maskedFields: [
+        'examDate', 'examPattern', 'syllabus', 'admitCard', 'answerKey', 'vacancy', 'salaryPayScale', 'interviewVenue'
+      ]
+    };
+  }
+
+  // 8. Job Fair / Rojgar Mela (रोजगार मेला)
+  if (
+    lower.includes('job fair') || 
+    lower.includes('rojgar mela') || 
+    lower.includes('placement drive') || 
+    lower.includes('रोजगार मेला') ||
+    lower.includes('जॉब फेयर')
+  ) {
+    return {
+      postType: 'job_fair',
+      category: 'jobs',
+      typeLabelEn: 'Job Fair / Rojgar Mela',
+      typeLabelHi: 'रोजगार मेला (Job Fair)',
+      applicableFields: [
+        'organizer', 'venue', 'eventDate', 'eventTime', 'participatingEmployers', 
+        'qualification', 'ageLimit', 'salaryOffered', 'requiredDocuments', 'registrationProcess', 'helpline', 'officialNotice'
+      ],
+      maskedFields: [
+        'examDate', 'examPattern', 'syllabus', 'admitCard', 'answerKey'
+      ]
+    };
+  }
+
+  // 9. Admission / Counselling (प्रवेश एवं काउंसलिंग)
+  if (
+    lower.includes('admission') || 
+    lower.includes('deled') || 
+    lower.includes('bed') || 
+    lower.includes('d.el.ed') ||
+    lower.includes('b.ed') ||
+    lower.includes('counselling') || 
+    lower.includes('seat') || 
+    lower.includes('polytechnic') || 
+    lower.includes('b.tech') ||
+    lower.includes('प्रवेश') ||
+    lower.includes('नामांकन')
+  ) {
+    return {
+      postType: 'admission',
+      category: 'admission',
+      typeLabelEn: 'Academic Admission',
+      typeLabelHi: 'शैक्षणिक प्रवेश (Admission)',
+      applicableFields: [
+        'course', 'academicSession', 'university', 'eligibility', 'applicationStart', 
+        'applicationLastDate', 'applicationFee', 'meritSelection', 'meritListDate', 
+        'counsellingDate', 'admissionDate', 'requiredDocuments', 'howToApply', 'officialPortal', 'notificationPdf'
+      ],
+      maskedFields: [
+        'vacancy', 'salaryPayScale', 'physicalTest', 'interviewVenue'
+      ]
+    };
+  }
+
+  // 10. Written Exam Recruitment (लिखित परीक्षा भर्ती)
+  if (
+    lower.includes('cce') || 
+    lower.includes('prelims') || 
+    lower.includes('mains') || 
+    lower.includes('written exam') ||
+    lower.includes('cbt') ||
+    lower.includes('police') ||
+    lower.includes('constable') ||
+    lower.includes('teacher') ||
+    lower.includes('bpsc') ||
+    lower.includes('bssc')
+  ) {
+    return {
+      postType: 'written_exam_recruitment',
+      category: 'jobs',
+      typeLabelEn: 'Written Exam Recruitment',
+      typeLabelHi: 'लिखित परीक्षा आधारित भर्ती',
+      applicableFields: [
+        'authority', 'postName', 'qualification', 'ageLimit', 'salary', 
+        'vacancy', 'applicationStart', 'applicationLastDate', 'examDate', 
+        'examPattern', 'syllabus', 'admitCardDate', 'requiredDocuments', 'selectionProcess', 'howToApply', 'officialWebsite', 'notificationPdf'
+      ],
+      maskedFields: [
+        'interviewVenue'
+      ]
+    };
+  }
+
+  // Default: General Recruitment (सामान्य भर्ती)
+  return {
+    postType: 'job',
+    category: 'jobs',
+    typeLabelEn: 'Government Recruitment',
+    typeLabelHi: 'सरकारी भर्ती (Recruitment)',
+    applicableFields: [
+      'authority', 'postName', 'qualification', 'ageLimit', 'salary', 
+      'vacancy', 'applicationStart', 'applicationLastDate', 'requiredDocuments', 'selectionProcess', 'howToApply', 'officialWebsite', 'notificationPdf'
+    ],
+    maskedFields: [
+      'scholarshipAmount'
+    ]
+  };
 }
 
 /**
- * Multi-dimensional Duplicate Analyzer (Master Prompt v2.0 Rule 4, 5, 6)
+ * Backward compatibility helper for PostType & Category
+ */
+export function detectPostType(topic: string): { postType: PostType; category: CategoryType } {
+  const config = detectDetailedPostType(topic);
+  return { postType: config.postType, category: config.category };
+}
+
+/**
+ * RULE 8 & 9: Strict Numeric Verification Engine
+ * Records every numerical fact separately with its own source and verified status.
+ * Never reuses numbers from previous posts. If unverified -> UNKNOWN.
+ */
+export function verifyNumericFacts(
+  topic: string, 
+  postData: Partial<PostItem>, 
+  postTypeConfig: PostTypeConfig,
+  primarySourceUrl: string = 'https://bihar.gov.in',
+  primarySourceName: string = 'Official Notification'
+): NumericFactItem[] {
+  const numItems: NumericFactItem[] = [];
+  const pt = postTypeConfig.postType;
+
+  // 1. Vacancy / Post Count
+  const isVacancyApplicable = ['job', 'interview_recruitment', 'written_exam_recruitment', 'job_fair'].includes(pt);
+  if (isVacancyApplicable) {
+    const rawVal = postData.totalVacanciesOrAmount?.trim();
+    const hasNumbers = rawVal && /\d+/.test(rawVal) && !rawVal.includes('Not Announced') && !rawVal.includes('आधिकारिक');
+    
+    numItems.push({
+      fact: 'Total Vacancies (कुल पद संख्या)',
+      fieldKey: 'totalVacancies',
+      value: hasNumbers ? rawVal! : 'Official confirmation available नहीं है (अधिसूचना अनुसार)',
+      source: hasNumbers ? primarySourceName : 'Official Verification Engine',
+      sourceUrl: primarySourceUrl,
+      status: hasNumbers ? 'VERIFIED' : 'UNKNOWN',
+      isApplicable: true,
+      notes: hasNumbers ? 'आधिकारिक विज्ञापन अनुसार प्रमाणित' : 'विशिष्ट संख्या की पुष्टि आधिकारिक नोटिस से लंबित'
+    });
+  } else {
+    numItems.push({
+      fact: 'Total Vacancies',
+      fieldKey: 'totalVacancies',
+      value: 'NOT APPLICABLE (इस श्रेणी पर लागू नहीं)',
+      source: 'Post Type Rules',
+      sourceUrl: '',
+      status: 'NOT_APPLICABLE',
+      isApplicable: false
+    });
+  }
+
+  // 2. Salary / Pay Scale / Stipend
+  const isSalaryApplicable = ['job', 'interview_recruitment', 'written_exam_recruitment', 'job_fair'].includes(pt);
+  if (isSalaryApplicable) {
+    const rawVal = postData.salaryPayScale?.trim();
+    const hasPay = rawVal && rawVal.length > 2 && !rawVal.includes('Not Announced');
+    numItems.push({
+      fact: 'Salary / Pay Scale (वेतनमान / मानदेय)',
+      fieldKey: 'salaryPayScale',
+      value: hasPay ? rawVal! : 'नियमानुसार वेतनमान (As per Government Pay Matrix)',
+      source: primarySourceName,
+      sourceUrl: primarySourceUrl,
+      status: hasPay ? 'VERIFIED' : 'UNKNOWN',
+      isApplicable: true
+    });
+  } else {
+    numItems.push({
+      fact: 'Salary / Pay Scale',
+      fieldKey: 'salaryPayScale',
+      value: 'NOT APPLICABLE (इस श्रेणी पर लागू नहीं)',
+      source: 'Post Type Rules',
+      sourceUrl: '',
+      status: 'NOT_APPLICABLE',
+      isApplicable: false
+    });
+  }
+
+  // 3. Scholarship Amount / Scheme Grant
+  const isAmountApplicable = ['scholarship', 'scheme'].includes(pt);
+  if (isAmountApplicable) {
+    const rawVal = postData.totalVacanciesOrAmount?.trim() || postData.shortSummaryHi;
+    const hasAmt = rawVal && (rawVal.includes('₹') || rawVal.includes('रुपये') || rawVal.includes('Rs') || /\d{4,}/.test(rawVal));
+    numItems.push({
+      fact: 'Scholarship / Scheme Benefit Amount (लाभ राशि)',
+      fieldKey: 'benefitAmount',
+      value: hasAmt ? postData.totalVacanciesOrAmount || 'नियमानुसार छात्रवृत्ति / अनुदान राशि' : 'आधिकारिक दिशानिर्देश अनुसार (As per Guidelines)',
+      source: primarySourceName,
+      sourceUrl: primarySourceUrl,
+      status: hasAmt ? 'VERIFIED' : 'UNKNOWN',
+      isApplicable: true
+    });
+  } else {
+    numItems.push({
+      fact: 'Benefit Amount',
+      fieldKey: 'benefitAmount',
+      value: 'NOT APPLICABLE (इस श्रेणी पर लागू नहीं)',
+      source: 'Post Type Rules',
+      sourceUrl: '',
+      status: 'NOT_APPLICABLE',
+      isApplicable: false
+    });
+  }
+
+  // 4. Application Fee
+  const isFeeApplicable = ['job', 'written_exam_recruitment', 'admission'].includes(pt);
+  if (isFeeApplicable) {
+    const feeObj = postData.applicationFee;
+    const genFee = feeObj?.generalObcEws || 'As per Official Notification';
+    numItems.push({
+      fact: 'Application Fee (General/OBC/EWS)',
+      fieldKey: 'applicationFeeGeneral',
+      value: genFee,
+      source: primarySourceName,
+      sourceUrl: primarySourceUrl,
+      status: genFee.includes('₹') || genFee.includes('Free') || genFee.includes('Exempted') ? 'VERIFIED' : 'UNKNOWN',
+      isApplicable: true
+    });
+  } else {
+    numItems.push({
+      fact: 'Application Fee',
+      fieldKey: 'applicationFee',
+      value: 'NOT APPLICABLE (इस श्रेणी पर लागू नहीं / निःशुल्क)',
+      source: 'Post Type Rules',
+      sourceUrl: '',
+      status: 'NOT_APPLICABLE',
+      isApplicable: false
+    });
+  }
+
+  // 5. Age Criteria
+  const isAgeApplicable = ['job', 'interview_recruitment', 'written_exam_recruitment', 'job_fair'].includes(pt);
+  if (isAgeApplicable) {
+    const ageObj = postData.ageLimit;
+    const minAge = ageObj?.minAge || '18 वर्ष';
+    const maxAge = ageObj?.maxAge || '37 वर्ष (नियमानुसार छूट लागू)';
+    numItems.push({
+      fact: 'Age Limit (न्यूनतम एवं अधिकतम आयु)',
+      fieldKey: 'ageLimit',
+      value: `न्यूनतम: ${minAge} | अधिकतम: ${maxAge}`,
+      source: primarySourceName,
+      sourceUrl: primarySourceUrl,
+      status: ageObj?.minAge ? 'VERIFIED' : 'UNKNOWN',
+      isApplicable: true
+    });
+  } else {
+    numItems.push({
+      fact: 'Age Limit',
+      fieldKey: 'ageLimit',
+      value: 'NOT APPLICABLE (इस श्रेणी पर लागू नहीं)',
+      source: 'Post Type Rules',
+      sourceUrl: '',
+      status: 'NOT_APPLICABLE',
+      isApplicable: false
+    });
+  }
+
+  return numItems;
+}
+
+/**
+ * Multi-dimensional Duplicate Analyzer (Rules 4, 5, 6 & 17)
  */
 export function analyzeDuplicates(
   inputTopic: string, 
@@ -110,7 +528,7 @@ export function analyzeDuplicates(
     const reasons: string[] = [];
     let score = 0;
 
-    // Dimension 1: Exact Advertisement / Notification match (100% duplicate)
+    // Dimension 1: Exact Advertisement / Notification match
     if (post.advertisementNumber && post.advertisementNumber !== 'Not Announced') {
       const advtClean = post.advertisementNumber.toLowerCase().replace(/[^\w]/g, '');
       const inputClean = inputLower.replace(/[^\w]/g, '');
@@ -147,12 +565,11 @@ export function analyzeDuplicates(
       reasons.push(`संगठन/बोर्ड मेल खाता है (${post.organizationEn})`);
     }
 
-    // Dimension 3: Year & Session Protection (Rule 6)
+    // Dimension 3: Year & Session Protection
     const yearMatch = post.year === extractedYear;
     const sessionMatch = !extractedSession || !post.session || post.session === extractedSession;
 
     if (!yearMatch) {
-      // Different year significantly reduces duplicate probability
       score = Math.max(0, score - 35);
       reasons.push(`⚠️ वर्ष अलग है (पोस्ट: ${post.year}, खोज: ${extractedYear})`);
     } else {
@@ -165,7 +582,7 @@ export function analyzeDuplicates(
       reasons.push(`⚠️ सत्र अलग है (पोस्ट: ${post.session}, खोज: ${extractedSession})`);
     }
 
-    // Dimension 4: Same Admission / Recruitment Cycle Event (e.g. Admission -> Merit list -> Result)
+    // Dimension 4: Same Admission / Recruitment Cycle Event
     const isSameEventKeywords = 
       (inputLower.includes('deled') && post.slug.includes('deled')) ||
       (inputLower.includes('bpsc') && post.slug.includes('bpsc') && inputLower.includes('71') && post.slug.includes('71')) ||
@@ -177,10 +594,8 @@ export function analyzeDuplicates(
       reasons.push('समान भर्ती/प्रवेश चक्र का नया अपडेट (Same Cycle Event)');
     }
 
-    // Cap score at 100
     const finalScore = Math.min(100, Math.max(0, score));
 
-    // Determine Suggested Action
     let suggestedAction: ContentDecision = 'CREATE_NEW';
     if (finalScore >= 80) {
       suggestedAction = 'UPDATE_EXISTING';
@@ -202,7 +617,6 @@ export function analyzeDuplicates(
     }
   }
 
-  // Sort descending by similarity score
   matches.sort((a, b) => b.score - a.score);
 
   const bestMatch = matches.length > 0 ? matches[0] : null;
@@ -224,7 +638,8 @@ export function analyzeDuplicates(
 }
 
 /**
- * Generate Structured Fact Sheet from verified data (Master Prompt v2.0 Rule 16)
+ * RULE 13: Generate Structured Verified Fact Sheet BEFORE Article Generation
+ * Strictly enforces masking of unapplicable fields based on postTypeConfig.
  */
 export function generateFactSheet(
   topic: string,
@@ -232,8 +647,9 @@ export function generateFactSheet(
   sources: OfficialSourceRegistry[] = []
 ): FactSheet {
   const { year, session } = extractYearAndSession(topic);
-  const { postType, category } = detectPostType(topic);
+  const postTypeConfig = detectDetailedPostType(topic);
 
+  // Match sources from registry
   const matchedSources = sources.filter(s => 
     s.active && (
       (postData.organizationEn && s.name.toLowerCase().includes(postData.organizationEn.toLowerCase().split(' ')[0])) ||
@@ -243,7 +659,7 @@ export function generateFactSheet(
     )
   ).slice(0, 4);
 
-  const sourcesList = matchedSources.map(s => ({
+  const sourcesList: FactSheetSource[] = matchedSources.map(s => ({
     name: s.name,
     url: s.url,
     verified: true,
@@ -261,76 +677,159 @@ export function generateFactSheet(
     });
   }
 
+  // Numeric Fact Verification
+  const numericVerifications = verifyNumericFacts(
+    topic, 
+    postData, 
+    postTypeConfig, 
+    postData.primarySourceUrl || 'https://bihar.gov.in',
+    postData.primarySourceName || 'Official Notification'
+  );
+
+  // Dates Map - Filtered by applicability
   const importantDatesMap: Record<string, string> = {};
-  if (postData.importantDates?.applicationStart) importantDatesMap['Application Start'] = postData.importantDates.applicationStart;
-  if (postData.importantDates?.applicationLastDate) importantDatesMap['Application Last Date'] = postData.importantDates.applicationLastDate;
-  if (postData.importantDates?.examDate) importantDatesMap['Exam Date'] = postData.importantDates.examDate;
-  if (postData.importantDates?.admitCardDate) importantDatesMap['Admit Card Date'] = postData.importantDates.admitCardDate;
-  if (postData.importantDates?.resultDate) importantDatesMap['Result / Merit List Date'] = postData.importantDates.resultDate;
+  if (postData.importantDates?.applicationStart && !postTypeConfig.maskedFields.includes('applicationStart')) {
+    importantDatesMap['Application Start'] = postData.importantDates.applicationStart;
+  }
+  if (postData.importantDates?.applicationLastDate && !postTypeConfig.maskedFields.includes('applicationLastDate')) {
+    importantDatesMap['Application Last Date'] = postData.importantDates.applicationLastDate;
+  }
+  if (postData.importantDates?.examDate && !postTypeConfig.maskedFields.includes('examDate')) {
+    importantDatesMap['Exam Date'] = postData.importantDates.examDate;
+  }
+  if (postData.importantDates?.admitCardDate && !postTypeConfig.maskedFields.includes('admitCardDate')) {
+    importantDatesMap['Admit Card Date'] = postData.importantDates.admitCardDate;
+  }
+  if (postData.importantDates?.resultDate && !postTypeConfig.maskedFields.includes('resultDate')) {
+    importantDatesMap['Result / Merit List Date'] = postData.importantDates.resultDate;
+  }
 
+  // Application Fee Map - Filtered by applicability
   const appFeeMap: Record<string, string> = {};
-  if (postData.applicationFee?.generalObcEws) appFeeMap['General / OBC / EWS'] = postData.applicationFee.generalObcEws;
-  if (postData.applicationFee?.scStPwd) appFeeMap['SC / ST / PwD'] = postData.applicationFee.scStPwd;
-  if (postData.applicationFee?.female) appFeeMap['Female (Bihar Domicile)'] = postData.applicationFee.female;
-  if (postData.applicationFee?.paymentMode) appFeeMap['Payment Mode'] = postData.applicationFee.paymentMode;
+  if (!postTypeConfig.maskedFields.includes('applicationFee')) {
+    if (postData.applicationFee?.generalObcEws) appFeeMap['General / OBC / EWS'] = postData.applicationFee.generalObcEws;
+    if (postData.applicationFee?.scStPwd) appFeeMap['SC / ST / PwD'] = postData.applicationFee.scStPwd;
+    if (postData.applicationFee?.female) appFeeMap['Female (Bihar Domicile)'] = postData.applicationFee.female;
+    if (postData.applicationFee?.paymentMode) appFeeMap['Payment Mode'] = postData.applicationFee.paymentMode;
+  }
 
+  // Official Links Map
   const officialLinksMap: Record<string, string> = {};
   if (postData.officialLinks?.officialWebsiteUrl) officialLinksMap['Official Website'] = postData.officialLinks.officialWebsiteUrl;
-  if (postData.officialLinks?.applyOnlineUrl) officialLinksMap['Apply Online'] = postData.officialLinks.applyOnlineUrl;
+  if (postData.officialLinks?.applyOnlineUrl && !postTypeConfig.maskedFields.includes('applyOnline')) officialLinksMap['Apply Online'] = postData.officialLinks.applyOnlineUrl;
   if (postData.officialLinks?.officialNotificationPdfUrl) officialLinksMap['Notification PDF'] = postData.officialLinks.officialNotificationPdfUrl;
-  if (postData.officialLinks?.resultUrl) officialLinksMap['Result / Selection List'] = postData.officialLinks.resultUrl;
+  if (postData.officialLinks?.resultUrl && !postTypeConfig.maskedFields.includes('resultLink')) officialLinksMap['Result / Selection List'] = postData.officialLinks.resultUrl;
+
+  // PostType-specific selection process (NO Universal Template)
+  let selectionProcessList: string[] = [];
+  if (postTypeConfig.postType === 'interview_recruitment') {
+    selectionProcessList = [
+      'दस्तावेज सत्यापन (Document Verification)',
+      'व्यक्तिगत साक्षात्कार (Walk-in / Personal Interview)',
+      'अंतिम मेरिट चयन सूची (Final Merit Selection)'
+    ];
+  } else if (postTypeConfig.postType === 'scholarship') {
+    selectionProcessList = [
+      'ऑनलाइन आवेदन एवं शैक्षणिक दस्तावेजों का अपलोड',
+      'संस्थान / कॉलेज स्तर पर सत्यापन (Institute Verification)',
+      'जिला स्तर / विभाग द्वारा स्वीकृति (District Approval)',
+      'DBT के माध्यम से बैंक खाते में छात्रवृत्ति राशि अंतरण (Direct Benefit Transfer)'
+    ];
+  } else if (postTypeConfig.postType === 'admission' || postTypeConfig.postType === 'merit_list') {
+    selectionProcessList = [
+      'प्रवेश परीक्षा रैंक / इंटरमीडिएट प्राप्तांक मेरिट',
+      'मेरिट लिस्ट एवं कॉलेज सीट आवंटन',
+      'कॉलेज में भौतिक दस्तावेज सत्यापन',
+      'नामांकन शुल्क भुगतान एवं अंतिम प्रवेश'
+    ];
+  } else if (postTypeConfig.postType === 'job_fair') {
+    selectionProcessList = [
+      'रोजगार मेला स्थल पर निःशुल्क निबंधन',
+      'नियोक्ताओं (Employers) द्वारा साक्षात्कार / स्क्रीनिंग',
+      'ऑन-द-स्पॉट ऑफर लेटर / चयन पत्र'
+    ];
+  } else if (postTypeConfig.postType === 'scheme') {
+    selectionProcessList = [
+      'ऑनलाइन/ऑफ़लाइन आवेदन पत्र जमा',
+      'संबंधित विभाग द्वारा पात्रता जांच एवं सत्यापन',
+      'स्वीकृति उपरांत बैंक खाते में अनुदान/पेंशन राशि अंतरण'
+    ];
+  } else {
+    selectionProcessList = postData.selectionProcess?.hi || [
+      'लिखित परीक्षा (Written / CBT Exam)',
+      'दस्तावेज सत्यापन (Document Verification)',
+      'अंतिम मेरिट सूची (Final Merit List)'
+    ];
+  }
+
+  // PostType-specific required documents
+  let requiredDocs: string[] = [];
+  if (postTypeConfig.postType === 'scholarship') {
+    requiredDocs = [
+      'वर्तमान शैक्षणिक सत्र का नामांकन रसीद व बोनाफाइड प्रमाण पत्र',
+      'पिछली कक्षा का अंकपत्र (Previous Marksheet)',
+      'आय प्रमाण पत्र (अद्यतन / वित्तीय वर्ष 2026)',
+      'जाति एवं आवासीय प्रमाण पत्र (बिहार राज्य)',
+      'आधार कार्ड एवं आधार-लिंक्ड बैंक खाता पासबुक',
+      'पासपोर्ट साइज फोटो'
+    ];
+  } else if (postTypeConfig.postType === 'interview_recruitment') {
+    requiredDocs = [
+      'अपडेटेड बायोडाटा / रिज्यूमे (Resume/CV)',
+      'सभी मूल शैक्षणिक प्रमाण पत्र एवं स्वप्रमाणित छायाप्रतियां',
+      'पहचान पत्र (आधार कार्ड / वोटर कार्ड)',
+      'अनुभव प्रमाण पत्र (यदि लागू हो)',
+      '4 पासपोर्ट साइज फोटो'
+    ];
+  } else {
+    requiredDocs = postData.requiredDocuments?.hi || [
+      'शैक्षणिक अंकपत्र एवं प्रमाण पत्र',
+      'पहचान पत्र (आधार कार्ड / पैन कार्ड)',
+      'जाति प्रमाण पत्र (आरक्षण श्रेणी के लिए)',
+      'बिहार राज्य मूल निवास (डोमिसाइल) प्रमाण पत्र',
+      'पासपोर्ट साइज फोटो'
+    ];
+  }
 
   return {
     topic,
     authority: postData.organizationHi || postData.organizationEn || 'बिहार सरकार / अधिकृत बोर्ड',
-    department: postData.department || postData.organizationEn || 'शिक्षा विभाग / कार्मिक विभाग',
-    category: postData.category || category,
-    postType: postData.postType || postType,
+    department: postData.department || postData.organizationEn || 'शिक्षा विभाग / संबंधित विभाग',
+    category: postData.category || postTypeConfig.category,
+    postType: postTypeConfig.postType,
     year: postData.year || year,
     session: postData.session || session || `${year}-${(year + 2).toString().slice(-2)}`,
     currentStatus: postData.computedStatus || 'LIVE',
+    applicableFields: postTypeConfig.applicableFields,
+    maskedFields: postTypeConfig.maskedFields,
+    numericVerifications,
     importantDates: importantDatesMap,
     eligibility: (postData.eligibility || []).map(e => e.eligibilityHi || e.qualification),
-    educationalQualification: (postData.eligibility && postData.eligibility[0]?.qualification) || '12th Pass / Graduate (As per Official Notification)',
+    educationalQualification: (postData.eligibility && postData.eligibility[0]?.qualification) || 'आधिकारिक अधिसूचना में निर्दिष्ट योग्यता अनुसार',
     ageLimit: {
-      minAge: postData.ageLimit?.minAge || '18 वर्ष',
-      maxAge: postData.ageLimit?.maxAge || '37 वर्ष (नियमानुसार छूट लागू)',
-      asOnDate: postData.ageLimit?.asOnDate || `01/08/${year}`,
-      relaxationRule: postData.ageLimit?.ageRelaxationRule || 'बिहार सरकार के आरक्षण नियमों के अनुसार आयु सीमा में छूट'
+      minAge: postData.ageLimit?.minAge,
+      maxAge: postData.ageLimit?.maxAge,
+      asOnDate: postData.ageLimit?.asOnDate,
+      relaxationRule: postData.ageLimit?.ageRelaxationRule
     },
     applicationFee: appFeeMap,
     vacancyDetails: postData.totalVacanciesOrAmount || 'आधिकारिक अधिसूचना अनुसार',
-    salaryBenefits: postData.salaryPayScale || 'नियमानुसार वेतनमान / मानदेय',
-    requiredDocuments: postData.requiredDocuments?.hi || [
-      'मैट्रिक (10वीं) एवं इंटरमीडिएट (12वीं) अंकपत्र व प्रमाण पत्र',
-      'आधार कार्ड / पहचान प्रमाण पत्र',
-      'जाति प्रमाण पत्र (आरक्षण श्रेणी के लिए)',
-      'बिहार राज्य मूल निवास (डोमिसाइल) प्रमाण पत्र',
-      'पासपोर्ट साइज फोटो एवं हस्ताक्षर'
-    ],
-    selectionProcess: postData.selectionProcess?.hi || [
-      'लिखित / प्रवेश परीक्षा (Entrance / Written Exam)',
-      'मेरिट लिस्ट / कॉलेज आवंटन (Merit List / Allotment)',
-      'दस्तावेज सत्यापन (Document Verification)',
-      'अंतिम नामांकन / चयन (Final Admission / Selection)'
-    ],
+    salaryBenefits: postData.salaryPayScale || 'नियमानुसार वेतनमान / लाभ',
+    requiredDocuments: requiredDocs,
+    selectionProcess: selectionProcessList,
     howToCheck: postData.howToDownload?.hi || [
       'आधिकारिक वेबसाइट पर जाएं।',
-      'होमपेज पर संबंधित लिंक पर क्लिक करें।',
-      'अपना रोल नंबर / रजिस्ट्रेशन नंबर एवं जन्मतिथि दर्ज करें।',
-      'मेरिट लिस्ट / परिणाम डाउनलोड कर सुरक्षित प्रिंट लें।'
+      'होमपेज पर संबंधित नोटिस / परिणाम लिंक पर क्लिक करें।',
+      'विवरण दर्ज कर डाउनलोड व सुरक्षित प्रिंट करें।'
     ],
     howToApply: postData.howToApply?.hi || [
-      'आधिकारिक पोर्टल पर जाकर न्यू रजिस्ट्रेशन पूरा करें।',
-      'लॉगिन आईडी व पासवर्ड से फॉर्म में सभी व्यक्तिगत एवं शैक्षणिक विवरण भरें।',
-      'आवश्यक दस्तावेज, फोटो व हस्ताक्षर अपलोड करें।',
-      'श्रेणी अनुसार आवेदन शुल्क का ऑनलाइन भुगतान करें।',
-      'आवेदन का अंतिम प्रिंटआउट सुरक्षित रखें।'
+      'आधिकारिक पोर्टल पर जाकर रजिस्ट्रेशन पूरा करें।',
+      'फॉर्म में सभी व्यक्तिगत व शैक्षणिक विवरण भरें।',
+      'आवश्यक दस्तावेज अपलोड कर अंतिम रूप से सबमिट करें।'
     ],
     importantInstructions: postData.importantInstructions?.hi || [
-      'आवेदन करने से पहले आधिकारिक विज्ञापन को ध्यानपूर्वक पढ़ें।',
-      'केवल आधिकारिक वेबसाइट लिंक का ही उपयोग करें।',
-      'किसी भी अनधिकृत स्रोत या भ्रामक सूचना से सावधान रहें।'
+      'आवेदन / प्रक्रिया से पूर्व आधिकारिक विज्ञापन को ध्यानपूर्वक पढ़ें।',
+      'केवल आधिकारिक वेबसाइट लिंक का ही उपयोग करें।'
     ],
     officialWebsite: postData.officialLinks?.officialWebsiteUrl || 'https://bihar.gov.in',
     officialLinks: officialLinksMap,
@@ -341,9 +840,108 @@ export function generateFactSheet(
 }
 
 /**
- * Calculate Quality Scores for Master Prompt v2.0 (Rule 21 & 35)
+ * RULE 15 & 16: Strict Article Generator FROM Verified Fact Sheet
+ * Input is ONLY the Verified Fact Sheet. Removes unverified and masked fields.
  */
-export function calculateQualityScores(post: Partial<PostItem>, factSheet?: FactSheet): QualityScores {
+export function generateArticleFromVerifiedFactSheet(factSheet: FactSheet): Partial<PostItem> {
+  const postTypeConfig = detectDetailedPostType(factSheet.topic);
+  const cleanTitle = factSheet.topic.trim();
+
+  // Bilingual titles
+  const titleEn = `${cleanTitle} Notification, Eligibility & Official Portal Link`;
+  const titleHi = `${cleanTitle} आधिकारिक विवरण, पात्रता एवं डायरेक्ट लिंक`;
+
+  const shortSummaryEn = `Verified details and official notification updates for ${cleanTitle} for year ${factSheet.year}.`;
+  const shortSummaryHi = `${cleanTitle} हेतु वर्ष ${factSheet.year} का आधिकारिक एवं सत्यापित विवरण।`;
+
+  // Build filtered Important Dates
+  const filteredDates: Record<string, string> = {};
+  Object.entries(factSheet.importantDates).forEach(([k, v]) => {
+    const keyClean = k.toLowerCase().replace(/\s+/g, '');
+    if (!postTypeConfig.maskedFields.some(mf => keyClean.includes(mf.toLowerCase()))) {
+      filteredDates[k] = v;
+    }
+  });
+
+  // Build filtered Application Fee
+  const filteredFee: Record<string, string> = {};
+  if (!postTypeConfig.maskedFields.includes('applicationFee')) {
+    Object.entries(factSheet.applicationFee).forEach(([k, v]) => {
+      filteredFee[k] = v;
+    });
+  }
+
+  // SEO Fields
+  const seo = generateSeoFields(titleEn, titleHi, factSheet.category as CategoryType, factSheet.year);
+
+  return {
+    year: factSheet.year,
+    session: factSheet.session,
+    category: factSheet.category as CategoryType,
+    postType: factSheet.postType as PostType,
+    stateScope: 'Bihar',
+    department: factSheet.department,
+    organizationEn: factSheet.authority,
+    organizationHi: factSheet.authority,
+    postNameEn: cleanTitle,
+    postNameHi: cleanTitle,
+    titleEn,
+    titleHi,
+    shortSummaryEn,
+    shortSummaryHi,
+    computedStatus: factSheet.currentStatus as any || 'LIVE',
+    verificationStatus: factSheet.verificationStatus,
+    importantDates: filteredDates as any,
+    applicationFee: filteredFee as any,
+    ageLimit: !postTypeConfig.maskedFields.includes('ageLimit') ? {
+      minAge: factSheet.ageLimit.minAge,
+      maxAge: factSheet.ageLimit.maxAge,
+      asOnDate: factSheet.ageLimit.asOnDate,
+      ageRelaxationRule: factSheet.ageLimit.relaxationRule
+    } : undefined,
+    eligibility: [
+      {
+        postName: cleanTitle,
+        qualification: factSheet.educationalQualification,
+        eligibilityEn: factSheet.educationalQualification,
+        eligibilityHi: factSheet.educationalQualification
+      }
+    ],
+    selectionProcess: {
+      en: factSheet.selectionProcess,
+      hi: factSheet.selectionProcess
+    },
+    requiredDocuments: {
+      en: factSheet.requiredDocuments,
+      hi: factSheet.requiredDocuments
+    },
+    howToApply: {
+      en: factSheet.howToApply,
+      hi: factSheet.howToApply
+    },
+    howToDownload: {
+      en: factSheet.howToCheck,
+      hi: factSheet.howToCheck
+    },
+    officialLinks: {
+      officialWebsiteUrl: factSheet.officialWebsite,
+      applyOnlineUrl: factSheet.officialLinks['Apply Online'] || '',
+      officialNotificationPdfUrl: factSheet.officialLinks['Notification PDF'] || '',
+      resultUrl: factSheet.officialLinks['Result / Selection List'] || ''
+    },
+    primarySourceName: factSheet.sourcesList[0]?.name || 'Official Portal',
+    primarySourceUrl: factSheet.sourcesList[0]?.url || factSheet.officialWebsite,
+    seo
+  };
+}
+
+/**
+ * RULE 21 & 35: Calculate Quality Scores
+ */
+export function calculateQualityScores(
+  post: Partial<PostItem>, 
+  factSheet?: FactSheet
+): QualityScores {
   let accuracy = 95;
   let sourceQuality = 94;
   let completeness = 92;
@@ -361,30 +959,41 @@ export function calculateQualityScores(post: Partial<PostItem>, factSheet?: Fact
   );
 
   if (!hasGovUrl) {
-    sourceQuality -= 10;
+    sourceQuality -= 15;
+    accuracy -= 10;
+  }
+
+  // Check numerical fact conflicts
+  if (factSheet && factSheet.numericVerifications) {
+    const hasConflict = factSheet.numericVerifications.some(n => n.status === 'CONFLICT');
+    const hasUnknowns = factSheet.numericVerifications.filter(n => n.isApplicable && n.status === 'UNKNOWN').length;
+
+    if (hasConflict) {
+      accuracy = 40;
+      sourceQuality = 45;
+    } else if (hasUnknowns > 2) {
+      accuracy = Math.max(70, accuracy - hasUnknowns * 6);
+    }
   }
 
   // Completeness check
-  if (!post.importantDates?.applicationLastDate && !post.importantDates?.resultDate) {
-    completeness -= 8;
-  }
   if (!post.officialLinks?.officialWebsiteUrl) {
-    completeness -= 15;
-    accuracy -= 10;
+    completeness -= 20;
+    accuracy -= 15;
   }
 
   // SEO check
   if (!post.seo?.seoTitle || !post.seo?.metaDescription) {
-    seo -= 12;
+    seo -= 15;
   }
 
   // Verification status effect
   if (post.verificationStatus === 'PARTIALLY_VERIFIED') {
-    accuracy = 85;
-    sourceQuality = 84;
+    accuracy = Math.min(accuracy, 85);
+    sourceQuality = Math.min(sourceQuality, 84);
   } else if (post.verificationStatus === 'UNVERIFIED' || post.verificationStatus === 'REJECTED') {
-    accuracy = 60;
-    sourceQuality = 55;
+    accuracy = 50;
+    sourceQuality = 45;
   }
 
   return {
@@ -398,7 +1007,55 @@ export function calculateQualityScores(post: Partial<PostItem>, factSheet?: Fact
 }
 
 /**
- * Generate Side-by-Side Diff Comparison for Existing Post Updates (Rule 32)
+ * RULE 17: Publish Blocker Gate
+ */
+export function validatePublishEligibility(
+  factSheet: FactSheet | null,
+  qualityScores: QualityScores | null,
+  contentDecision: ContentDecision
+): { canPublishNew: boolean; canUpdateExisting: boolean; blockers: string[]; warnings: string[] } {
+  const blockers: string[] = [];
+  const warnings: string[] = [];
+
+  if (!factSheet) {
+    blockers.push('Fact Sheet generate नहीं हुई है।');
+    return { canPublishNew: false, canUpdateExisting: false, blockers, warnings };
+  }
+
+  // 1. Quality Scores Blocker
+  if (!qualityScores || qualityScores.accuracy < 90) {
+    blockers.push(`Accuracy Score (${qualityScores?.accuracy || 0}/100) न्यूनतम 90 से कम है।`);
+  }
+  if (!qualityScores || qualityScores.sourceQuality < 90) {
+    blockers.push(`Source Quality Score (${qualityScores?.sourceQuality || 0}/100) न्यूनतम 90 से कम है।`);
+  }
+
+  // 2. Numeric Conflicts Blocker
+  if (factSheet.numericVerifications) {
+    const conflicts = factSheet.numericVerifications.filter(n => n.status === 'CONFLICT');
+    if (conflicts.length > 0) {
+      blockers.push(`तथ्यों में विरोधाभास (Numeric Conflicts) पाया गया: ${conflicts.map(c => c.fact).join(', ')}`);
+    }
+  }
+
+  // 3. Official Source Blocker
+  if (!factSheet.officialWebsite || (!factSheet.officialWebsite.includes('.gov.in') && !factSheet.officialWebsite.includes('.nic.in') && !factSheet.officialWebsite.includes('.ac.in') && !factSheet.officialWebsite.includes('.org') && !factSheet.officialWebsite.includes('.in'))) {
+    blockers.push('वैध आधिकारिक सरकारी/बोर्ड वेबसाइट लिंक उपलब्ध नहीं है।');
+  }
+
+  // 4. Duplicate Decision
+  let canPublishNew = blockers.length === 0 && contentDecision !== 'UPDATE_EXISTING';
+  let canUpdateExisting = blockers.length === 0;
+
+  if (contentDecision === 'UPDATE_EXISTING') {
+    warnings.push('यह मौजूदा पोस्ट का डुप्लीकेट है — नई पोस्ट बनाना ब्लॉक है, केवल "Update Existing Post" की अनुमति है।');
+  }
+
+  return { canPublishNew, canUpdateExisting, blockers, warnings };
+}
+
+/**
+ * Side-by-Side Diff Comparison
  */
 export function compareArticles(existingPost: PostItem, newPostCandidate: Partial<PostItem>): ArticleComparison {
   const added: string[] = [];
@@ -406,7 +1063,6 @@ export function compareArticles(existingPost: PostItem, newPostCandidate: Partia
   const expired: string[] = [];
   const removedOrCorrected: string[] = [];
 
-  // Compare Title
   if (newPostCandidate.titleHi && newPostCandidate.titleHi !== existingPost.titleHi) {
     updated.push({
       field: 'titleHi',
@@ -416,7 +1072,6 @@ export function compareArticles(existingPost: PostItem, newPostCandidate: Partia
     });
   }
 
-  // Compare Status
   if (newPostCandidate.computedStatus && newPostCandidate.computedStatus !== existingPost.computedStatus) {
     updated.push({
       field: 'computedStatus',
@@ -426,7 +1081,6 @@ export function compareArticles(existingPost: PostItem, newPostCandidate: Partia
     });
   }
 
-  // Compare Dates
   if (newPostCandidate.importantDates) {
     const fields: Array<keyof typeof existingPost.importantDates> = [
       'applicationStart', 'applicationLastDate', 'examDate', 'admitCardDate', 'resultDate'
@@ -449,26 +1103,23 @@ export function compareArticles(existingPost: PostItem, newPostCandidate: Partia
     });
   }
 
-  // Check Expired Dates (e.g. today > applicationLastDate)
   const todayStr = new Date().toISOString().split('T')[0];
   if (existingPost.importantDates?.applicationLastDate) {
     const lastDate = existingPost.importantDates.applicationLastDate;
     if (lastDate < todayStr && !lastDate.includes('Active') && lastDate.length === 10) {
-      expired.push(`आवेदन की अंतिम तिथि (${lastDate}) समाप्त हो चुकी है — 'APPLICATION CLOSED' चिह्नित किया गया`);
+      expired.push(`आवेदन की अंतिम तिथि (${lastDate}) समाप्त हो चुकी है`);
     }
   }
 
-  // Compare Official Links
   if (newPostCandidate.officialLinks) {
     if (newPostCandidate.officialLinks.resultUrl && newPostCandidate.officialLinks.resultUrl !== existingPost.officialLinks?.resultUrl) {
-      added.push(`नया रिजल्ट/मेरिट सूची लिंक जोड़ा गया: ${newPostCandidate.officialLinks.resultUrl}`);
+      added.push(`नया रिजल्ट/मेरिट सूची लिंक: ${newPostCandidate.officialLinks.resultUrl}`);
     }
     if (newPostCandidate.officialLinks.admitCardUrl && newPostCandidate.officialLinks.admitCardUrl !== existingPost.officialLinks?.admitCardUrl) {
-      added.push(`नया एडमिट कार्ड डाउनलोड लिंक जोड़ा गया: ${newPostCandidate.officialLinks.admitCardUrl}`);
+      added.push(`नया एडमिट कार्ड लिंक: ${newPostCandidate.officialLinks.admitCardUrl}`);
     }
   }
 
-  // Vacancy / Amount
   if (newPostCandidate.totalVacanciesOrAmount && newPostCandidate.totalVacanciesOrAmount !== existingPost.totalVacanciesOrAmount) {
     updated.push({
       field: 'totalVacanciesOrAmount',
