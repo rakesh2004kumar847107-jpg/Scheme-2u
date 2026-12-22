@@ -1,10 +1,11 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import {
   User,
   onAuthStateChanged,
   signInWithPopup,
   signInWithEmailAndPassword,
   sendPasswordResetEmail,
+  sendEmailVerification,
   signOut
 } from 'firebase/auth';
 import {
@@ -22,7 +23,7 @@ import {
   cmsPostToPostItem
 } from '../types/cms';
 import { OFFICIAL_SOURCES } from '../data/sources';
-import { auth, googleProvider, testConnection } from '../firebase';
+import { auth, googleProvider, testConnection, BOOTSTRAP_ADMIN_EMAIL } from '../firebase';
 import {
   DEFAULT_SITE_SETTINGS,
   checkIsMasterAdmin,
@@ -61,11 +62,14 @@ interface AppContextType {
   isAuthLoading: boolean;
   authError: string | null;
   clearAuthError: () => void;
+  isPasswordLoginDisabled: boolean;
+  needsEmailVerification: boolean;
   isAdminAuthenticated: boolean;
   adminUserId: string;
   signInWithGoogle: () => Promise<{ success: boolean; error?: string }>;
   signInWithEmail: (email: string, password: string) => Promise<{ success: boolean; error?: string }>;
   sendAdminPasswordReset: (email: string) => Promise<{ success: boolean; message: string }>;
+  sendAdminVerificationEmail: () => Promise<{ success: boolean; message: string }>;
   logoutAdmin: () => Promise<void>;
 
   // Legacy modal hooks kept compatible (redirect to Firebase admin login view)
@@ -130,26 +134,63 @@ const AppContext = createContext<AppContextType | undefined>(undefined);
 const LOCAL_STORAGE_KEY_SOURCES = 'scheme2u_sources_registry_v1';
 const LOCAL_STORAGE_KEY_LANG = 'scheme2u_lang_v2';
 
+function isPasswordDisabledError(err: unknown): boolean {
+  const code = (err as { code?: string })?.code || '';
+  const message = err instanceof Error ? err.message : String(err || '');
+  return (
+    code === 'auth/operation-not-allowed' ||
+    code === 'auth/password-login-disabled' ||
+    message.includes('PASSWORD_LOGIN_DISABLED') ||
+    message.includes('OPERATION_NOT_ALLOWED')
+  );
+}
+
 function mapFirebaseAuthError(err: unknown, isHindi: boolean): string {
   const code = (err as { code?: string })?.code || '';
-  if (code === 'auth/operation-not-allowed') {
+  if (isPasswordDisabledError(err)) {
     return isHindi
-      ? 'Firebase Console में Email/Password साइन-इन सक्षम नहीं है। कृपया Google साइन-इन उपयोग करें या Firebase Console → Authentication → Sign-in method में Email/Password सक्षम करें।'
-      : 'Email/Password sign-in is not yet enabled in Firebase Console. Use Google Sign-In or enable Email/Password under Authentication → Sign-in method.';
+      ? 'Firebase में Email/Password लॉगिन अभी बंद है। कृपया ऊपर दिए गए "Google से लॉगिन करें" बटन का उपयोग करें — यह तुरंत काम करता है।'
+      : 'Email/Password sign-in is currently disabled in Firebase Console. Please click "Continue with Google" above — it works instantly.';
+  }
+  if (code === 'auth/invalid-email') {
+    return isHindi ? 'कृपया सही ईमेल आईडी दर्ज करें।' : 'Please enter a valid email address.';
   }
   if (code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found') {
-    return isHindi ? 'गलत ईमेल या पासवर्ड। कृपया पुनः प्रयास करें।' : 'Invalid email or password. Please try again.';
+    return isHindi
+      ? 'गलत ईमेल या पासवर्ड, या इस ईमेल के लिए पासवर्ड अकाउंट नहीं बना है। कृपया "Google से लॉगिन करें" उपयोग करें।'
+      : 'Invalid email or password, or no password account exists for this email. Try "Continue with Google" instead.';
   }
   if (code === 'auth/too-many-requests') {
     return isHindi ? 'बहुत अधिक असफल प्रयास। कृपया कुछ देर बाद प्रयास करें।' : 'Too many attempts. Please wait a moment and try again.';
   }
+  if (code === 'auth/popup-blocked') {
+    return isHindi
+      ? 'ब्राउज़र ने Google लॉगिन पॉपअप को ब्लॉक कर दिया है। कृपया पॉपअप की अनुमति दें या वेबसाइट को नए टैब में खोलकर पुनः प्रयास करें।'
+      : 'Your browser blocked the Google sign-in popup. Please allow popups for this site or open the app in a new tab and try again.';
+  }
+  if (code === 'auth/cancelled-popup-request') {
+    return isHindi ? 'लॉगिन प्रक्रिया रद्द हो गई। कृपया पुनः प्रयास करें।' : 'Sign-in request was cancelled. Please try again.';
+  }
   if (code === 'auth/popup-closed-by-user') {
-    return isHindi ? 'साइन-इन विंडो बंद कर दी गई।' : 'Sign-in popup was closed before completing.';
+    return isHindi ? 'साइन-इन विंडो बंद कर दी गई। कृपया पुनः प्रयास करें।' : 'Sign-in popup was closed before completing. Please try again.';
   }
   if (code === 'auth/unauthorized-domain') {
     return isHindi
-      ? 'यह डोमेन Firebase Auth में अधिकृत नहीं है।'
+      ? 'यह डोमेन Firebase Auth में अधिकृत नहीं है। कृपया अधिकृत URL से खोलें।'
       : 'This domain is not authorized in Firebase Authentication settings.';
+  }
+  if (code === 'auth/network-request-failed') {
+    return isHindi
+      ? 'नेटवर्क समस्या के कारण लॉगिन नहीं हो सका। कृपया इंटरनेट कनेक्शन जांचकर पुनः प्रयास करें।'
+      : 'Network error during sign-in. Please check your internet connection and try again.';
+  }
+  if (code === 'auth/account-exists-with-different-credential') {
+    return isHindi
+      ? 'यह ईमेल Google साइन-इन से जुड़ा है। कृपया "Google से लॉगिन करें" बटन उपयोग करें।'
+      : 'This email is linked to Google Sign-In. Please click "Continue with Google".';
+  }
+  if (code === 'auth/user-disabled') {
+    return isHindi ? 'यह खाता निष्क्रिय कर दिया गया है।' : 'This account has been disabled.';
   }
   return err instanceof Error ? err.message : 'Authentication failed.';
 }
@@ -210,7 +251,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [isAuthLoading, setIsAuthLoading] = useState(true);
   const [isAdminAuthenticated, setIsAdminAuthenticated] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [isPasswordLoginDisabled, setIsPasswordLoginDisabled] = useState(false);
+  const [needsEmailVerification, setNeedsEmailVerification] = useState(false);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
+  const isManualAuthActionRef = useRef(false);
 
   // Firestore Posts & Settings
   const [publishedCmsPosts, setPublishedCmsPosts] = useState<CmsPost[]>([]);
@@ -267,29 +311,44 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   }, [refreshPublicPosts, refreshSiteSettings]);
 
-  // Listen to real Firebase Auth state
+  // Listen to real Firebase Auth state without erasing errors raised by explicit sign-in attempts
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (user) => {
       setAuthUser(user);
-      setAuthError(null);
       if (!user) {
         setIsAdminAuthenticated(false);
+        setNeedsEmailVerification(false);
         setAdminCmsPosts([]);
         setIsAuthLoading(false);
         return;
       }
 
       const ok = await checkIsMasterAdmin(user.uid, user.email, user.emailVerified);
-      setIsAdminAuthenticated(ok);
-      setIsAuthLoading(false);
       if (ok) {
+        setIsAdminAuthenticated(true);
+        setNeedsEmailVerification(false);
+        setAuthError(null);
+        setIsAuthLoading(false);
         refreshAdminPosts();
       } else {
+        setIsAdminAuthenticated(false);
         setAdminCmsPosts([]);
+        const isBootstrapMatch = Boolean(
+          user.email && user.email.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL.toLowerCase()
+        );
+        setNeedsEmailVerification(isBootstrapMatch && !user.emailVerified);
+        setIsAuthLoading(false);
+        if (!isManualAuthActionRef.current && isBootstrapMatch && !user.emailVerified) {
+          setAuthError(
+            isHindi
+              ? 'आपका ईमेल अभी सत्यापित नहीं है। कृपया "सत्यापन ईमेल भेजें" पर क्लिक करें, ईमेल लिंक खोलें, और फिर से लॉगिन करें।'
+              : 'Your email address is not verified yet. Click "Send Verification Email", open the link in your inbox, and sign in again.'
+          );
+        }
       }
     });
     return () => unsub();
-  }, [refreshAdminPosts]);
+  }, [refreshAdminPosts, isHindi]);
 
   // System health fetch
   const refreshHealth = useCallback(async () => {
@@ -308,18 +367,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // Auth Actions
   const signInWithGoogle = async () => {
     setAuthError(null);
+    setNeedsEmailVerification(false);
+    isManualAuthActionRef.current = true;
     try {
       const cred = await signInWithPopup(auth, googleProvider);
       const ok = await checkIsMasterAdmin(cred.user.uid, cred.user.email, cred.user.emailVerified);
       if (!ok) {
+        const attemptedEmail = cred.user.email || '';
         await signOut(auth);
         const msg = isHindi
-          ? 'यह खाता मास्टर एडमिन के रूप में अधिकृत नहीं है।'
-          : 'This account is not authorized as Master Admin.';
+          ? `यह Google खाता (${attemptedEmail || 'अज्ञात'}) मास्टर एडमिन के रूप में अधिकृत नहीं है। कृपया अपने अधिकृत एडमिन ईमेल से लॉगिन करें।`
+          : `This Google account (${attemptedEmail || 'unknown'}) is not authorized as Master Admin. Please choose your authorized admin email.`;
         setAuthError(msg);
         return { success: false, error: msg };
       }
       setIsAdminAuthenticated(true);
+      setAuthError(null);
       await refreshAdminPosts();
       showToast(isHindi ? 'मास्टर एडमिन लॉगिन सफल!' : 'Master Admin sign-in successful!');
       return { success: true };
@@ -327,36 +390,82 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const msg = mapFirebaseAuthError(err, isHindi);
       setAuthError(msg);
       return { success: false, error: msg };
+    } finally {
+      isManualAuthActionRef.current = false;
     }
   };
 
   const signInWithEmail = async (email: string, password: string) => {
     setAuthError(null);
+    setNeedsEmailVerification(false);
     const cleanEmail = email.trim();
     if (!cleanEmail || !password) {
       const msg = isHindi ? 'ईमेल और पासवर्ड दोनों आवश्यक हैं।' : 'Email and password are required.';
       setAuthError(msg);
       return { success: false, error: msg };
     }
+    isManualAuthActionRef.current = true;
     try {
       const cred = await signInWithEmailAndPassword(auth, cleanEmail, password);
       const ok = await checkIsMasterAdmin(cred.user.uid, cred.user.email, cred.user.emailVerified);
       if (!ok) {
+        const isBootstrapMatch = Boolean(
+          cred.user.email && cred.user.email.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL.toLowerCase()
+        );
+        if (isBootstrapMatch && !cred.user.emailVerified) {
+          setNeedsEmailVerification(true);
+          const msg = isHindi
+            ? 'आपका ईमेल अभी सत्यापित नहीं है। कृपया नीचे "सत्यापन ईमेल भेजें" पर क्लिक करें, ईमेल का लिंक खोलें, या सीधे "Google से लॉगिन करें" का उपयोग करें।'
+            : 'Your email address is not verified yet. Click "Send Verification Email" below, open the link in your inbox, or use "Continue with Google".';
+          setAuthError(msg);
+          return { success: false, error: msg };
+        }
+        const attemptedEmail = cred.user.email || cleanEmail;
         await signOut(auth);
         const msg = isHindi
-          ? 'यह ईमेल खाता मास्टर एडमिन के रूप में अधिकृत नहीं है।'
-          : 'This account is not authorized as Master Admin.';
+          ? `यह ईमेल खाता (${attemptedEmail}) मास्टर एडमिन के रूप में अधिकृत नहीं है।`
+          : `This account (${attemptedEmail}) is not authorized as Master Admin.`;
         setAuthError(msg);
         return { success: false, error: msg };
       }
       setIsAdminAuthenticated(true);
+      setAuthError(null);
       await refreshAdminPosts();
       showToast(isHindi ? 'मास्टर एडमिन लॉगिन सफल!' : 'Master Admin sign-in successful!');
       return { success: true };
     } catch (err) {
+      if (isPasswordDisabledError(err)) {
+        setIsPasswordLoginDisabled(true);
+      }
       const msg = mapFirebaseAuthError(err, isHindi);
       setAuthError(msg);
       return { success: false, error: msg };
+    } finally {
+      isManualAuthActionRef.current = false;
+    }
+  };
+
+  const sendAdminVerificationEmail = async () => {
+    const user = auth.currentUser;
+    if (!user) {
+      return {
+        success: false,
+        message: isHindi ? 'कृपया पहले अपने ईमेल से साइन-इन करें।' : 'Please sign in with your email first.'
+      };
+    }
+    try {
+      await sendEmailVerification(user);
+      return {
+        success: true,
+        message: isHindi
+          ? `सत्यापन ईमेल (${user.email}) पर भेज दिया गया है। लिंक खोलने के बाद पुनः लॉगिन करें।`
+          : `Verification email sent to ${user.email}. Open the link in your inbox, then sign in again.`
+      };
+    } catch (err) {
+      return {
+        success: false,
+        message: mapFirebaseAuthError(err, isHindi)
+      };
     }
   };
 
@@ -373,10 +482,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return {
         success: true,
         message: isHindi
-          ? 'पासवर्ड रीसेट लिंक आपके ईमेल पर भेज दिया गया है।'
-          : 'Password reset link sent to your email address.'
+          ? 'यदि इस ईमेल के लिए Email/Password अकाउंट सक्रिय है तो रीसेट लिंक भेज दिया गया है। अन्यथा सीधे "Google से लॉगिन करें" उपयोग करें।'
+          : 'If an Email/Password account is enabled for this email, a reset link has been sent. Otherwise, please use "Continue with Google".'
       };
     } catch (err) {
+      if (isPasswordDisabledError(err)) {
+        setIsPasswordLoginDisabled(true);
+      }
       return {
         success: false,
         message: mapFirebaseAuthError(err, isHindi)
@@ -389,6 +501,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       await signOut(auth);
     } catch {}
     setIsAdminAuthenticated(false);
+    setNeedsEmailVerification(false);
+    setAuthError(null);
     setAdminCmsPosts([]);
     setActiveView({ type: 'home' });
     showToast(isHindi ? 'सुरक्षित रूप से लॉग आउट हो गया।' : 'Signed out safely.');
@@ -527,11 +641,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         isAuthLoading,
         authError,
         clearAuthError: () => setAuthError(null),
+        isPasswordLoginDisabled,
+        needsEmailVerification,
         isAdminAuthenticated,
         adminUserId: authUser?.email || '',
         signInWithGoogle,
         signInWithEmail,
         sendAdminPasswordReset,
+        sendAdminVerificationEmail,
         logoutAdmin,
         loginAdmin,
         changeAdminCredentials,

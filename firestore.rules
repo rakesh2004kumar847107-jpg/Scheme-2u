@@ -18,7 +18,8 @@ service cloud.firestore {
     function isBootstrapAdmin() {
       return isSignedIn()
         && request.auth.token.email_verified == true
-        && request.auth.token.email == 'rahulkumarhanumanji@gmail.com';
+        && request.auth.token.email is string
+        && request.auth.token.email.lower() == 'rahulkumarhanumanji@gmail.com';
     }
 
     function isMasterAdmin() {
