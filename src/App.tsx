@@ -36,13 +36,34 @@ const AppContent: React.FC = () => {
       {/* Dynamic Main View */}
       <main className="flex-1">
         {activeView.type === 'home' && (
-          <>
-            <HeroSearch />
-            <TabbedHomeGrid />
-            <ImportantLinks />
-          </>
-        )}
+  <>
+    <HeroSearch />
 
+    {/* Scheme 2U Founder Section */}
+    <section className="w-full max-w-5xl mx-auto px-4 py-8">
+      <div className="bg-white dark:bg-slate-900 rounded-2xl p-6 text-center shadow-lg border border-slate-200 dark:border-slate-700">
+
+        <img
+          src="/scheme2u-founder-web.png"
+          alt="Scheme 2U Founder"
+          className="w-36 h-36 mx-auto rounded-full object-cover border-4 border-blue-500 shadow-md"
+        />
+
+        <h2 className="text-2xl font-bold mt-4 text-slate-900 dark:text-white">
+          Founder of Scheme 2U
+        </h2>
+
+        <p className="mt-2 text-slate-600 dark:text-slate-300">
+          Your trusted platform for Government Jobs, Scholarships and Government Schemes.
+        </p>
+
+      </div>
+    </section>
+
+    <TabbedHomeGrid />
+    <ImportantLinks />
+  </>
+)}
         {(activeView.type === 'detail' || (activeView as any).type === 'post') && (
           <DetailView slug={(activeView as any).slug} />
         )}
