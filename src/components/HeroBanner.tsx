@@ -1,0 +1,312 @@
+import React, { useState, useRef, useEffect } from 'react';
+import {
+  Search,
+  ArrowRight,
+  Send,
+  Youtube,
+  MessageCircle,
+  X,
+  Clock,
+  Megaphone
+} from 'lucide-react';
+import { useApp } from '../context/AppContext';
+import { SOCIAL_LINKS } from '../data/social';
+import { isSafeHttpUrl } from '../types/cms';
+import { BiharMapIllustration } from './BiharMapIllustration';
+
+export const HeroBanner: React.FC = () => {
+  const {
+    language,
+    navigateToCategory,
+    navigateToPost,
+    setActiveView,
+    posts,
+    siteSettings
+  } = useApp();
+  const isHindi = language === 'hi';
+
+  const [localQuery, setLocalQuery] = useState('');
+  const [isDropdownOpen, setIsDropdownOpen] = useState(false);
+  const [founderImgSrc, setFounderImgSrc] = useState('/images/scheme2u-founder.png');
+  const searchContainerRef = useRef<HTMLDivElement>(null);
+
+  const youtubeUrl = isSafeHttpUrl(siteSettings.youtubeUrl) ? siteSettings.youtubeUrl : SOCIAL_LINKS.youtube.url;
+  const telegramUrl = isSafeHttpUrl(siteSettings.telegramUrl) ? siteSettings.telegramUrl : SOCIAL_LINKS.telegram.url;
+  const whatsappUrl = isSafeHttpUrl(siteSettings.whatsappUrl) ? siteSettings.whatsappUrl : SOCIAL_LINKS.whatsapp.url;
+
+  const queryTrimmed = localQuery.trim().toLowerCase();
+  const queryTokens = queryTrimmed ? queryTrimmed.split(/\s+/).filter(Boolean) : [];
+
+  const liveMatches = queryTrimmed
+    ? posts
+        .filter((p) => {
+          const text = [
+            p.titleEn,
+            p.titleHi,
+            p.organizationEn,
+            p.organizationHi,
+            p.shortSummaryEn,
+            p.shortSummaryHi,
+            p.category,
+            p.stateScope,
+            ...(p.tags || [])
+          ]
+            .join(' ')
+            .toLowerCase();
+          return queryTokens.every((token) => text.includes(token));
+        })
+        .slice(0, 5)
+    : [];
+
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (searchContainerRef.current && !searchContainerRef.current.contains(e.target as Node)) {
+        setIsDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  const handleSearchSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (localQuery.trim()) {
+      setIsDropdownOpen(false);
+      setActiveView({ type: 'search', query: localQuery.trim() });
+    }
+  };
+
+  return (
+    <section
+      aria-label="Scheme 2U Hero"
+      className="relative overflow-hidden bg-gradient-to-br from-[#061433] via-[#0B235B] to-[#1740A0] text-white border-b border-blue-900/60"
+    >
+      {/* Subtle grid & faint Bihar visual watermark without implying official govt affiliation */}
+      <div
+        className="pointer-events-none absolute inset-0 opacity-[0.06]"
+        style={{
+          backgroundImage:
+            'linear-gradient(to right, #93C5FD 1px, transparent 1px), linear-gradient(to bottom, #93C5FD 1px, transparent 1px)',
+          backgroundSize: '40px 40px'
+        }}
+        aria-hidden="true"
+      />
+      <div
+        className="pointer-events-none hidden md:block absolute right-6 top-1/2 -translate-y-1/2 opacity-[0.14]"
+        aria-hidden="true"
+      >
+        <BiharMapIllustration className="w-72 h-52" />
+      </div>
+      <div
+        className="pointer-events-none absolute -top-20 -left-20 w-72 h-72 rounded-full bg-blue-400/20 blur-3xl"
+        aria-hidden="true"
+      />
+
+      {/* Optional Homepage Announcement from Admin Settings */}
+      {siteSettings.homepageAnnouncement?.trim() && (
+        <div className="relative bg-yellow-400 text-[#071535] border-b border-yellow-500/40">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-1.5 flex items-center justify-center gap-2 text-xs sm:text-[13px] font-bold text-center">
+            <Megaphone className="w-3.5 h-3.5 shrink-0" />
+            <span>{siteSettings.homepageAnnouncement.trim()}</span>
+          </div>
+        </div>
+      )}
+
+      <div className="relative max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-7 sm:py-9">
+        <div className="flex flex-col gap-5 sm:gap-6">
+          {/* Top Identity Row: Perfect Circular Founder Photo + Brand + Social Links */}
+          <div className="flex flex-col sm:flex-row items-center justify-center sm:justify-start gap-5 sm:gap-7">
+            <div className="relative shrink-0">
+              <div className="w-28 h-28 sm:w-36 sm:h-36 md:w-40 md:h-40 rounded-full overflow-hidden border-4 border-white shadow-[0_14px_34px_-8px_rgba(2,8,23,0.65)] ring-4 ring-blue-400/40 bg-[#0A1D47] aspect-square">
+                <img
+                  src={founderImgSrc}
+                  onError={() => {
+                    if (founderImgSrc !== '/scheme2u-founder-web.png') {
+                      setFounderImgSrc('/scheme2u-founder-web.png');
+                    }
+                  }}
+                  alt="Scheme 2U Founder Profile"
+                  referrerPolicy="no-referrer"
+                  fetchPriority="high"
+                  loading="eager"
+                  className="w-full h-full object-cover object-top block"
+                />
+              </div>
+            </div>
+
+            <div className="text-center sm:text-left space-y-2">
+              <div>
+                <p className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white leading-none">
+                  SCHEME <span className="text-yellow-400">2U</span>
+                </p>
+                <p className="text-xs sm:text-sm font-semibold text-yellow-300 mt-1">
+                  Sarkari Yojana, Sarkari Update
+                </p>
+                <p className="text-[11px] sm:text-xs text-blue-100/90 mt-0.5">
+                  {siteSettings.tagline || 'Bihar First - All India Second'}
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 pt-0.5">
+                <a
+                  href={youtubeUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-bold transition-colors whitespace-nowrap"
+                >
+                  <Youtube className="w-3.5 h-3.5" />
+                  <span>YouTube</span>
+                </a>
+                <a
+                  href={telegramUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-600 text-white text-xs font-bold transition-colors whitespace-nowrap"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  <span>Telegram</span>
+                </a>
+                <a
+                  href={whatsappUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-colors whitespace-nowrap"
+                >
+                  <MessageCircle className="w-3.5 h-3.5" />
+                  <span>WhatsApp</span>
+                </a>
+              </div>
+            </div>
+          </div>
+
+          {/* Exact Hindi Headline, Subtitle, Search Bar & Primary Buttons */}
+          <div className="space-y-3.5 max-w-3xl text-center sm:text-left mx-auto sm:mx-0">
+            <h1
+              className="text-xl sm:text-2xl md:text-[2rem] font-extrabold text-white leading-[1.28] tracking-tight"
+              style={{ textWrap: 'balance' }}
+            >
+              सरकारी योजनाओं, नौकरियों और ऑनलाइन सेवाओं की{' '}
+              <span className="text-yellow-400">पूरी जानकारी एक ही जगह!</span>
+            </h1>
+
+            <p className="text-sm sm:text-[15px] text-blue-100/95 leading-relaxed">
+              बिहार और भारत की सरकारी भर्तियों, एडमिट कार्ड, रिजल्ट, छात्रवृत्ति और ऑनलाइन सेवाओं की सही जानकारी।
+            </p>
+
+            {/* Working Search Bar */}
+            <div ref={searchContainerRef} className="relative max-w-2xl w-full pt-1">
+              <form onSubmit={handleSearchSubmit} className="relative">
+                <Search className="w-4 h-4 sm:w-5 sm:h-5 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  id="hero-search-input"
+                  type="text"
+                  value={localQuery}
+                  onFocus={() => {
+                    if (localQuery.trim()) setIsDropdownOpen(true);
+                  }}
+                  onChange={(e) => {
+                    setLocalQuery(e.target.value);
+                    setIsDropdownOpen(true);
+                  }}
+                  placeholder={
+                    isHindi
+                      ? 'खोजें: सरकारी नौकरी, योजना, एडमिट कार्ड, रिजल्ट...'
+                      : 'Search: Govt Jobs, Schemes, Admit Card, Results...'
+                  }
+                  className="w-full pl-10 sm:pl-11 pr-28 py-2.5 sm:py-3 rounded-xl bg-white text-slate-900 placeholder-slate-500 text-sm font-medium shadow-md focus:outline-hidden focus:ring-2 focus:ring-yellow-400"
+                  autoComplete="off"
+                />
+                {localQuery && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLocalQuery('');
+                      setIsDropdownOpen(false);
+                    }}
+                    className="absolute right-20 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 p-1 cursor-pointer"
+                    aria-label="Clear search"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
+                <button
+                  id="hero-search-submit-btn"
+                  type="submit"
+                  className="absolute right-1.5 top-1/2 -translate-y-1/2 px-4 py-1.5 sm:py-2 rounded-lg bg-[#0B235B] hover:bg-blue-800 text-white text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  {isHindi ? 'खोजें' : 'Search'}
+                </button>
+              </form>
+
+              {isDropdownOpen && localQuery.trim() && (
+                <div className="absolute top-full left-0 right-0 mt-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-2xl z-50 overflow-hidden text-left">
+                  <div className="px-3.5 py-2 bg-slate-50 dark:bg-slate-800 border-b border-slate-200 dark:border-slate-700 flex items-center justify-between text-xs font-semibold text-slate-600 dark:text-slate-300">
+                    <span>{isHindi ? `परिणाम (${liveMatches.length})` : `Matches (${liveMatches.length})`}</span>
+                    <span className="text-blue-700 dark:text-blue-400">{isHindi ? 'खोलने के लिए क्लिक करें' : 'Click to open'}</span>
+                  </div>
+                  <div className="max-h-72 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
+                    {liveMatches.length > 0 ? (
+                      liveMatches.map((post) => (
+                        <button
+                          key={post.id}
+                          type="button"
+                          onClick={() => {
+                            setIsDropdownOpen(false);
+                            navigateToPost(post.slug);
+                          }}
+                          className="w-full p-3 hover:bg-blue-50 dark:hover:bg-slate-800 text-left flex items-start justify-between gap-3 transition-colors cursor-pointer"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 truncate">
+                              {post.category} · {isHindi ? post.organizationHi : post.organizationEn}
+                            </p>
+                            <p className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white line-clamp-1 mt-0.5">
+                              {isHindi ? post.titleHi : post.titleEn}
+                            </p>
+                            {post.importantDates?.applicationLastDate && (
+                              <p className="text-[11px] text-red-600 dark:text-red-400 font-medium mt-0.5 flex items-center gap-1">
+                                <Clock className="w-3 h-3" />
+                                <span>{isHindi ? `अंतिम तिथि: ${post.importantDates.applicationLastDate}` : `Last Date: ${post.importantDates.applicationLastDate}`}</span>
+                              </p>
+                            )}
+                          </div>
+                          <ArrowRight className="w-4 h-4 text-slate-400 shrink-0 mt-1" />
+                        </button>
+                      ))
+                    ) : (
+                      <p className="p-4 text-center text-xs text-slate-500 dark:text-slate-400">
+                        {isHindi ? 'कोई सीधी पोस्ट नहीं मिली।' : 'No direct matches found.'}
+                      </p>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Primary CTA Buttons */}
+            <div className="flex flex-wrap items-center justify-center sm:justify-start gap-3 pt-1">
+              <button
+                type="button"
+                onClick={() => navigateToCategory('latest-jobs')}
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-yellow-400 hover:bg-yellow-300 text-[#071535] text-xs sm:text-sm font-extrabold shadow-md transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <span>{isHindi ? 'ताज़ा सरकारी नौकरियां' : 'Latest Government Jobs'}</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+
+              <a
+                href={telegramUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-white/12 hover:bg-white/20 border border-white/25 text-white text-xs sm:text-sm font-bold transition-colors whitespace-nowrap shrink-0"
+              >
+                <Send className="w-4 h-4 text-yellow-300" />
+                <span>{isHindi ? 'Telegram जॉइन करें' : 'Join Telegram'}</span>
+              </a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+};

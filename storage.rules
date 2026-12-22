@@ -1,0 +1,40 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    // Default deny everything
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isMasterAdmin() {
+      return isSignedIn() && (
+        (request.auth.token.email_verified == true && request.auth.token.email == 'rahulkumarhanumanji@gmail.com')
+        || firestore.exists(/databases/ai-studio-scheme2u-356e404e-937b-45ab-87ff-b31f67a4fe99/documents/adminUsers/$(request.auth.uid))
+      );
+    }
+
+    // Publicly readable post featured images; Master Admin only write (max 5 MB, image/*)
+    match /posts/images/{fileName} {
+      allow read: if true;
+      allow write: if isMasterAdmin()
+        && request.resource != null
+        && request.resource.size <= 5 * 1024 * 1024
+        && request.resource.contentType.matches('image/(jpeg|jpg|png|webp)');
+      allow delete: if isMasterAdmin();
+    }
+
+    // Publicly readable official notification PDFs; Master Admin only write (max 10 MB, application/pdf)
+    match /posts/pdfs/{fileName} {
+      allow read: if true;
+      allow write: if isMasterAdmin()
+        && request.resource != null
+        && request.resource.size <= 10 * 1024 * 1024
+        && request.resource.contentType == 'application/pdf';
+      allow delete: if isMasterAdmin();
+    }
+  }
+}

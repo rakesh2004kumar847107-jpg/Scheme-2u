@@ -54,6 +54,16 @@
   animation-play-state: paused;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .animate-marquee {
+    animation: none;
+  }
+}
+
+html, body {
+  overflow-x: clip;
+}
+
 /* Custom scrollbar for modern cards */
 ::-webkit-scrollbar {
   width: 6px;

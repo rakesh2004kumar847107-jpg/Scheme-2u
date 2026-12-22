@@ -1,16 +1,35 @@
 export type CategoryType = 
   | 'all'
   | 'jobs'
+  | 'latest-jobs'
+  | 'bihar-jobs'
+  | 'central-jobs'
   | 'admit-card'
   | 'results'
   | 'answer-key'
   | 'scholarships'
+  | 'pms-scholarship'
+  | 'nsp-scholarship'
+  | 'kanya-utthan'
   | 'schemes'
+  | 'bihar-yojana'
   | 'education'
+  | 'bihar-board'
   | 'university'
+  | 'lnmu'
+  | 'deled'
+  | 'agriculture'
+  | 'farmer-schemes'
   | 'bihar'
   | 'central'
   | 'services'
+  | 'aadhaar'
+  | 'pan-card'
+  | 'voter-id'
+  | 'ration-card'
+  | 'ayushman-bharat'
+  | 'rtps'
+  | 'e-shram'
   | 'admission';
 
 export type Language = 'en' | 'hi';
@@ -670,6 +689,7 @@ export type ActiveView =
   | { type: 'post'; slug: string }
   | { type: 'policy'; slug: string; page?: string }
   | { type: 'admin' }
+  | { type: 'admin-login' }
   | { type: 'search'; query: string }
   | { type: 'bookmarks' };
 

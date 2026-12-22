@@ -1,0 +1,246 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Default Deny Catch-All
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Shared Helper Primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9._-]+$');
+    }
+
+    function isBootstrapAdmin() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == 'rahulkumarhanumanji@gmail.com';
+    }
+
+    function isMasterAdmin() {
+      return isBootstrapAdmin()
+        || (isSignedIn() && exists(/databases/$(database)/documents/adminUsers/$(request.auth.uid)));
+    }
+
+    function isOptionalString(data, field, maxLen) {
+      return !(field in data) || data[field] == null || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isSafeHttpUrl(val) {
+      return val is string
+        && val.size() <= 1000
+        && (val.size() == 0 || val.matches('^https?://[^\\s]+$'));
+    }
+
+    function isOptionalHttpUrl(data, field) {
+      return !(field in data) || data[field] == null || isSafeHttpUrl(data[field]);
+    }
+
+    function isValidPublicationStatus(status) {
+      return status in ['draft', 'pending_verification', 'verified', 'published', 'expired', 'archived'];
+    }
+
+    function isValidVerificationStatus(status) {
+      return status in ['unverified', 'pending_verification', 'verified', 'needs_review'];
+    }
+
+    function isValidPost(data) {
+      let allowedKeys = [
+        'id', 'slug', 'titleEn', 'titleHi', 'shortSummaryEn', 'shortSummaryHi',
+        'fullContentEn', 'fullContentHi', 'category', 'subcategory', 'stateScope',
+        'year', 'featuredImageUrl', 'organizationEn', 'organizationHi', 'postNameEn',
+        'postNameHi', 'advertisementNumber', 'totalVacancies', 'salaryPayScale',
+        'applicationStartDate', 'applicationLastDate', 'examDate', 'admitCardDate',
+        'resultDate', 'eligibility', 'ageLimit', 'applicationFee', 'requiredDocuments',
+        'selectionProcess', 'howToApply', 'officialApplicationUrl', 'officialPdfUrl',
+        'officialWebsiteUrl', 'importantInstructions', 'officialSourceName',
+        'officialSourceUrl', 'lastVerifiedDate', 'verificationStatus',
+        'publicationStatus', 'seoTitle', 'seoDescription', 'focusKeywords',
+        'tags', 'legacySourceId', 'reviewFlags', 'publishedAt',
+        'createdBy', 'createdAt', 'updatedAt', 'updatedBy'
+      ];
+      return data.keys().hasAll(['slug', 'titleEn', 'category', 'publicationStatus', 'verificationStatus', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(allowedKeys)
+        && data.slug is string && data.slug.size() > 0 && data.slug.size() <= 160 && data.slug.matches('^[a-z0-9-]+$')
+        && data.titleEn is string && data.titleEn.size() > 0 && data.titleEn.size() <= 240
+        && data.category is string && data.category.size() > 0 && data.category.size() <= 60
+        && isValidPublicationStatus(data.publicationStatus)
+        && isValidVerificationStatus(data.verificationStatus)
+        && data.createdBy is string && data.createdBy.size() > 0 && data.createdBy.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && isOptionalString(data, 'id', 128)
+        && isOptionalString(data, 'titleHi', 300)
+        && isOptionalString(data, 'shortSummaryEn', 1000)
+        && isOptionalString(data, 'shortSummaryHi', 1200)
+        && isOptionalString(data, 'fullContentEn', 60000)
+        && isOptionalString(data, 'fullContentHi', 60000)
+        && isOptionalString(data, 'subcategory', 80)
+        && isOptionalString(data, 'stateScope', 40)
+        && (!('year' in data) || data.year == null || (data.year is int && data.year >= 2000 && data.year <= 2100))
+        && isOptionalHttpUrl(data, 'featuredImageUrl')
+        && isOptionalString(data, 'organizationEn', 240)
+        && isOptionalString(data, 'organizationHi', 300)
+        && isOptionalString(data, 'postNameEn', 240)
+        && isOptionalString(data, 'postNameHi', 300)
+        && isOptionalString(data, 'advertisementNumber', 120)
+        && isOptionalString(data, 'totalVacancies', 120)
+        && isOptionalString(data, 'salaryPayScale', 200)
+        && isOptionalString(data, 'applicationStartDate', 120)
+        && isOptionalString(data, 'applicationLastDate', 120)
+        && isOptionalString(data, 'examDate', 120)
+        && isOptionalString(data, 'admitCardDate', 120)
+        && isOptionalString(data, 'resultDate', 120)
+        && isOptionalString(data, 'eligibility', 8000)
+        && isOptionalString(data, 'ageLimit', 1000)
+        && isOptionalString(data, 'applicationFee', 2000)
+        && isOptionalString(data, 'requiredDocuments', 6000)
+        && isOptionalString(data, 'selectionProcess', 4000)
+        && isOptionalString(data, 'howToApply', 8000)
+        && isOptionalHttpUrl(data, 'officialApplicationUrl')
+        && isOptionalHttpUrl(data, 'officialPdfUrl')
+        && isOptionalHttpUrl(data, 'officialWebsiteUrl')
+        && isOptionalString(data, 'importantInstructions', 6000)
+        && isOptionalString(data, 'officialSourceName', 240)
+        && isOptionalHttpUrl(data, 'officialSourceUrl')
+        && isOptionalString(data, 'lastVerifiedDate', 60)
+        && isOptionalString(data, 'seoTitle', 200)
+        && isOptionalString(data, 'seoDescription', 400)
+        && isOptionalString(data, 'focusKeywords', 500)
+        && isOptionalString(data, 'legacySourceId', 160)
+        && isOptionalString(data, 'publishedAt', 60)
+        && isOptionalString(data, 'updatedBy', 128)
+        && (!('tags' in data) || (data.tags is list && data.tags.size() <= 20))
+        && (!('reviewFlags' in data) || (data.reviewFlags is list && data.reviewFlags.size() <= 12))
+        // Enforce manual verification & valid official source before publishing publicly
+        && (data.publicationStatus != 'published'
+            || (data.verificationStatus == 'verified'
+                && ('officialSourceUrl' in data)
+                && data.officialSourceUrl is string
+                && data.officialSourceUrl.matches('^https?://[^\\s]+$')));
+    }
+
+    function isValidAdminUser(data, uid) {
+      return data.keys().hasAll(['uid', 'email', 'role', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'createdAt', 'updatedAt'])
+        && data.uid == uid
+        && data.email is string && data.email.size() > 3 && data.email.size() <= 254
+        && data.role == 'master_admin'
+        && isOptionalString(data, 'displayName', 120)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSiteSettings(data) {
+      return data.keys().hasAll(['websiteName', 'updatedAt', 'updatedBy'])
+        && data.keys().hasOnly([
+          'websiteName', 'tagline', 'logoUrl', 'homepageAnnouncement',
+          'youtubeUrl', 'telegramUrl', 'whatsappUrl', 'instagramUrl',
+          'facebookUrl', 'contactEmail', 'footerText', 'updatedAt', 'updatedBy'
+        ])
+        && data.websiteName is string && data.websiteName.size() > 0 && data.websiteName.size() <= 120
+        && isOptionalString(data, 'tagline', 200)
+        && isOptionalHttpUrl(data, 'logoUrl')
+        && isOptionalString(data, 'homepageAnnouncement', 500)
+        && isOptionalHttpUrl(data, 'youtubeUrl')
+        && isOptionalHttpUrl(data, 'telegramUrl')
+        && isOptionalHttpUrl(data, 'whatsappUrl')
+        && isOptionalHttpUrl(data, 'instagramUrl')
+        && isOptionalHttpUrl(data, 'facebookUrl')
+        && isOptionalString(data, 'contactEmail', 254)
+        && isOptionalString(data, 'footerText', 1000)
+        && data.updatedAt is timestamp
+        && data.updatedBy is string && data.updatedBy.size() <= 128;
+    }
+
+    function isValidActivityLog(data) {
+      return data.keys().hasAll(['action', 'entityType', 'summary', 'actorUid', 'createdAt'])
+        && data.keys().hasOnly(['action', 'entityType', 'entityId', 'summary', 'actorUid', 'actorEmail', 'createdAt'])
+        && data.action is string && data.action.size() > 0 && data.action.size() <= 60
+        && data.entityType is string && data.entityType.size() > 0 && data.entityType.size() <= 60
+        && isOptionalString(data, 'entityId', 128)
+        && data.summary is string && data.summary.size() > 0 && data.summary.size() <= 500
+        && data.actorUid == request.auth.uid
+        && isOptionalString(data, 'actorEmail', 254)
+        && data.createdAt == request.time;
+    }
+
+    // 3. Posts Collection
+    match /posts/{postId} {
+      allow get: if isValidId(postId) && (
+        (resource.data.publicationStatus == 'published' && resource.data.verificationStatus == 'verified')
+        || isMasterAdmin()
+      );
+      allow list: if (
+        (resource.data.publicationStatus == 'published' && resource.data.verificationStatus == 'verified')
+        || isMasterAdmin()
+      );
+      allow create: if isMasterAdmin()
+        && isValidId(postId)
+        && isValidPost(request.resource.data)
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+      allow update: if isMasterAdmin()
+        && isValidId(postId)
+        && isValidPost(request.resource.data)
+        && request.resource.data.createdBy == resource.data.createdBy
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if isMasterAdmin() && isValidId(postId);
+    }
+
+    // 4. Authorized Master Admin Users
+    match /adminUsers/{uid} {
+      allow get: if isValidId(uid) && ((isSignedIn() && request.auth.uid == uid) || isMasterAdmin());
+      allow list: if isMasterAdmin();
+      allow create: if isMasterAdmin()
+        && isValidId(uid)
+        && isValidAdminUser(request.resource.data, uid)
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+      allow update: if isMasterAdmin()
+        && isValidId(uid)
+        && isValidAdminUser(request.resource.data, uid)
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if isMasterAdmin() && isValidId(uid) && uid != request.auth.uid;
+    }
+
+    // 5. Public Website Settings (only 'main' is publicly readable)
+    match /siteSettings/{settingId} {
+      allow get: if settingId == 'main' || isMasterAdmin();
+      allow list: if isMasterAdmin();
+      allow create: if isMasterAdmin()
+        && isValidId(settingId)
+        && isValidSiteSettings(request.resource.data)
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.updatedBy == request.auth.uid;
+      allow update: if isMasterAdmin()
+        && isValidId(settingId)
+        && isValidSiteSettings(request.resource.data)
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.updatedBy == request.auth.uid;
+      allow delete: if false;
+    }
+
+    // 6. Immutable Admin Activity Audit Logs
+    match /activityLogs/{logId} {
+      allow get, list: if isMasterAdmin();
+      allow create: if isMasterAdmin()
+        && isValidId(logId)
+        && isValidActivityLog(request.resource.data);
+      allow update, delete: if false;
+    }
+
+    // 7. Connectivity Health Check Document
+    match /test/{docId} {
+      allow get: if docId == 'connection';
+      allow list, write: if false;
+    }
+  }
+}

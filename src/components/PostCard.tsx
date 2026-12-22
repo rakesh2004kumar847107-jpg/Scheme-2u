@@ -1,19 +1,12 @@
 import React from 'react';
-import { 
-  Calendar, 
-  Clock, 
-  Share2, 
-  Bookmark, 
-  CheckCircle2, 
-  AlertCircle, 
+import {
+  Calendar,
+  Share2,
+  Bookmark,
   ArrowRight,
-  Flame,
-  Award,
-  ShieldCheck,
-  Building2,
-  FileText
+  Clock
 } from 'lucide-react';
-import { PostItem, ComputedStatus, VerificationStatus } from '../types';
+import { PostItem, ComputedStatus } from '../types';
 import { useApp } from '../context/AppContext';
 import { getCategoryById } from '../data/categories';
 
@@ -32,11 +25,13 @@ export const PostCard: React.FC<PostCardProps> = ({ post, layout = 'standard' })
     e.stopPropagation();
     const shareUrl = `${window.location.origin}/#post/${post.slug}`;
     if (navigator.share) {
-      navigator.share({
-        title: post.titleEn,
-        text: `${post.titleEn} - Scheme 2 U (2026 Verified)`,
-        url: shareUrl
-      }).catch(() => {});
+      navigator
+        .share({
+          title: isHindi ? post.titleHi : post.titleEn,
+          text: `${isHindi ? post.titleHi : post.titleEn} - Scheme 2U`,
+          url: shareUrl
+        })
+        .catch(() => {});
     } else {
       navigator.clipboard.writeText(shareUrl);
       showToast(isHindi ? 'लिंक कॉपी हो गया!' : 'Link copied to clipboard!');
@@ -48,255 +43,154 @@ export const PostCard: React.FC<PostCardProps> = ({ post, layout = 'standard' })
     toggleBookmark(post.id);
   };
 
-  const renderStatusBadge = (status?: ComputedStatus) => {
+  const getStatusText = (status?: ComputedStatus) => {
     switch (status) {
       case 'LAST_DATE_NEAR':
-        return (
-          <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-red-600 text-white animate-pulse flex items-center gap-1">
-            <Clock className="w-3 h-3" />
-            {isHindi ? 'अंतिम तिथि नजदीक' : 'LAST DATE NEAR'}
-          </span>
-        );
+        return { label: isHindi ? 'अंतिम तिथि नजदीक' : 'Last Date Near', cls: 'text-red-600 dark:text-red-400' };
       case 'ADMIT_CARD':
-        return (
-          <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-indigo-600 text-white flex items-center gap-1">
-            <FileText className="w-3 h-3" />
-            {isHindi ? 'एडमिट कार्ड जारी' : 'ADMIT CARD OUT'}
-          </span>
-        );
+        return { label: isHindi ? 'एडमिट कार्ड जारी' : 'Admit Card Out', cls: 'text-blue-700 dark:text-blue-400' };
       case 'RESULT':
-        return (
-          <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-emerald-600 text-white flex items-center gap-1">
-            <Award className="w-3 h-3" />
-            {isHindi ? 'रिजल्ट घोषित' : 'RESULT DECLARED'}
-          </span>
-        );
+        return { label: isHindi ? 'रिजल्ट घोषित' : 'Result Declared', cls: 'text-emerald-700 dark:text-emerald-400' };
       case 'ANSWER_KEY':
-        return (
-          <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-purple-600 text-white">
-            {isHindi ? 'उत्तर कुंजी' : 'ANSWER KEY'}
-          </span>
-        );
-      case 'LIVE':
+        return { label: isHindi ? 'उत्तर कुंजी' : 'Answer Key', cls: 'text-blue-700 dark:text-blue-400' };
+      case 'UPCOMING':
+        return { label: isHindi ? 'आगामी' : 'Upcoming', cls: 'text-amber-700 dark:text-amber-400' };
       default:
-        return (
-          <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-blue-600 text-white">
-            {isHindi ? 'आवेदन सक्रिय' : 'LIVE 2026'}
-          </span>
-        );
+        return { label: isHindi ? 'सक्रिय' : 'Active', cls: 'text-emerald-700 dark:text-emerald-400' };
     }
   };
 
-  const renderVerificationBadge = (vStatus?: VerificationStatus, isDemo?: boolean) => {
-    if (isDemo) {
-      return (
-        <span className="px-2 py-0.5 rounded-full text-[9px] font-extrabold bg-amber-100 text-amber-900 border border-amber-300">
-          DEMO DATA
-        </span>
-      );
-    }
-    if (vStatus === 'OFFICIAL_VERIFIED') {
-      return (
-        <span className="px-2 py-0.5 rounded-full text-[9px] font-extrabold bg-emerald-50 text-emerald-800 dark:bg-emerald-950/80 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800 flex items-center gap-1">
-          <ShieldCheck className="w-3 h-3 text-emerald-600" />
-          <span>{isHindi ? 'आधिकारिक सत्यापित 2026' : 'Official Verified'}</span>
-        </span>
-      );
-    }
-    if (vStatus === 'PARTIALLY_VERIFIED') {
-      return (
-        <span className="px-2 py-0.5 rounded-full text-[9px] font-extrabold bg-amber-50 text-amber-800 dark:bg-amber-950/80 dark:text-amber-300 border border-amber-300 flex items-center gap-1">
-          <AlertCircle className="w-3 h-3 text-amber-600" />
-          <span>{isHindi ? 'आंशिक सत्यापित' : 'Partially Verified'}</span>
-        </span>
-      );
-    }
-    return (
-      <span className="px-2 py-0.5 rounded-full text-[9px] font-bold bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300">
-        {isHindi ? 'सत्यापन प्रक्रियाधीन' : 'Pending Verification'}
-      </span>
-    );
-  };
+  const statusInfo = getStatusText(post.computedStatus);
+  const categoryLabel = categoryInfo ? (isHindi ? categoryInfo.labelHi.split(' (')[0] : categoryInfo.labelEn) : post.category;
+  const displayDate = post.lastUpdated || post.postedDate || '2026';
 
   if (layout === 'compact') {
     return (
-      <div 
+      <article
         onClick={() => navigateToPost(post.slug)}
-        className="group flex items-start justify-between p-3.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl hover:border-blue-500 dark:hover:border-blue-500 hover:shadow-xs transition-all cursor-pointer"
+        className="group py-3.5 px-4 flex items-start justify-between gap-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl hover:border-blue-600 dark:hover:border-blue-500 transition-colors cursor-pointer"
       >
-        <div className="flex-1 min-w-0 pr-3">
-          <div className="flex items-center gap-1.5 flex-wrap mb-1">
-            <span className="px-1.5 py-0.2 bg-blue-100 dark:bg-blue-950 text-blue-800 dark:text-blue-300 text-[9px] font-black rounded">
-              {post.year || 2026}
-            </span>
-            {renderStatusBadge(post.computedStatus)}
-            {post.isHot && (
-              <span className="px-1.5 py-0.2 bg-amber-500 text-slate-950 text-[9px] font-black rounded uppercase flex items-center gap-0.5">
-                <Flame className="w-2.5 h-2.5" /> Hot
-              </span>
-            )}
-            <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 truncate">
-              {isHindi ? post.organizationHi : post.organizationEn}
-            </span>
+        <div className="min-w-0 flex-1 space-y-1">
+          <div className="flex items-center gap-1.5 flex-wrap text-xs text-slate-500 dark:text-slate-400">
+            <span className="font-semibold text-blue-800 dark:text-blue-300">{categoryLabel}</span>
+            <span aria-hidden="true">·</span>
+            <span className="truncate max-w-[180px]">{isHindi ? post.organizationHi : post.organizationEn}</span>
+            <span aria-hidden="true">·</span>
+            <span className="tabular-nums">{displayDate}</span>
           </div>
 
-          <h4 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white line-clamp-2 group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors leading-snug">
+          <h3 className="text-sm font-bold text-slate-900 dark:text-white leading-snug line-clamp-2 group-hover:text-blue-700 dark:group-hover:text-yellow-300 transition-colors">
             {isHindi ? post.titleHi : post.titleEn}
-          </h4>
+          </h3>
 
-          <div className="flex items-center gap-3 mt-1.5 text-[11px] text-slate-500 dark:text-slate-400 flex-wrap">
-            {post.importantDates?.applicationLastDate && (
-              <span className="flex items-center gap-1 text-red-600 dark:text-red-400 font-semibold">
+          <div className="flex items-center gap-3 flex-wrap text-xs pt-0.5">
+            {post.importantDates?.applicationLastDate ? (
+              <span className="inline-flex items-center gap-1 text-red-600 dark:text-red-400 font-semibold tabular-nums">
                 <Clock className="w-3 h-3" />
                 {isHindi ? `अंतिम तिथि: ${post.importantDates.applicationLastDate}` : `Last Date: ${post.importantDates.applicationLastDate}`}
               </span>
+            ) : (
+              <span className={`font-semibold ${statusInfo.cls}`}>{statusInfo.label}</span>
             )}
-            {post.totalVacanciesOrAmount && (
-              <span className="flex items-center gap-1 font-medium text-slate-700 dark:text-slate-300">
-                <Award className="w-3 h-3 text-blue-600" />
-                {post.totalVacanciesOrAmount}
-              </span>
-            )}
+            <span className="inline-flex items-center gap-1 font-bold text-blue-700 dark:text-blue-400 group-hover:translate-x-0.5 transition-transform">
+              <span>{isHindi ? 'Read More' : 'Read More'}</span>
+              <ArrowRight className="w-3 h-3" />
+            </span>
           </div>
         </div>
 
-        <div className="flex flex-col items-end gap-2 shrink-0">
-          <button
-            onClick={handleBookmarkClick}
-            className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
-              bookmarked ? 'text-blue-600' : 'text-slate-400 hover:text-slate-600 dark:hover:text-slate-200'
-            }`}
-            title="Save to bookmarks"
-          >
-            <Bookmark className="w-4 h-4" fill={bookmarked ? 'currentColor' : 'none'} />
-          </button>
-          <div className="w-7 h-7 rounded-xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-slate-500 group-hover:bg-blue-600 group-hover:text-white transition-colors">
-            <ArrowRight className="w-3.5 h-3.5" />
-          </div>
-        </div>
-      </div>
+        <button
+          type="button"
+          onClick={handleBookmarkClick}
+          className={`p-1.5 rounded-lg shrink-0 transition-colors cursor-pointer ${
+            bookmarked ? 'text-blue-700 dark:text-yellow-400' : 'text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'
+          }`}
+          aria-label={bookmarked ? 'Remove bookmark' : 'Bookmark post'}
+          title={bookmarked ? 'Saved' : 'Save'}
+        >
+          <Bookmark className="w-4 h-4" fill={bookmarked ? 'currentColor' : 'none'} />
+        </button>
+      </article>
     );
   }
 
   return (
-    <div 
+    <article
       id={`post-card-${post.id}`}
       onClick={() => navigateToPost(post.slug)}
-      className="group relative flex flex-col justify-between bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl hover:border-blue-500 dark:hover:border-blue-500 hover:shadow-md transition-all cursor-pointer overflow-hidden"
+      className="group flex flex-col justify-between bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 hover:border-blue-600 dark:hover:border-blue-500 hover:shadow-md transition-all cursor-pointer"
     >
-      {/* Card Header Tag Bar */}
-      <div className="p-4 pb-2">
-        <div className="flex items-center justify-between gap-2 mb-2 flex-wrap">
-          <div className="flex items-center gap-1.5 flex-wrap">
-            <span className="px-2 py-0.5 rounded-md text-[10px] font-black bg-blue-100 dark:bg-blue-950 text-blue-800 dark:text-blue-300">
-              {post.year || 2026}
-            </span>
-
-            {renderStatusBadge(post.computedStatus)}
-
-            {categoryInfo && (
-              <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${categoryInfo.badgeBg}`}>
-                {isHindi ? categoryInfo.labelHi : categoryInfo.labelEn}
-              </span>
-            )}
-
-            <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300">
-              {post.stateScope}
-            </span>
+      <div className="space-y-2.5">
+        {/* Clean unboxed metadata row */}
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex items-center gap-1.5 flex-wrap text-xs text-slate-500 dark:text-slate-400 min-w-0">
+            <span className="font-bold text-blue-800 dark:text-blue-300">{categoryLabel}</span>
+            <span aria-hidden="true">·</span>
+            <span className="tabular-nums">{displayDate}</span>
+            <span aria-hidden="true">·</span>
+            <span className={`font-semibold ${statusInfo.cls}`}>{statusInfo.label}</span>
           </div>
 
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-0.5 shrink-0 -mt-1 -mr-1">
             <button
+              type="button"
               onClick={handleShare}
-              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+              aria-label="Share"
               title="Share"
             >
-              <Share2 className="w-4 h-4" />
+              <Share2 className="w-3.5 h-3.5" />
             </button>
             <button
+              type="button"
               onClick={handleBookmarkClick}
               className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
-                bookmarked 
-                  ? 'text-blue-600 bg-blue-50 dark:bg-blue-950/60' 
-                  : 'text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+                bookmarked
+                  ? 'text-blue-700 dark:text-yellow-400 bg-blue-50 dark:bg-blue-950/60'
+                  : 'text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
               }`}
+              aria-label={bookmarked ? 'Remove bookmark' : 'Bookmark'}
               title="Bookmark"
             >
-              <Bookmark className="w-4 h-4" fill={bookmarked ? 'currentColor' : 'none'} />
+              <Bookmark className="w-3.5 h-3.5" fill={bookmarked ? 'currentColor' : 'none'} />
             </button>
           </div>
-        </div>
-
-        {/* Organization Name & Advertisement No */}
-        <div className="flex items-center justify-between text-xs font-semibold text-blue-700 dark:text-blue-400 gap-2 mb-1">
-          <div className="flex items-center gap-1 truncate">
-            <Building2 className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-            <span className="truncate">{isHindi ? post.organizationHi : post.organizationEn}</span>
-          </div>
-          {post.advertisementNumber && post.advertisementNumber !== 'Not Announced' && (
-            <span className="text-[10px] font-mono text-slate-400 dark:text-slate-500 shrink-0">
-              {post.advertisementNumber}
-            </span>
-          )}
         </div>
 
         {/* Title */}
-        <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white line-clamp-2 group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">
+        <h3 className="text-[15px] sm:text-base font-bold text-slate-900 dark:text-white leading-snug line-clamp-2 group-hover:text-blue-700 dark:group-hover:text-yellow-300 transition-colors">
           {isHindi ? post.titleHi : post.titleEn}
         </h3>
 
-        {/* Short Summary */}
-        <p className="text-xs text-slate-600 dark:text-slate-400 mt-1 line-clamp-2">
+        {/* Summary */}
+        <p className="text-xs sm:text-[13px] text-slate-600 dark:text-slate-400 leading-relaxed line-clamp-2">
           {isHindi ? post.shortSummaryHi : post.shortSummaryEn}
         </p>
-
-        {/* Verification Status Pill */}
-        <div className="mt-2.5 flex items-center justify-between gap-2">
-          {renderVerificationBadge(post.verificationStatus, post.isDemoData)}
-          <span className="text-[10px] text-slate-400">
-            {isHindi ? 'सत्यापित: ' : 'Verified: '}{post.lastVerifiedDate || post.lastUpdated}
-          </span>
-        </div>
       </div>
 
-      {/* Info Pills & Key Metas */}
-      <div className="px-4 py-2.5 bg-slate-50 dark:bg-slate-850/80 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2 text-xs">
-        <div className="flex flex-col min-w-0">
+      {/* Footer Info Line */}
+      <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2 text-xs">
+        <div className="min-w-0">
           {post.importantDates?.applicationLastDate ? (
-            <div className="flex items-center gap-1 text-slate-600 dark:text-slate-300 font-medium">
-              <Calendar className="w-3.5 h-3.5 text-red-500 shrink-0" />
-              <span className="truncate text-[11px] sm:text-xs">
+            <span className="inline-flex items-center gap-1 text-red-600 dark:text-red-400 font-semibold tabular-nums truncate">
+              <Calendar className="w-3.5 h-3.5 shrink-0" />
+              <span>
                 {isHindi ? 'अंतिम तिथि: ' : 'Last Date: '}
-                <strong className="text-red-600 dark:text-red-400">{post.importantDates.applicationLastDate}</strong>
+                {post.importantDates.applicationLastDate}
               </span>
-            </div>
-          ) : post.importantDates?.examDate ? (
-            <div className="flex items-center gap-1 text-slate-600 dark:text-slate-300 font-medium">
-              <Calendar className="w-3.5 h-3.5 text-blue-500 shrink-0" />
-              <span className="truncate text-[11px] sm:text-xs">
-                {isHindi ? 'परीक्षा: ' : 'Exam: '}
-                <strong className="text-blue-600 dark:text-blue-400">{post.importantDates.examDate}</strong>
-              </span>
-            </div>
+            </span>
           ) : (
-            <div className="flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-semibold">
-              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-              <span>{isHindi ? 'पोर्टल सक्रिय है' : 'Portal Active'}</span>
-            </div>
-          )}
-
-          {post.totalVacanciesOrAmount && (
-            <div className="text-[11px] text-slate-500 dark:text-slate-400 font-semibold mt-0.5 truncate">
-              {post.totalVacanciesOrAmount}
-            </div>
+            <span className="text-slate-600 dark:text-slate-400 font-medium truncate block">
+              {isHindi ? post.organizationHi : post.organizationEn}
+            </span>
           )}
         </div>
 
-        <div className="flex items-center gap-1 text-xs font-bold text-blue-600 dark:text-blue-400 group-hover:translate-x-0.5 transition-transform shrink-0">
-          <span>{isHindi ? 'विवरण देखें' : 'View Details'}</span>
+        <span className="inline-flex items-center gap-1 font-bold text-blue-700 dark:text-yellow-400 group-hover:translate-x-0.5 transition-transform whitespace-nowrap shrink-0">
+          <span>{isHindi ? 'Read More' : 'Read More'}</span>
           <ArrowRight className="w-3.5 h-3.5" />
-        </div>
+        </span>
       </div>
-    </div>
+    </article>
   );
 };

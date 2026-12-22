@@ -1,5 +1,5 @@
 import React from 'react';
-import { Flame, Send, MessageCircle } from 'lucide-react';
+import { Bell, Send, MessageCircle } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { SOCIAL_LINKS } from '../data/social';
 
@@ -7,62 +7,56 @@ export const BreakingTicker: React.FC = () => {
   const { language, posts, navigateToPost } = useApp();
   const isHindi = language === 'hi';
 
-  // Get hot/trending or new posts for ticker
-  const breakingItems = posts.filter(p => p.isHot || p.isNew || p.isTrending).slice(0, 6);
+  const breakingItems = posts.filter((p) => p.isHot || p.isNew || p.isTrending).slice(0, 8);
+  const tickerList = [...breakingItems, ...breakingItems];
 
   return (
-    <div className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 text-slate-800 dark:text-slate-100 shadow-xs overflow-hidden">
-      <div className="max-w-7xl mx-auto px-4 flex items-center h-10">
-        {/* Ticker Badge */}
-        <div className="flex items-center gap-1.5 bg-red-600 text-white px-2.5 py-1 rounded-lg text-xs font-black uppercase tracking-wider shrink-0 mr-3 shadow-xs">
-          <Flame className="w-3.5 h-3.5 text-amber-300 animate-pulse" />
-          <span className="text-[11px] font-extrabold tracking-wide">
-            {isHindi ? 'ताज़ा अपडेट' : 'Flash News'}
-          </span>
+    <div className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 overflow-hidden">
+      <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 flex items-center h-10 gap-3">
+        {/* Subtle red label for important notifications */}
+        <div className="flex items-center gap-1.5 bg-red-600 text-white px-2.5 py-1 rounded-md text-[11px] font-bold shrink-0 whitespace-nowrap">
+          <Bell className="w-3 h-3" />
+          <span>{isHindi ? 'ताज़ा सूचना' : 'Important Updates'}</span>
         </div>
 
-        {/* Marquee Content */}
+        {/* Scrolling items */}
         <div className="flex-1 overflow-hidden relative">
-          <div className="animate-marquee flex items-center gap-8 text-xs font-medium cursor-pointer whitespace-nowrap">
-            {breakingItems.map((item, idx) => (
+          <div className="animate-marquee flex items-center gap-8 text-xs whitespace-nowrap">
+            {tickerList.map((item, idx) => (
               <button
                 key={`${item.id}-${idx}`}
+                type="button"
                 onClick={() => navigateToPost(item.slug)}
-                className="flex items-center gap-1.5 hover:text-blue-600 dark:hover:text-blue-400 transition-colors focus:outline-hidden"
+                className="flex items-center gap-1.5 text-slate-800 dark:text-slate-100 hover:text-blue-700 dark:hover:text-yellow-300 transition-colors cursor-pointer"
               >
-                <span className="w-1.5 h-1.5 rounded-full bg-red-500"></span>
-                <span className="font-bold text-blue-700 dark:text-blue-400">
-                  [{isHindi ? item.organizationHi : item.organizationEn}]:
+                <span className="font-bold text-blue-800 dark:text-blue-300">
+                  {isHindi ? item.organizationHi : item.organizationEn}
                 </span>
-                <span className="font-semibold text-slate-900 dark:text-white">{isHindi ? item.titleHi : item.titleEn}</span>
-                <span className="text-[10px] bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-1.5 py-0.5 rounded text-slate-700 dark:text-slate-300 font-bold ml-1">
-                  {item.importantDates.applicationLastDate ? `Last Date: ${item.importantDates.applicationLastDate}` : 'Active'}
-                </span>
+                <span aria-hidden="true" className="text-slate-400">·</span>
+                <span className="font-medium">{isHindi ? item.titleHi : item.titleEn}</span>
               </button>
             ))}
           </div>
         </div>
 
-        {/* Fast Join Links on the Right */}
-        <div className="hidden sm:flex items-center gap-2 shrink-0 ml-3 pl-3 border-l border-slate-200 dark:border-slate-800 text-xs">
+        {/* Quick join links */}
+        <div className="hidden md:flex items-center gap-3 shrink-0 pl-3 border-l border-slate-200 dark:border-slate-800 text-xs font-semibold">
           <a
             href={SOCIAL_LINKS.telegram.url}
             target="_blank"
             rel="noopener noreferrer"
-            className="flex items-center gap-1 bg-sky-50 dark:bg-sky-950/60 hover:bg-sky-100 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800 px-2 py-0.5 rounded text-[11px] font-bold transition-all"
-            title="Join Telegram"
+            className="inline-flex items-center gap-1 text-blue-700 dark:text-sky-400 hover:underline whitespace-nowrap"
           >
-            <Send className="w-3 h-3" />
+            <Send className="w-3.5 h-3.5" />
             <span>Telegram</span>
           </a>
           <a
             href={SOCIAL_LINKS.whatsapp.url}
             target="_blank"
             rel="noopener noreferrer"
-            className="flex items-center gap-1 bg-emerald-600 hover:bg-emerald-700 px-2 py-0.5 rounded text-[11px] font-bold text-white transition-all shadow-xs"
-            title="Join WhatsApp"
+            className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 hover:underline whitespace-nowrap"
           >
-            <MessageCircle className="w-3 h-3" />
+            <MessageCircle className="w-3.5 h-3.5" />
             <span>WhatsApp</span>
           </a>
         </div>

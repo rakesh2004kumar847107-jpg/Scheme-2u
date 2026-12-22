@@ -45,100 +45,18 @@ async function startServer() {
 
   app.use(express.json({ limit: "10mb" }));
 
-  // In-Memory OTP Store with timestamps & attempts rate-limiting
-  const otpStore: { [phone: string]: { otp: string; expiresAt: number; attempts: number } } = {};
-  const ADMIN_AUTHORIZED_PHONE = "8340411018";
-
-  // --- API: Send Admin OTP to Registered Mobile Number ---
-  app.post("/api/admin/send-otp", (req, res) => {
-    const { phone } = req.body;
-    const cleanPhone = (phone || "").replace(/\D/g, "");
-
-    if (cleanPhone !== ADMIN_AUTHORIZED_PHONE) {
-      return res.status(403).json({
-        success: false,
-        error: "यह मोबाइल नंबर अधिकृत एडमिन नंबर नहीं है। केवल अधिकृत नंबर पर ही OTP भेजा जा सकता है।"
-      });
-    }
-
-    // Generate secure 6-digit OTP
-    const generatedOtp = Math.floor(100000 + Math.random() * 900000).toString();
-    const expiresAt = Date.now() + 5 * 60 * 1000; // 5 minutes validity
-
-    otpStore[cleanPhone] = {
-      otp: generatedOtp,
-      expiresAt,
-      attempts: 0
-    };
-
-    console.log(`[ADMIN OTP SECURITY] OTP for ${cleanPhone} is: ${generatedOtp} (Expires in 5 mins)`);
-
-    // In a live environment with SMS gateway, SMS is sent here.
-    // For immediate access and preview reliability, we also provide direct notification/display support
-    res.json({
-      success: true,
-      message: `अधिकृत मोबाइल नंबर +91 ${cleanPhone.slice(0, 2)}****${cleanPhone.slice(-4)} पर 6-अंकों का OTP भेजा गया है।`,
-      expiresInSeconds: 300,
-      phoneMasked: `+91 ${cleanPhone.slice(0, 2)}****${cleanPhone.slice(-4)}`,
-      // Provide preview simulation for seamless testing in dev/preview iframe
-      devOtp: generatedOtp
+  // Legacy OTP endpoints disabled: Master Admin authentication is enforced via Firebase Authentication.
+  app.post("/api/admin/send-otp", (_req, res) => {
+    res.status(410).json({
+      success: false,
+      error: "OTP endpoint disabled. Please sign in through Firebase Admin Authentication."
     });
   });
 
-  // --- API: Verify Admin OTP ---
-  app.post("/api/admin/verify-otp", (req, res) => {
-    const { phone, otp } = req.body;
-    const cleanPhone = (phone || "").replace(/\D/g, "");
-    const cleanOtp = (otp || "").trim();
-
-    if (cleanPhone !== ADMIN_AUTHORIZED_PHONE) {
-      return res.status(403).json({
-        success: false,
-        error: "अनाधिकृत मोबाइल नंबर।"
-      });
-    }
-
-    const record = otpStore[cleanPhone];
-    if (!record) {
-      return res.status(400).json({
-        success: false,
-        error: "कोई सक्रिय OTP नहीं मिला। कृपया 'OTP भेजें' पर क्लिक करें।"
-      });
-    }
-
-    if (Date.now() > record.expiresAt) {
-      delete otpStore[cleanPhone];
-      return res.status(400).json({
-        success: false,
-        error: "OTP समाप्त (Expired) हो गया है। कृपया नया OTP प्राप्त करें।"
-      });
-    }
-
-    if (record.attempts >= 5) {
-      delete otpStore[cleanPhone];
-      return res.status(429).json({
-        success: false,
-        error: "अधिकतम गलत प्रयास पार हो गए हैं। कृपया नया OTP भेजें।"
-      });
-    }
-
-    if (record.otp !== cleanOtp) {
-      record.attempts += 1;
-      return res.status(400).json({
-        success: false,
-        error: `गलत OTP दर्ज किया गया है! (शेष प्रयास: ${5 - record.attempts})`
-      });
-    }
-
-    // OTP Verified Successfully -> Generate temporary session token
-    delete otpStore[cleanPhone];
-    const sessionToken = `adm_token_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
-
-    res.json({
-      success: true,
-      message: "मोबाइल OTP सत्यापन सफल! एडमिन एक्सेस प्रदान किया गया।",
-      token: sessionToken,
-      verifiedPhone: cleanPhone
+  app.post("/api/admin/verify-otp", (_req, res) => {
+    res.status(410).json({
+      success: false,
+      error: "OTP endpoint disabled. Please sign in through Firebase Admin Authentication."
     });
   });
 
