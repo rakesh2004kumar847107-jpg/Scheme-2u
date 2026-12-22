@@ -7,14 +7,16 @@ import {
   MessageCircle,
   X,
   Clock,
-  Megaphone,
-  Briefcase,
-  Landmark,
-  FileText,
-  Award,
-  GraduationCap,
-  Cpu
+  Megaphone
 } from 'lucide-react';
+import {
+  LatestJobIcon,
+  YojanaIcon,
+  AdmitCardIcon,
+  ResultIcon,
+  ScholarshipIcon,
+  OnlineSevaIcon
+} from './PortalIcons';
 import { useApp } from '../context/AppContext';
 import { SOCIAL_LINKS } from '../data/social';
 import { isSafeHttpUrl } from '../types/cms';
@@ -33,7 +35,7 @@ export const HeroBanner: React.FC = () => {
 
   const [localQuery, setLocalQuery] = useState('');
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
-  const [founderImgSrc, setFounderImgSrc] = useState('/images/scheme2u-founder.png');
+  const [founderImgSrc, setFounderImgSrc] = useState('/assets/aistudio/file_000000006908821183350f9a9c065704_734b3b7f.png');
   const searchContainerRef = useRef<HTMLDivElement>(null);
 
   const youtubeUrl = isSafeHttpUrl(siteSettings.youtubeUrl) ? siteSettings.youtubeUrl : SOCIAL_LINKS.youtube.url;
@@ -88,12 +90,12 @@ export const HeroBanner: React.FC = () => {
     labelHi: string;
     icon: React.ComponentType<{ className?: string }>;
   }[] = [
-    { id: 'latest-jobs', labelEn: 'Latest Jobs', labelHi: 'सरकारी नौकरी', icon: Briefcase },
-    { id: 'schemes', labelEn: 'Govt Schemes', labelHi: 'सरकारी योजना', icon: Landmark },
-    { id: 'admit-card', labelEn: 'Admit Card', labelHi: 'एडमिट कार्ड', icon: FileText },
-    { id: 'results', labelEn: 'Results', labelHi: 'रिजल्ट', icon: Award },
-    { id: 'scholarships', labelEn: 'Scholarships', labelHi: 'छात्रवृत्ति', icon: GraduationCap },
-    { id: 'services', labelEn: 'Online Services', labelHi: 'ऑनलाइन सेवाएं', icon: Cpu }
+    { id: 'latest-jobs', labelEn: 'Latest Jobs', labelHi: 'सरकारी नौकरी', icon: LatestJobIcon },
+    { id: 'schemes', labelEn: 'Govt Schemes', labelHi: 'सरकारी योजना', icon: YojanaIcon },
+    { id: 'admit-card', labelEn: 'Admit Card', labelHi: 'एडमिट कार्ड', icon: AdmitCardIcon },
+    { id: 'results', labelEn: 'Results', labelHi: 'रिजल्ट', icon: ResultIcon },
+    { id: 'scholarships', labelEn: 'Scholarships', labelHi: 'छात्रवृत्ति', icon: ScholarshipIcon },
+    { id: 'services', labelEn: 'Online Services', labelHi: 'ऑनलाइन सेवाएं', icon: OnlineSevaIcon }
   ];
 
   return (
@@ -128,22 +130,22 @@ export const HeroBanner: React.FC = () => {
 
       <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-6 lg:py-7">
         <div className="flex flex-col md:flex-row items-center gap-5 sm:gap-7 lg:gap-9">
-          {/* LEFT SIDE: CIRCULAR ORIGINAL FOUNDER PHOTOGRAPH */}
-          <div className="shrink-0 flex flex-col items-center text-center">
-            <div className="w-40 h-40 sm:w-48 sm:h-48 lg:w-56 lg:h-56 rounded-full p-1 bg-gradient-to-br from-yellow-300 via-yellow-400 to-white/80 shadow-[0_14px_34px_-10px_rgba(2,8,23,0.65)]">
-              <div className="w-full h-full rounded-full overflow-hidden border-[3px] border-[#0B235B] bg-[#0A1D47]">
+          {/* LEFT SIDE: UPLOADED ORIGINAL HERO BANNER PHOTOGRAPH */}
+          <div className="shrink-0 w-full md:w-[44%] lg:w-[46%] max-w-[540px] flex flex-col items-center text-center">
+            <div className="w-full aspect-[3/2] rounded-2xl p-1 bg-gradient-to-br from-yellow-300 via-yellow-400 to-white/80 shadow-[0_14px_34px_-10px_rgba(2,8,23,0.65)]">
+              <div className="w-full h-full rounded-[13px] overflow-hidden border-[2px] border-[#0B235B] bg-[#0A1D47]">
                 <img
                   src={founderImgSrc}
                   onError={() => {
-                    if (founderImgSrc !== '/scheme2u-founder-web.png') {
-                      setFounderImgSrc('/scheme2u-founder-web.png');
+                    if (founderImgSrc !== '/images/scheme2u-founder.png') {
+                      setFounderImgSrc('/images/scheme2u-founder.png');
                     }
                   }}
                   alt="Founder and Presenter of Scheme 2U"
                   referrerPolicy="no-referrer"
                   fetchPriority="high"
                   loading="eager"
-                  className="w-full h-full object-cover object-top block"
+                  className="w-full h-full object-cover object-center block"
                 />
               </div>
             </div>

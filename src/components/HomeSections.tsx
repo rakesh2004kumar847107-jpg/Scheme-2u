@@ -1,13 +1,5 @@
 import React, { useState } from 'react';
 import {
-  Briefcase,
-  FileText,
-  Award,
-  GraduationCap,
-  Landmark,
-  Cpu,
-  CheckSquare,
-  BookOpen,
   ChevronRight,
   ChevronLeft,
   ArrowRight,
@@ -18,16 +10,28 @@ import {
   ExternalLink,
   ShieldCheck,
   CreditCard,
-  IdCard,
   Vote,
-  ShoppingBag,
-  HeartPulse,
-  FileCheck2,
-  HardHat,
+  CheckSquare,
   Sparkles,
   Loader2,
   AlertCircle
 } from 'lucide-react';
+import {
+  SarkariJobIcon,
+  LatestJobIcon,
+  AdmitCardIcon,
+  ResultIcon,
+  YojanaIcon,
+  EducationIcon,
+  BiharIcon,
+  ScholarshipIcon,
+  OnlineSevaIcon,
+  AadhaarIcon,
+  RationCardIcon,
+  AyushmanBharatIcon,
+  EShramIcon,
+  RtpsIcon
+} from './PortalIcons';
 import { useApp } from '../context/AppContext';
 import { CategoryType, PostItem } from '../types';
 import { SOCIAL_LINKS } from '../data/social';
@@ -190,14 +194,14 @@ export const HomeSections: React.FC = () => {
     labelEn: string;
     icon: React.ComponentType<{ className?: string }>;
   }[] = [
-    { id: 'latest-jobs', labelHi: 'सरकारी नौकरी', labelEn: 'Govt Jobs', icon: Briefcase },
-    { id: 'admit-card', labelHi: 'एडमिट कार्ड', labelEn: 'Admit Card', icon: FileText },
-    { id: 'results', labelHi: 'रिजल्ट', labelEn: 'Results', icon: Award },
+    { id: 'latest-jobs', labelHi: 'सरकारी नौकरी', labelEn: 'Govt Jobs', icon: SarkariJobIcon },
+    { id: 'admit-card', labelHi: 'एडमिट कार्ड', labelEn: 'Admit Card', icon: AdmitCardIcon },
+    { id: 'results', labelHi: 'रिजल्ट', labelEn: 'Results', icon: ResultIcon },
     { id: 'answer-key', labelHi: 'उत्तर कुंजी', labelEn: 'Answer Key', icon: CheckSquare },
-    { id: 'schemes', labelHi: 'सरकारी योजनाएं', labelEn: 'Govt Schemes', icon: Landmark },
-    { id: 'scholarships', labelHi: 'छात्रवृत्ति', labelEn: 'Scholarships', icon: GraduationCap },
-    { id: 'education', labelHi: 'शिक्षा अपडेट', labelEn: 'Education', icon: BookOpen },
-    { id: 'services', labelHi: 'ऑनलाइन सेवाएं', labelEn: 'Online Services', icon: Cpu }
+    { id: 'schemes', labelHi: 'सरकारी योजनाएं', labelEn: 'Govt Schemes', icon: YojanaIcon },
+    { id: 'scholarships', labelHi: 'छात्रवृत्ति', labelEn: 'Scholarships', icon: ScholarshipIcon },
+    { id: 'education', labelHi: 'शिक्षा अपडेट', labelEn: 'Education', icon: EducationIcon },
+    { id: 'services', labelHi: 'ऑनलाइन सेवाएं', labelEn: 'Online Services', icon: OnlineSevaIcon }
   ];
 
   const onlineServices: {
@@ -207,13 +211,13 @@ export const HomeSections: React.FC = () => {
     portal: string;
     icon: React.ComponentType<{ className?: string }>;
   }[] = [
-    { id: 'aadhaar', title: 'Aadhaar Card', titleHi: 'आधार कार्ड सेवा', portal: 'myaadhaar.uidai.gov.in', icon: IdCard },
+    { id: 'aadhaar', title: 'Aadhaar Card', titleHi: 'आधार कार्ड सेवा', portal: 'myaadhaar.uidai.gov.in', icon: AadhaarIcon },
     { id: 'pan-card', title: 'PAN Card', titleHi: 'पैन कार्ड / e-PAN', portal: 'incometax.gov.in', icon: CreditCard },
     { id: 'voter-id', title: 'Voter ID', titleHi: 'वोटर कार्ड / e-EPIC', portal: 'voters.eci.gov.in', icon: Vote },
-    { id: 'ration-card', title: 'Ration Card', titleHi: 'बिहार राशन कार्ड', portal: 'epds.bihar.gov.in', icon: ShoppingBag },
-    { id: 'ayushman-bharat', title: 'Ayushman Bharat', titleHi: 'आयुष्मान कार्ड', portal: 'beneficiary.nha.gov.in', icon: HeartPulse },
-    { id: 'rtps', title: 'RTPS Bihar', titleHi: 'जाति / आय / निवास', portal: 'serviceonline.bihar.gov.in', icon: FileCheck2 },
-    { id: 'e-shram', title: 'E-Shram Card', titleHi: 'ई-श्रम कार्ड सेवा', portal: 'eshram.gov.in', icon: HardHat }
+    { id: 'ration-card', title: 'Ration Card', titleHi: 'बिहार राशन कार्ड', portal: 'epds.bihar.gov.in', icon: RationCardIcon },
+    { id: 'ayushman-bharat', title: 'Ayushman Bharat', titleHi: 'आयुष्मान कार्ड', portal: 'beneficiary.nha.gov.in', icon: AyushmanBharatIcon },
+    { id: 'rtps', title: 'RTPS Bihar', titleHi: 'जाति / आय / निवास', portal: 'serviceonline.bihar.gov.in', icon: RtpsIcon },
+    { id: 'e-shram', title: 'E-Shram Card', titleHi: 'ई-श्रम कार्ड सेवा', portal: 'eshram.gov.in', icon: EShramIcon }
   ];
 
   const renderSection = (
@@ -389,56 +393,56 @@ export const HomeSections: React.FC = () => {
       {renderSection(
         isHindi ? 'ताज़ा सरकारी नौकरियां' : 'Latest Government Jobs',
         isHindi ? 'बिहार एवं अखिल भारतीय सक्रिय भर्तियां' : 'Active Bihar & All-India recruitments',
-        Briefcase,
+        LatestJobIcon,
         'latest-jobs',
         latestJobs
       )}
       {renderSection(
         isHindi ? 'बिहार स्पेशल अपडेट्स' : 'Bihar Special Updates',
         isHindi ? 'बिहार राज्य की भर्तियां, योजनाएं व सेवाएं' : 'Bihar First — jobs, yojana & services',
-        ShieldCheck,
+        BiharIcon,
         'bihar',
         biharSpecial
       )}
       {renderSection(
         isHindi ? 'केंद्र सरकार अपडेट्स' : 'Central Government Updates',
         isHindi ? 'SSC, रेलवे, UPSC एवं केंद्रीय योजनाएं' : 'National ministries, exams & schemes',
-        Landmark,
+        BiharIcon,
         'central',
         centralUpdates
       )}
       {renderSection(
         isHindi ? 'सरकारी योजनाएं' : 'Government Schemes',
         isHindi ? 'कल्याणकारी एवं DBT योजनाएं' : 'State & central welfare schemes',
-        Landmark,
+        YojanaIcon,
         'schemes',
         schemes
       )}
       {renderSection(
         isHindi ? 'छात्रवृत्ति अपडेट्स' : 'Scholarship Updates',
         isHindi ? 'PMS, NSP एवं कन्या उत्थान छात्रवृत्ति' : 'Student scholarship & DBT updates',
-        GraduationCap,
+        ScholarshipIcon,
         'scholarships',
         scholarships
       )}
       {renderSection(
         isHindi ? 'एडमिट कार्ड' : 'Admit Cards',
         isHindi ? 'हॉल टिकट एवं परीक्षा शहर पर्ची' : 'Hall tickets & exam schedules',
-        FileText,
+        AdmitCardIcon,
         'admit-card',
         admitCards
       )}
       {renderSection(
         isHindi ? 'रिजल्ट एवं उत्तर कुंजी' : 'Results & Answer Keys',
         isHindi ? 'मेरिट लिस्ट, स्कोरकार्ड व कट-ऑफ' : 'Scorecards, merit lists & keys',
-        Award,
+        ResultIcon,
         'results',
         resultsAndKeys
       )}
       {renderSection(
         isHindi ? 'शिक्षा एवं विश्वविद्यालय अपडेट्स' : 'Education & University Updates',
         isHindi ? 'BSEB, LNMU, DElEd एवं एडमिशन' : 'Board exams, university notices & admissions',
-        BookOpen,
+        EducationIcon,
         'education',
         educationUpdates
       )}
@@ -449,7 +453,7 @@ export const HomeSections: React.FC = () => {
           <SectionHeader
             title={isHindi ? 'ऑनलाइन सरकारी सेवाएं' : 'Online Government Services'}
             subtitle={isHindi ? 'आधार, पैन, वोटर आईडी, राशन कार्ड, आयुष्मान, RTPS व ई-श्रम' : 'Direct citizen service guides & verified .gov.in portals'}
-            icon={Cpu}
+            icon={OnlineSevaIcon}
             onViewAll={() => navigateToCategory('services')}
             viewAllLabel={isHindi ? 'सभी सेवाएं' : 'All Services'}
           />
