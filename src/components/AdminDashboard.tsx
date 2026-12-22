@@ -1,13 +1,12 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   LayoutDashboard,
-  PlusCircle,
+  Sparkles,
   Files,
-  CheckCircle2,
   FileEdit,
-  Clock,
-  AlertTriangle,
-  Archive,
+  CheckCircle2,
+  FolderTree,
+  SearchCheck,
   Settings,
   LogOut,
   Menu,
@@ -18,10 +17,21 @@ import {
   Loader2,
   History,
   RefreshCw,
+  PlusCircle,
+  ExternalLink,
+  AlertTriangle,
+  Search,
   Import
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { CmsPost, ActivityLog, SiteSettings, isPostDateExpired, formatFirestoreDate } from '../types/cms';
+import {
+  CmsPost,
+  ActivityLog,
+  SiteSettings,
+  PUBLICATION_STATUS_LABELS,
+  formatFirestoreDate,
+  isPostDateExpired
+} from '../types/cms';
 import {
   createCmsPost,
   deleteCmsPost,
@@ -31,17 +41,29 @@ import {
 } from '../services/firestoreService';
 import { auditLegacyPosts, legacyPostToCmsDraft } from '../services/legacyReviewService';
 import { AdminPostEditor } from './AdminPostEditor';
+import { AiPostGenerator } from './AiPostGenerator';
 
 type AdminTab =
   | 'dashboard'
-  | 'add-new'
+  | 'ai-generator'
   | 'all'
-  | 'published'
   | 'draft'
-  | 'pending'
-  | 'expired'
-  | 'archived'
+  | 'published'
+  | 'categories'
+  | 'seo'
   | 'settings';
+
+const CORE_CATEGORIES = [
+  { id: 'jobs', label: 'Government Jobs', labelHi: 'सरकारी नौकरी' },
+  { id: 'schemes', label: 'Government Schemes', labelHi: 'सरकारी योजना' },
+  { id: 'scholarships', label: 'Scholarship', labelHi: 'छात्रवृत्ति' },
+  { id: 'admit-card', label: 'Admit Card', labelHi: 'एडमिट कार्ड' },
+  { id: 'results', label: 'Results', labelHi: 'रिजल्ट' },
+  { id: 'admission', label: 'Admission', labelHi: 'एडमिशन' },
+  { id: 'services', label: 'Online Services', labelHi: 'ऑनलाइन सेवाएं' },
+  { id: 'education', label: 'Educational Updates', labelHi: 'शिक्षा अपडेट' },
+  { id: 'bihar', label: 'Other Govt Updates', labelHi: 'अन्य सरकारी अपडेट' }
+];
 
 export const AdminDashboard: React.FC = () => {
   const {
@@ -61,7 +83,11 @@ export const AdminDashboard: React.FC = () => {
   const [activeTab, setActiveTab] = useState<AdminTab>('dashboard');
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [editingPost, setEditingPost] = useState<CmsPost | null>(null);
+  const [creatingManual, setCreatingManual] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<CmsPost | null>(null);
+  const [searchText, setSearchText] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState<string>('all');
+  const [statusFilter, setStatusFilter] = useState<string>('all');
   const [isBusy, setIsBusy] = useState(false);
   const [logs, setLogs] = useState<ActivityLog[]>([]);
   const [settingsForm, setSettingsForm] = useState<SiteSettings>(siteSettings);
@@ -79,7 +105,7 @@ export const AdminDashboard: React.FC = () => {
 
   useEffect(() => {
     if (isAdminAuthenticated && activeTab === 'dashboard') {
-      fetchActivityLogs(25)
+      fetchActivityLogs(20)
         .then(setLogs)
         .catch(() => setLogs([]));
     }
@@ -87,44 +113,85 @@ export const AdminDashboard: React.FC = () => {
 
   const counts = useMemo(() => {
     const published = adminCmsPosts.filter((p) => p.publicationStatus === 'published').length;
-    const draft = adminCmsPosts.filter((p) => p.publicationStatus === 'draft').length;
+    const draft = adminCmsPosts.filter(
+      (p) => p.publicationStatus === 'draft' || p.publicationStatus === 'unpublished'
+    ).length;
     const pending = adminCmsPosts.filter(
-      (p) => p.publicationStatus === 'pending_verification' || p.publicationStatus === 'verified'
+      (p) =>
+        p.publicationStatus === 'pending_verification' ||
+        p.publicationStatus === 'review_required' ||
+        p.publicationStatus === 'ready_for_approval' ||
+        p.verificationStatus === 'needs_review'
     ).length;
-    const expired = adminCmsPosts.filter(
-      (p) => p.publicationStatus === 'expired' || isPostDateExpired(p.applicationLastDate)
-    ).length;
-    const archived = adminCmsPosts.filter((p) => p.publicationStatus === 'archived').length;
+    const sevenDaysAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
+    const recentlyUpdated = adminCmsPosts.filter((p) => {
+      const ds = formatFirestoreDate(p.updatedAt);
+      const t = ds ? Date.parse(ds) : 0;
+      return t >= sevenDaysAgo;
+    }).length;
+
     return {
       total: adminCmsPosts.length,
-      published,
       draft,
-      pending,
-      expired,
-      archived
+      published,
+      recentlyUpdated,
+      pending
     };
   }, [adminCmsPosts]);
 
   const filteredPosts = useMemo(() => {
-    switch (activeTab) {
-      case 'published':
-        return adminCmsPosts.filter((p) => p.publicationStatus === 'published');
-      case 'draft':
-        return adminCmsPosts.filter((p) => p.publicationStatus === 'draft');
-      case 'pending':
-        return adminCmsPosts.filter(
-          (p) => p.publicationStatus === 'pending_verification' || p.publicationStatus === 'verified'
+    let list = adminCmsPosts;
+    if (activeTab === 'draft') {
+      list = list.filter(
+        (p) => p.publicationStatus === 'draft' || p.publicationStatus === 'unpublished'
+      );
+    } else if (activeTab === 'published') {
+      list = list.filter((p) => p.publicationStatus === 'published');
+    } else if (activeTab === 'all') {
+      if (statusFilter === 'pending') {
+        list = list.filter(
+          (p) =>
+            p.publicationStatus === 'pending_verification' ||
+            p.publicationStatus === 'review_required' ||
+            p.publicationStatus === 'ready_for_approval' ||
+            p.verificationStatus === 'needs_review'
         );
-      case 'expired':
-        return adminCmsPosts.filter(
+      } else if (statusFilter === 'expired') {
+        list = list.filter(
           (p) => p.publicationStatus === 'expired' || isPostDateExpired(p.applicationLastDate)
         );
-      case 'archived':
-        return adminCmsPosts.filter((p) => p.publicationStatus === 'archived');
-      default:
-        return adminCmsPosts;
+      } else if (statusFilter !== 'all') {
+        list = list.filter((p) => p.publicationStatus === statusFilter);
+      }
+      if (categoryFilter !== 'all') {
+        list = list.filter((p) => p.category === categoryFilter);
+      }
     }
-  }, [adminCmsPosts, activeTab]);
+
+    const q = searchText.trim().toLowerCase();
+    if (q) {
+      list = list.filter(
+        (p) =>
+          (p.titleEn || '').toLowerCase().includes(q) ||
+          (p.titleHi || '').toLowerCase().includes(q) ||
+          (p.category || '').toLowerCase().includes(q) ||
+          (p.slug || '').toLowerCase().includes(q)
+      );
+    }
+    return list;
+  }, [adminCmsPosts, activeTab, statusFilter, categoryFilter, searchText]);
+
+  const seoIssues = useMemo(() => {
+    return adminCmsPosts.map((p) => {
+      const issues: string[] = [];
+      if (!p.seoTitle?.trim()) issues.push('Missing SEO Title');
+      if (!p.seoDescription?.trim()) issues.push('Missing Meta Description');
+      if (!p.focusKeywords?.trim()) issues.push('Missing Keywords');
+      if (p.featuredImageUrl && !p.imageAltText?.trim()) issues.push('Missing Image ALT');
+      if (!p.officialSourceUrl?.trim()) issues.push('Missing Official Source');
+      return { post: p, issues };
+    });
+  }, [adminCmsPosts]);
 
   const legacyAudit = useMemo(() => auditLegacyPosts(adminCmsPosts), [adminCmsPosts]);
   const unimportedLegacy = legacyAudit.filter((l) => !l.alreadyImported);
@@ -133,20 +200,20 @@ export const AdminDashboard: React.FC = () => {
     setIsBusy(true);
     await Promise.all([refreshAdminPosts(), refreshPublicPosts()]);
     if (activeTab === 'dashboard') {
-      fetchActivityLogs(25).then(setLogs).catch(() => {});
+      fetchActivityLogs(20).then(setLogs).catch(() => {});
     }
     setIsBusy(false);
     showToast('Synced with Firebase Firestore.');
   };
 
-  const handleQuickStatus = async (post: CmsPost, status: CmsPost['publicationStatus']) => {
+  const handleUnpublish = async (post: CmsPost) => {
     setIsBusy(true);
     try {
-      await updateCmsPost(post.id, { ...post, publicationStatus: status }, post);
+      await updateCmsPost(post.id, { ...post, publicationStatus: 'unpublished' }, post);
       await Promise.all([refreshAdminPosts(), refreshPublicPosts()]);
-      showToast(`Post marked as ${status}.`);
+      showToast('Post unpublished and removed from public site.');
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Status update failed.');
+      showToast(err instanceof Error ? err.message : 'Unpublish failed.');
     } finally {
       setIsBusy(false);
     }
@@ -156,7 +223,7 @@ export const AdminDashboard: React.FC = () => {
     if (!deleteTarget) return;
     setIsBusy(true);
     try {
-      await deleteCmsPost(deleteTarget.id, deleteTarget.titleEn);
+      await deleteCmsPost(deleteTarget.id, deleteTarget.titleHi || deleteTarget.titleEn);
       await Promise.all([refreshAdminPosts(), refreshPublicPosts()]);
       showToast('Post deleted permanently.');
       setDeleteTarget(null);
@@ -167,15 +234,15 @@ export const AdminDashboard: React.FC = () => {
     }
   };
 
-  const handleImportLegacy = async (legacyId: string, status: 'pending_verification' | 'archived') => {
+  const handleImportLegacy = async (legacyId: string, status: 'draft' | 'archived') => {
     const item = legacyAudit.find((x) => x.legacyId === legacyId);
     if (!item) return;
     setIsBusy(true);
     try {
-      const draft = legacyPostToCmsDraft(item, status);
+      const draft = legacyPostToCmsDraft(item, status === 'archived' ? 'archived' : 'pending_verification');
       await createCmsPost(draft);
       await refreshAdminPosts();
-      showToast(`Imported to ${status === 'archived' ? 'Archived' : 'Pending Verification'} for manual review.`);
+      showToast(`Imported for manual review (${status}).`);
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Import failed.');
     } finally {
@@ -202,55 +269,142 @@ export const AdminDashboard: React.FC = () => {
   if (isAuthLoading || !isAdminAuthenticated) {
     return (
       <div className="min-h-[60vh] flex items-center justify-center">
-        <Loader2 className="w-8 h-8 text-blue-700 animate-spin" />
+        <Loader2 className="w-8 h-8 text-[#0B235B] animate-spin" />
       </div>
     );
   }
 
-  const navItems: { id: AdminTab; label: string; icon: React.ComponentType<{ className?: string }>; badge?: number }[] = [
-    { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-    { id: 'add-new', label: 'Add New Post', icon: PlusCircle },
+  const navItems: {
+    id: AdminTab;
+    label: string;
+    icon: React.ComponentType<{ className?: string }>;
+    badge?: number;
+  }[] = [
+    { id: 'dashboard', label: 'Dashboard Overview', icon: LayoutDashboard },
+    { id: 'ai-generator', label: 'AI Post Generator', icon: Sparkles },
     { id: 'all', label: 'All Posts', icon: Files, badge: counts.total },
-    { id: 'published', label: 'Published Posts', icon: CheckCircle2, badge: counts.published },
     { id: 'draft', label: 'Draft Posts', icon: FileEdit, badge: counts.draft },
-    { id: 'pending', label: 'Pending Verification', icon: Clock, badge: counts.pending },
-    { id: 'expired', label: 'Expired Posts', icon: AlertTriangle, badge: counts.expired },
-    { id: 'archived', label: 'Archived Posts', icon: Archive, badge: counts.archived },
+    { id: 'published', label: 'Published Posts', icon: CheckCircle2, badge: counts.published },
+    { id: 'categories', label: 'Categories', icon: FolderTree },
+    { id: 'seo', label: 'SEO Management', icon: SearchCheck },
     { id: 'settings', label: 'Website Settings', icon: Settings }
   ];
 
   const selectTab = (tab: AdminTab) => {
     setEditingPost(null);
+    setCreatingManual(false);
     setActiveTab(tab);
     setSidebarOpen(false);
   };
 
-  const statusBadge = (s: CmsPost['publicationStatus']) => {
-    const map: Record<CmsPost['publicationStatus'], string> = {
-      published: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300',
-      draft: 'bg-slate-200 text-slate-800 dark:bg-slate-700 dark:text-slate-200',
-      pending_verification: 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300',
-      verified: 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300',
-      expired: 'bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300',
-      archived: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400'
-    };
-    return map[s] || map.draft;
+  const renderPostTable = (list: CmsPost[]) => {
+    if (list.length === 0) {
+      return (
+        <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center text-sm text-slate-500">
+          No posts found in this section.
+        </div>
+      );
+    }
+    return (
+      <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead className="bg-slate-50 text-slate-600 font-bold border-b border-slate-200">
+              <tr>
+                <th className="px-4 py-3">Title</th>
+                <th className="px-4 py-3">Category</th>
+                <th className="px-4 py-3">Status</th>
+                <th className="px-4 py-3">Verification</th>
+                <th className="px-4 py-3">Updated</th>
+                <th className="px-4 py-3 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {list.map((post) => {
+                const statusInfo = PUBLICATION_STATUS_LABELS[post.publicationStatus] || PUBLICATION_STATUS_LABELS.draft;
+                return (
+                  <tr key={post.id} className="hover:bg-slate-50/70">
+                    <td className="px-4 py-3 max-w-xs">
+                      <p className="font-bold text-slate-900 line-clamp-1">
+                        {post.titleHi || post.titleEn}
+                      </p>
+                      <div className="flex flex-wrap items-center gap-1.5 mt-0.5 text-[10px] text-slate-500">
+                        {post.aiGenerated && (
+                          <span className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 font-bold">AI</span>
+                        )}
+                        {post.sourceChangedFlag && (
+                          <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-bold">
+                            Source Updated
+                          </span>
+                        )}
+                        {post.applicationLastDate && <span>Last Date: {post.applicationLastDate}</span>}
+                      </div>
+                    </td>
+                    <td className="px-4 py-3 text-slate-700 font-medium">{post.category}</td>
+                    <td className="px-4 py-3">
+                      <span className={`px-2 py-0.5 rounded-md font-bold ${statusInfo.badge}`}>
+                        {statusInfo.en}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3 text-slate-600">{post.verificationStatus}</td>
+                    <td className="px-4 py-3 text-slate-500 whitespace-nowrap">
+                      {formatFirestoreDate(post.updatedAt)}
+                    </td>
+                    <td className="px-4 py-3 text-right whitespace-nowrap space-x-1">
+                      <button
+                        type="button"
+                        onClick={() => setEditingPost(post)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-50 text-blue-800 font-bold cursor-pointer hover:bg-blue-100"
+                      >
+                        <Edit3 className="w-3.5 h-3.5" /> Edit
+                      </button>
+                      {post.publicationStatus === 'published' && (
+                        <button
+                          type="button"
+                          onClick={() => handleUnpublish(post)}
+                          className="px-2.5 py-1 rounded-lg bg-orange-50 text-orange-800 font-bold cursor-pointer hover:bg-orange-100"
+                        >
+                          Unpublish
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setDeleteTarget(post)}
+                        className="inline-flex items-center p-1.5 rounded-lg text-red-600 hover:bg-red-50 cursor-pointer"
+                        aria-label="Delete post"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    );
   };
 
   return (
-    <div className="min-h-[82vh] bg-slate-100 dark:bg-slate-950 flex flex-col lg:flex-row">
-      {/* Mobile Sidebar Toggle Bar */}
+    <div className="min-h-[84vh] bg-slate-100 flex flex-col lg:flex-row">
+      {/* Mobile Sidebar Bar */}
       <div className="lg:hidden bg-[#071535] text-white px-4 py-3 flex items-center justify-between">
         <div className="flex items-center gap-2">
           <ShieldCheck className="w-5 h-5 text-yellow-300" />
-          <span className="text-sm font-extrabold">Master Admin CMS</span>
+          <span className="text-sm font-extrabold">Scheme 2U Admin CMS</span>
         </div>
-        <button type="button" onClick={() => setSidebarOpen((v) => !v)} className="p-1.5 rounded-lg hover:bg-white/10 cursor-pointer">
+        <button
+          type="button"
+          onClick={() => setSidebarOpen((v) => !v)}
+          className="p-1.5 rounded-lg hover:bg-white/10 cursor-pointer"
+          aria-label="Toggle admin menu"
+        >
           {sidebarOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
         </button>
       </div>
 
-      {/* Responsive Sidebar */}
+      {/* Sidebar */}
       <aside
         className={`${
           sidebarOpen ? 'block' : 'hidden'
@@ -267,7 +421,7 @@ export const AdminDashboard: React.FC = () => {
         <nav className="p-3 space-y-1">
           {navItems.map((item) => {
             const Icon = item.icon;
-            const active = activeTab === item.id && !editingPost;
+            const active = activeTab === item.id && !editingPost && !creatingManual;
             return (
               <button
                 key={item.id}
@@ -284,7 +438,11 @@ export const AdminDashboard: React.FC = () => {
                   <span>{item.label}</span>
                 </span>
                 {typeof item.badge === 'number' && (
-                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${active ? 'bg-[#071535] text-yellow-300' : 'bg-white/10 text-blue-100'}`}>
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                      active ? 'bg-[#071535] text-yellow-300' : 'bg-white/10 text-blue-100'
+                    }`}
+                  >
                     {item.badge}
                   </span>
                 )}
@@ -305,87 +463,126 @@ export const AdminDashboard: React.FC = () => {
         </nav>
       </aside>
 
-      {/* Main Workspace */}
+      {/* Main Area */}
       <div className="flex-1 p-4 sm:p-6 lg:p-8 max-w-6xl w-full mx-auto space-y-6">
-        {activeTab === 'add-new' || editingPost ? (
+        {editingPost || creatingManual ? (
           <AdminPostEditor
             existingPost={editingPost}
             onSaved={async (status) => {
               await Promise.all([refreshAdminPosts(), refreshPublicPosts()]);
               setEditingPost(null);
-              setActiveTab(status === 'published' ? 'published' : status === 'draft' ? 'draft' : 'pending');
+              setCreatingManual(false);
+              setActiveTab(status === 'published' ? 'published' : status === 'draft' || status === 'unpublished' ? 'draft' : 'all');
               showToast(`Post saved (${status})!`);
             }}
             onCancel={() => {
               setEditingPost(null);
-              setActiveTab('all');
+              setCreatingManual(false);
             }}
+          />
+        ) : activeTab === 'ai-generator' ? (
+          <AiPostGenerator
+            onDraftCreated={async (createdDraft) => {
+              await refreshAdminPosts();
+              setEditingPost(createdDraft);
+              showToast('Hindi draft created and saved! Review carefully before publishing.');
+            }}
+            onCancel={() => selectTab('dashboard')}
           />
         ) : activeTab === 'dashboard' ? (
           <div className="space-y-6">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h1 className="text-2xl font-extrabold text-slate-900 dark:text-white">Dashboard</h1>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Signed in as {authUser?.email}
+                <h1 className="text-2xl font-extrabold text-slate-900">Dashboard Overview</h1>
+                <p className="text-xs text-slate-600">
+                  Signed in as {authUser?.email} · Manual approval required before every publish
                 </p>
               </div>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
                   onClick={handleRefreshAll}
                   disabled={isBusy}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-bold cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-slate-300 text-xs font-bold text-slate-800 cursor-pointer"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${isBusy ? 'animate-spin' : ''}`} />
-                  <span>Refresh</span>
+                  <span>Sync</span>
                 </button>
                 <button
                   type="button"
-                  onClick={() => selectTab('add-new')}
+                  onClick={() => setCreatingManual(true)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-slate-300 text-xs font-bold text-slate-800 cursor-pointer"
+                >
+                  <PlusCircle className="w-4 h-4 text-[#0B235B]" />
+                  <span>Manual Post</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => selectTab('ai-generator')}
                   className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0B235B] hover:bg-blue-800 text-white text-xs font-extrabold cursor-pointer"
                 >
-                  <PlusCircle className="w-4 h-4 text-yellow-300" />
-                  <span>Add New Post</span>
+                  <Sparkles className="w-4 h-4 text-yellow-300" />
+                  <span>AI Post Generator</span>
                 </button>
               </div>
             </div>
 
-            {/* KPI Cards */}
-            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
+            {/* 5 Requested Overview Metrics */}
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
               {[
-                { label: 'Total Posts', val: counts.total, tab: 'all' as AdminTab, color: 'text-[#0B235B] dark:text-white' },
-                { label: 'Published', val: counts.published, tab: 'published' as AdminTab, color: 'text-emerald-600' },
-                { label: 'Drafts', val: counts.draft, tab: 'draft' as AdminTab, color: 'text-slate-600 dark:text-slate-300' },
-                { label: 'Pending Review', val: counts.pending, tab: 'pending' as AdminTab, color: 'text-amber-600' },
-                { label: 'Expired', val: counts.expired, tab: 'expired' as AdminTab, color: 'text-red-600' },
-                { label: 'Archived', val: counts.archived, tab: 'archived' as AdminTab, color: 'text-slate-500' }
+                { label: 'Total Posts', val: counts.total, tab: 'all' as AdminTab, color: 'text-[#0B235B]' },
+                { label: 'Draft Posts', val: counts.draft, tab: 'draft' as AdminTab, color: 'text-slate-700' },
+                { label: 'Published Posts', val: counts.published, tab: 'published' as AdminTab, color: 'text-emerald-700' },
+                { label: 'Recently Updated', val: counts.recentlyUpdated, tab: 'all' as AdminTab, color: 'text-blue-700' },
+                { label: 'Pending Review', val: counts.pending, tab: 'all' as AdminTab, color: 'text-amber-700' }
               ].map((kpi) => (
                 <button
                   key={kpi.label}
                   type="button"
-                  onClick={() => selectTab(kpi.tab)}
-                  className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-blue-600 rounded-2xl p-4 text-left cursor-pointer transition-colors"
+                  onClick={() => {
+                    if (kpi.label === 'Pending Review') setStatusFilter('pending');
+                    else setStatusFilter('all');
+                    selectTab(kpi.tab);
+                  }}
+                  className="bg-white border border-slate-200 hover:border-blue-600 rounded-2xl p-4 text-left cursor-pointer transition-colors shadow-xs"
                 >
-                  <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400">{kpi.label}</p>
+                  <p className="text-[11px] font-bold text-slate-500">{kpi.label}</p>
                   <p className={`text-2xl font-extrabold mt-1 tabular-nums ${kpi.color}`}>{kpi.val}</p>
                 </button>
               ))}
             </div>
 
-            {/* Activity Logs */}
-            <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 space-y-3">
-              <h2 className="text-sm font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
-                <History className="w-4 h-4 text-blue-700 dark:text-yellow-400" />
+            {/* Quick Workflow Guide */}
+            <section className="bg-gradient-to-r from-[#071535] to-[#1740A0] text-white rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="space-y-1">
+                <h2 className="text-base font-extrabold">Publish from Official URL or PDF in Minutes</h2>
+                <p className="text-xs text-blue-100">
+                  Paste any official government link or PDF → AI creates a Hindi draft with source evidence → You review, verify, and publish.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => selectTab('ai-generator')}
+                className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-yellow-400 hover:bg-yellow-300 text-[#071535] text-xs font-extrabold cursor-pointer shrink-0"
+              >
+                <Sparkles className="w-4 h-4" />
+                <span>Open AI Post Generator</span>
+              </button>
+            </section>
+
+            {/* Recent Activity Logs */}
+            <section className="bg-white border border-slate-200 rounded-2xl p-5 space-y-3 shadow-xs">
+              <h2 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
+                <History className="w-4 h-4 text-[#0B235B]" />
                 <span>Recent Activity Logs</span>
               </h2>
               {logs.length === 0 ? (
                 <p className="text-xs text-slate-500">No activity recorded yet.</p>
               ) : (
-                <div className="divide-y divide-slate-100 dark:divide-slate-800 max-h-72 overflow-y-auto">
+                <div className="divide-y divide-slate-100 max-h-64 overflow-y-auto">
                   {logs.map((log) => (
                     <div key={log.id} className="py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
-                      <span className="font-semibold text-slate-800 dark:text-slate-200">{log.summary}</span>
+                      <span className="font-semibold text-slate-800">{log.summary}</span>
                       <span className="text-slate-400">{log.createdAtIso || ''} · {log.action}</span>
                     </div>
                   ))}
@@ -393,20 +590,141 @@ export const AdminDashboard: React.FC = () => {
               )}
             </section>
           </div>
+        ) : activeTab === 'categories' ? (
+          <div className="space-y-5">
+            <div>
+              <h1 className="text-2xl font-extrabold text-slate-900">Categories</h1>
+              <p className="text-xs text-slate-600">
+                Click any category to view and manage its articles.
+              </p>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              {CORE_CATEGORIES.map((cat) => {
+                const total = adminCmsPosts.filter((p) => p.category === cat.id).length;
+                const live = adminCmsPosts.filter(
+                  (p) => p.category === cat.id && p.publicationStatus === 'published'
+                ).length;
+                return (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    onClick={() => {
+                      setCategoryFilter(cat.id);
+                      setStatusFilter('all');
+                      selectTab('all');
+                    }}
+                    className="bg-white border border-slate-200 hover:border-blue-600 rounded-2xl p-5 text-left transition-colors shadow-xs cursor-pointer"
+                  >
+                    <p className="text-sm font-extrabold text-slate-900">{cat.label}</p>
+                    <p className="text-xs text-slate-500">{cat.labelHi}</p>
+                    <div className="flex items-center gap-4 mt-3 text-xs font-bold">
+                      <span className="text-[#0B235B]">{total} Total</span>
+                      <span className="text-emerald-700">{live} Published</span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ) : activeTab === 'seo' ? (
+          <div className="space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h1 className="text-2xl font-extrabold text-slate-900">SEO Management</h1>
+                <p className="text-xs text-slate-600">
+                  Ensure every published article has clean titles, descriptions, keywords, image ALT text, and official sources.
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <a
+                  href="/sitemap.xml"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-slate-300 text-xs font-bold text-[#0B235B]"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" /> Live sitemap.xml
+                </a>
+                <a
+                  href="/robots.txt"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-slate-300 text-xs font-bold text-[#0B235B]"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" /> robots.txt
+                </a>
+              </div>
+            </div>
+
+            <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-50 text-slate-600 font-bold border-b border-slate-200">
+                    <tr>
+                      <th className="px-4 py-3">Article &amp; Slug</th>
+                      <th className="px-4 py-3">SEO Check</th>
+                      <th className="px-4 py-3 text-right">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {seoIssues.length === 0 ? (
+                      <tr>
+                        <td colSpan={3} className="px-4 py-8 text-center text-slate-500">
+                          No posts yet. Generate or add a post to audit its SEO metadata.
+                        </td>
+                      </tr>
+                    ) : (
+                      seoIssues.map(({ post, issues }) => (
+                        <tr key={post.id}>
+                          <td className="px-4 py-3">
+                            <p className="font-bold text-slate-900 line-clamp-1">{post.titleHi || post.titleEn}</p>
+                            <p className="text-[11px] text-slate-500">/#post/{post.slug}</p>
+                          </td>
+                          <td className="px-4 py-3">
+                            {issues.length === 0 ? (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 font-bold">
+                                <CheckCircle2 className="w-3.5 h-3.5" /> Complete
+                              </span>
+                            ) : (
+                              <div className="flex flex-wrap gap-1">
+                                {issues.map((iss) => (
+                                  <span key={iss} className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-100 text-amber-900 font-bold text-[10px]">
+                                    <AlertTriangle className="w-3 h-3" /> {iss}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+                          </td>
+                          <td className="px-4 py-3 text-right">
+                            <button
+                              type="button"
+                              onClick={() => setEditingPost(post)}
+                              className="px-3 py-1 rounded-lg bg-blue-50 text-blue-800 font-bold cursor-pointer"
+                            >
+                              Fix SEO
+                            </button>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
         ) : activeTab === 'settings' ? (
           <form onSubmit={handleSaveSettings} className="space-y-5">
             <div>
-              <h1 className="text-2xl font-extrabold text-slate-900 dark:text-white">Website Settings</h1>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Changes update Header, Hero Announcement, Social Links, and Footer live from Firestore.
+              <h1 className="text-2xl font-extrabold text-slate-900">Website Settings</h1>
+              <p className="text-xs text-slate-600">
+                Updates Header, Hero Announcement Banner, Social Links, and Footer live from Firestore.
               </p>
             </div>
             {settingsSavedMsg && (
-              <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 text-xs font-bold text-emerald-800 dark:text-emerald-200">
+              <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-800">
                 {settingsSavedMsg}
               </div>
             )}
-            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="bg-white border border-slate-200 rounded-2xl p-5 grid grid-cols-1 md:grid-cols-2 gap-4 shadow-xs">
               {[
                 { key: 'websiteName', label: 'Website Name' },
                 { key: 'tagline', label: 'Tagline' },
@@ -419,35 +737,35 @@ export const AdminDashboard: React.FC = () => {
                 { key: 'facebookUrl', label: 'Facebook URL' }
               ].map((f) => (
                 <div key={f.key}>
-                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">{f.label}</label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">{f.label}</label>
                   <input
                     type="text"
-                    value={String((settingsForm as Record<string, unknown>)[f.key] || '')}
+                    value={String((settingsForm as unknown as Record<string, unknown>)[f.key] || '')}
                     onChange={(e) => setSettingsForm((prev) => ({ ...prev, [f.key]: e.target.value }))}
-                    className="w-full px-3.5 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-white"
+                    className="w-full px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-300 text-sm text-slate-900"
                   />
                 </div>
               ))}
               <div className="md:col-span-2">
-                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                <label className="block text-xs font-bold text-slate-700 mb-1">
                   Homepage Announcement Banner (leave blank to hide)
                 </label>
                 <input
                   type="text"
                   value={settingsForm.homepageAnnouncement || ''}
                   onChange={(e) => setSettingsForm((prev) => ({ ...prev, homepageAnnouncement: e.target.value }))}
-                  className="w-full px-3.5 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-white"
+                  className="w-full px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-300 text-sm text-slate-900"
                 />
               </div>
               <div className="md:col-span-2">
-                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                <label className="block text-xs font-bold text-slate-700 mb-1">
                   Footer Disclaimer / Info
                 </label>
                 <textarea
                   rows={3}
                   value={settingsForm.footerText || ''}
                   onChange={(e) => setSettingsForm((prev) => ({ ...prev, footerText: e.target.value }))}
-                  className="w-full px-3.5 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-white"
+                  className="w-full px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-300 text-sm text-slate-900"
                 />
               </div>
             </div>
@@ -461,129 +779,96 @@ export const AdminDashboard: React.FC = () => {
             </button>
           </form>
         ) : (
-          <div className="space-y-6">
+          <div className="space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <h1 className="text-2xl font-extrabold text-slate-900 dark:text-white capitalize">
+              <h1 className="text-2xl font-extrabold text-slate-900">
                 {navItems.find((n) => n.id === activeTab)?.label}
               </h1>
-              <button
-                type="button"
-                onClick={() => selectTab('add-new')}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0B235B] hover:bg-blue-800 text-white text-xs font-extrabold cursor-pointer"
-              >
-                <PlusCircle className="w-4 h-4 text-yellow-300" />
-                <span>Add New Post</span>
-              </button>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => setCreatingManual(true)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-slate-300 text-xs font-bold text-slate-800 cursor-pointer"
+                >
+                  <PlusCircle className="w-4 h-4 text-[#0B235B]" />
+                  <span>Manual Post</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => selectTab('ai-generator')}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0B235B] hover:bg-blue-800 text-white text-xs font-extrabold cursor-pointer"
+                >
+                  <Sparkles className="w-4 h-4 text-yellow-300" />
+                  <span>AI Generate</span>
+                </button>
+              </div>
             </div>
 
-            {filteredPosts.length === 0 ? (
-              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-8 text-center text-sm text-slate-500">
-                No posts in this view yet.
+            {/* Search & Filters */}
+            <div className="flex flex-wrap items-center gap-2.5 bg-white border border-slate-200 rounded-2xl p-3">
+              <div className="relative flex-1 min-w-[200px]">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={searchText}
+                  onChange={(e) => setSearchText(e.target.value)}
+                  placeholder="Search posts by title, slug, or category..."
+                  className="w-full pl-9 pr-3 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-900"
+                />
               </div>
-            ) : (
-              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs">
-                    <thead className="bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-bold border-b border-slate-200 dark:border-slate-700">
-                      <tr>
-                        <th className="px-4 py-3">Title</th>
-                        <th className="px-4 py-3">Category</th>
-                        <th className="px-4 py-3">Status</th>
-                        <th className="px-4 py-3">Verification</th>
-                        <th className="px-4 py-3">Updated</th>
-                        <th className="px-4 py-3 text-right">Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                      {filteredPosts.map((post) => (
-                        <tr key={post.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
-                          <td className="px-4 py-3 max-w-xs">
-                            <p className="font-bold text-slate-900 dark:text-white line-clamp-1">{post.titleEn}</p>
-                            {post.applicationLastDate && (
-                              <p className="text-[11px] text-slate-500">Last Date: {post.applicationLastDate}</p>
-                            )}
-                          </td>
-                          <td className="px-4 py-3 text-slate-600 dark:text-slate-300">{post.category}</td>
-                          <td className="px-4 py-3">
-                            <span className={`px-2 py-0.5 rounded-md font-bold ${statusBadge(post.publicationStatus)}`}>
-                              {post.publicationStatus}
-                            </span>
-                          </td>
-                          <td className="px-4 py-3 text-slate-600 dark:text-slate-300">{post.verificationStatus}</td>
-                          <td className="px-4 py-3 text-slate-500">{formatFirestoreDate(post.updatedAt)}</td>
-                          <td className="px-4 py-3 text-right whitespace-nowrap space-x-1">
-                            <button
-                              type="button"
-                              onClick={() => setEditingPost(post)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-50 dark:bg-blue-950 text-blue-700 dark:text-blue-300 font-bold cursor-pointer"
-                            >
-                              <Edit3 className="w-3.5 h-3.5" /> Edit
-                            </button>
-                            {post.publicationStatus === 'published' ? (
-                              <button
-                                type="button"
-                                onClick={() => handleQuickStatus(post, 'draft')}
-                                className="px-2.5 py-1 rounded-lg bg-amber-50 dark:bg-amber-950 text-amber-800 dark:text-amber-300 font-bold cursor-pointer"
-                              >
-                                Unpublish
-                              </button>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => handleQuickStatus(post, 'archived')}
-                                className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold cursor-pointer"
-                              >
-                                Archive
-                              </button>
-                            )}
-                            <button
-                              type="button"
-                              onClick={() => setDeleteTarget(post)}
-                              className="inline-flex items-center p-1.5 rounded-lg text-red-600 hover:bg-red-50 dark:hover:bg-red-950 cursor-pointer"
-                              aria-label="Delete post"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            )}
+              {activeTab === 'all' && (
+                <>
+                  <select
+                    value={statusFilter}
+                    onChange={(e) => setStatusFilter(e.target.value)}
+                    className="px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-800"
+                  >
+                    <option value="all">All Statuses</option>
+                    <option value="pending">Pending / Review</option>
+                    <option value="draft">Draft</option>
+                    <option value="ready_for_approval">Ready for Approval</option>
+                    <option value="published">Published</option>
+                    <option value="unpublished">Unpublished</option>
+                    <option value="rejected">Rejected</option>
+                    <option value="expired">Expired</option>
+                    <option value="archived">Archived</option>
+                  </select>
+                  <select
+                    value={categoryFilter}
+                    onChange={(e) => setCategoryFilter(e.target.value)}
+                    className="px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-800"
+                  >
+                    <option value="all">All Categories</option>
+                    {CORE_CATEGORIES.map((c) => (
+                      <option key={c.id} value={c.id}>{c.label}</option>
+                    ))}
+                  </select>
+                </>
+              )}
+            </div>
 
-            {/* Legacy Content Cleanup & Review Queue (shown in Pending Verification tab) */}
-            {activeTab === 'pending' && unimportedLegacy.length > 0 && (
-              <section className="bg-white dark:bg-slate-900 border border-amber-200 dark:border-amber-900 rounded-2xl p-5 space-y-4">
-                <div>
-                  <h2 className="text-base font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
-                    <Import className="w-4 h-4 text-amber-600" />
-                    <span>Legacy Content Review Queue ({unimportedLegacy.length} older repo items)</span>
-                  </h2>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                    Existing repository items are never auto-verified or auto-published. Review flags below and import any item you want to verify or archive.
-                  </p>
-                </div>
-                <div className="divide-y divide-slate-100 dark:divide-slate-800 max-h-96 overflow-y-auto">
-                  {unimportedLegacy.slice(0, 25).map((item) => (
-                    <div key={item.legacyId} className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                      <div className="min-w-0 space-y-1">
-                        <p className="text-xs font-bold text-slate-900 dark:text-white truncate">{item.post.titleEn}</p>
-                        <div className="flex flex-wrap gap-1.5">
-                          {item.flags.map((flag) => (
-                            <span key={flag} className="px-2 py-0.5 rounded bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300 text-[10px] font-bold">
-                              {flag}
-                            </span>
-                          ))}
-                        </div>
-                      </div>
-                      <div className="flex gap-1.5 shrink-0">
+            {renderPostTable(filteredPosts)}
+
+            {/* Legacy Queue inside All Posts */}
+            {activeTab === 'all' && unimportedLegacy.length > 0 && (
+              <section className="bg-white border border-amber-200 rounded-2xl p-5 space-y-3">
+                <h2 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
+                  <Import className="w-4 h-4 text-amber-600" />
+                  <span>Legacy Repo Content Queue ({unimportedLegacy.length} unverified items)</span>
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Legacy items are never shown publicly unless you import, verify, and manually publish them.
+                </p>
+                <div className="divide-y divide-slate-100 max-h-64 overflow-y-auto">
+                  {unimportedLegacy.slice(0, 15).map((item) => (
+                    <div key={item.legacyId} className="py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <span className="font-bold text-slate-800 truncate max-w-md">{item.post.titleEn}</span>
+                      <div className="flex gap-1.5">
                         <button
                           type="button"
                           disabled={isBusy}
-                          onClick={() => handleImportLegacy(item.legacyId, 'pending_verification')}
-                          className="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-[11px] font-bold cursor-pointer"
+                          onClick={() => handleImportLegacy(item.legacyId, 'draft')}
+                          className="px-2.5 py-1 rounded-lg bg-amber-500 text-white font-bold cursor-pointer"
                         >
                           Import to Review
                         </button>
@@ -591,7 +876,7 @@ export const AdminDashboard: React.FC = () => {
                           type="button"
                           disabled={isBusy}
                           onClick={() => handleImportLegacy(item.legacyId, 'archived')}
-                          className="px-2.5 py-1 rounded-lg bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-[11px] font-bold cursor-pointer"
+                          className="px-2.5 py-1 rounded-lg bg-slate-200 text-slate-700 font-bold cursor-pointer"
                         >
                           Archive
                         </button>
@@ -608,16 +893,16 @@ export const AdminDashboard: React.FC = () => {
       {/* Delete Confirmation Modal */}
       {deleteTarget && (
         <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl max-w-sm w-full p-6 space-y-4 shadow-2xl">
-            <h3 className="text-base font-extrabold text-slate-900 dark:text-white">Delete Post Permanently?</h3>
-            <p className="text-xs text-slate-600 dark:text-slate-400">
-              Are you sure you want to delete <strong>{deleteTarget.titleEn}</strong>? This action cannot be undone.
+          <div className="bg-white border border-slate-200 rounded-2xl max-w-sm w-full p-6 space-y-4 shadow-2xl">
+            <h3 className="text-base font-extrabold text-slate-900">Delete Post Permanently?</h3>
+            <p className="text-xs text-slate-600">
+              Are you sure you want to delete <strong>{deleteTarget.titleHi || deleteTarget.titleEn}</strong>? This cannot be undone.
             </p>
             <div className="flex justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setDeleteTarget(null)}
-                className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold cursor-pointer"
+                className="px-4 py-2 rounded-xl border border-slate-300 text-xs font-bold cursor-pointer"
               >
                 Cancel
               </button>

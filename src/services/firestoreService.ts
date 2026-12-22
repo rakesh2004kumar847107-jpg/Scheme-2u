@@ -20,6 +20,9 @@ import {
   PublicationStatus,
   SiteSettings,
   ActivityLog,
+  SourceEvidenceItem,
+  PostFaqItem,
+  PostEditHistoryItem,
   isSafeHttpUrl,
   slugify,
   formatFirestoreDate,
@@ -61,7 +64,6 @@ function makeDocIdFromSlug(slug: string): string {
 
 export async function checkIsMasterAdmin(uid: string, email?: string | null, emailVerified?: boolean): Promise<boolean> {
   if (emailVerified && email && email.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL.toLowerCase()) {
-    // Ensure bootstrap admin profile doc exists without blocking on failure
     try {
       const adminRef = doc(db, 'adminUsers', uid);
       const existing = await getDoc(adminRef);
@@ -102,8 +104,7 @@ export async function fetchPublishedPosts(maxLimit = 90): Promise<CmsPost[]> {
     return snap.docs
       .map((d) => ({ ...(d.data() as Omit<CmsPost, 'id'>), id: d.id }))
       .filter((p) => !isPostDateExpired(p.applicationLastDate));
-  } catch (err) {
-    // Fallback without orderBy if composite index is still building
+  } catch {
     try {
       const qFallback = query(
         collection(db, 'posts'),
@@ -151,7 +152,6 @@ export async function logAdminActivity(
       createdAt: serverTimestamp()
     });
   } catch {
-    // Non-fatal audit logging failure should be surfaced softly
     console.warn('Could not write activity log entry.');
   }
 }
@@ -173,10 +173,56 @@ export async function fetchActivityLogs(maxLimit = 50): Promise<ActivityLog[]> {
   }
 }
 
+function sanitizeSourceEvidence(list?: SourceEvidenceItem[]): SourceEvidenceItem[] {
+  if (!Array.isArray(list)) return [];
+  return list.slice(0, 30).map((item) => ({
+    field: sanitizeString(item.field, 100) || 'Field',
+    value: sanitizeString(item.value, 300),
+    sourceUrl: sanitizeOptionalUrl(item.sourceUrl),
+    supportingText: sanitizeString(item.supportingText, 500),
+    pageReference: sanitizeString(item.pageReference, 40),
+    extractedAt: sanitizeString(item.extractedAt, 40) || new Date().toISOString(),
+    status:
+      item.status === 'verified' ||
+      item.status === 'missing' ||
+      item.status === 'conflict' ||
+      item.status === 'needs_review'
+        ? item.status
+        : 'unverified'
+  }));
+}
+
+function sanitizeFaqs(list?: PostFaqItem[]): PostFaqItem[] {
+  if (!Array.isArray(list)) return [];
+  return list
+    .filter((f) => f && f.q && f.a)
+    .slice(0, 12)
+    .map((f) => ({
+      q: sanitizeString(f.q, 240),
+      a: sanitizeString(f.a, 600)
+    }));
+}
+
+function sanitizeEditHistory(
+  existingHistory: PostEditHistoryItem[] | undefined,
+  action: string,
+  summary: string,
+  actorEmail: string
+): PostEditHistoryItem[] {
+  const prev = Array.isArray(existingHistory) ? existingHistory : [];
+  const next: PostEditHistoryItem = {
+    timestamp: new Date().toISOString(),
+    actorEmail: sanitizeString(actorEmail, 120) || 'admin',
+    action: sanitizeString(action, 40) || 'UPDATE',
+    summary: sanitizeString(summary, 240) || action
+  };
+  return [next, ...prev].slice(0, 20);
+}
+
 function buildValidatedPostPayload(input: Partial<CmsPost>, existing?: CmsPost) {
-  const titleEn = sanitizeString(input.titleEn, 240);
+  const titleEn = sanitizeString(input.titleEn || input.titleHi, 240);
   if (!titleEn) {
-    throw new Error('Title (English) is required.');
+    throw new Error('Post Title is required.');
   }
 
   const slug = slugify(input.slug || titleEn);
@@ -195,7 +241,7 @@ function buildValidatedPostPayload(input: Partial<CmsPost>, existing?: CmsPost) 
   // Enforce strict manual verification & official source before public publishing
   if (publicationStatus === 'published') {
     if (verificationStatus !== 'verified') {
-      throw new Error('Post must be marked as Verified before publishing.');
+      throw new Error('Post must be manually verified by an admin before publishing.');
     }
     if (!officialSourceUrl) {
       throw new Error('A valid Official Source URL (https://...) is required before publishing.');
@@ -213,6 +259,30 @@ function buildValidatedPostPayload(input: Partial<CmsPost>, existing?: CmsPost) 
     ? input.reviewFlags.map((f) => sanitizeString(f, 80)).filter(Boolean).slice(0, 12)
     : [];
 
+  const aiWarnings = Array.isArray(input.aiWarnings)
+    ? input.aiWarnings.map((w) => sanitizeString(w, 240)).filter(Boolean).slice(0, 20)
+    : [];
+
+  const actionLabel =
+    publicationStatus === 'published'
+      ? existing?.publicationStatus === 'published'
+        ? 'UPDATE_LIVE'
+        : 'PUBLISH'
+      : publicationStatus === 'unpublished'
+      ? 'UNPUBLISH'
+      : existing
+      ? 'EDIT'
+      : input.aiGenerated
+      ? 'AI_DRAFT'
+      : 'CREATE';
+
+  const editHistory = sanitizeEditHistory(
+    existing?.editHistory || input.editHistory,
+    actionLabel,
+    `Status: ${publicationStatus} · Verification: ${verificationStatus}`,
+    user.email || user.uid
+  );
+
   const payload: Record<string, unknown> = {
     slug,
     titleEn,
@@ -224,8 +294,12 @@ function buildValidatedPostPayload(input: Partial<CmsPost>, existing?: CmsPost) 
     category,
     subcategory: sanitizeString(input.subcategory, 80),
     stateScope: sanitizeString(input.stateScope, 40) || 'Bihar',
-    year: typeof input.year === 'number' && input.year >= 2000 && input.year <= 2100 ? Math.floor(input.year) : 2026,
+    year:
+      typeof input.year === 'number' && input.year >= 2000 && input.year <= 2100
+        ? Math.floor(input.year)
+        : new Date().getFullYear(),
     featuredImageUrl,
+    imageAltText: sanitizeString(input.imageAltText, 240),
     organizationEn: sanitizeString(input.organizationEn, 240),
     organizationHi: sanitizeString(input.organizationHi, 300),
     postNameEn: sanitizeString(input.postNameEn, 240),
@@ -250,13 +324,30 @@ function buildValidatedPostPayload(input: Partial<CmsPost>, existing?: CmsPost) 
     importantInstructions: sanitizeString(input.importantInstructions, 6000),
     officialSourceName: sanitizeString(input.officialSourceName, 240),
     officialSourceUrl,
-    lastVerifiedDate: sanitizeString(input.lastVerifiedDate, 60),
+    lastVerifiedDate:
+      verificationStatus === 'verified'
+        ? sanitizeString(input.lastVerifiedDate, 60) || new Date().toISOString().split('T')[0]
+        : sanitizeString(input.lastVerifiedDate, 60),
+    verifiedBy: verificationStatus === 'verified' ? user.uid : sanitizeString(existing?.verifiedBy, 128),
+    verifiedByEmail:
+      verificationStatus === 'verified'
+        ? sanitizeString(user.email, 254)
+        : sanitizeString(existing?.verifiedByEmail, 254),
     verificationStatus,
     publicationStatus,
     seoTitle: sanitizeString(input.seoTitle, 200),
     seoDescription: sanitizeString(input.seoDescription, 400),
     focusKeywords: sanitizeString(input.focusKeywords, 500),
     tags,
+    faqs: sanitizeFaqs(input.faqs),
+    sourceEvidence: sanitizeSourceEvidence(input.sourceEvidence),
+    aiWarnings,
+    aiGenerated: Boolean(input.aiGenerated ?? existing?.aiGenerated),
+    lastSourceCheckAt: sanitizeString(input.lastSourceCheckAt ?? existing?.lastSourceCheckAt, 60),
+    sourceChangedFlag: Boolean(input.sourceChangedFlag),
+    sourceChangeSummary: sanitizeString(input.sourceChangeSummary, 4000),
+    contentHash: sanitizeString(input.contentHash, 128),
+    editHistory,
     reviewFlags,
     legacySourceId: sanitizeString(input.legacySourceId, 160),
     publishedAt:
@@ -276,14 +367,17 @@ function buildValidatedPostPayload(input: Partial<CmsPost>, existing?: CmsPost) 
 }
 
 export async function createCmsPost(input: Partial<CmsPost>): Promise<string> {
-  const id = input.id && /^[a-zA-Z0-9._-]+$/.test(input.id) ? input.id : makeDocIdFromSlug(input.slug || input.titleEn || 'post');
+  const id =
+    input.id && /^[a-zA-Z0-9._-]+$/.test(input.id)
+      ? input.id
+      : makeDocIdFromSlug(input.slug || input.titleEn || input.titleHi || 'post');
   const payload = buildValidatedPostPayload(input);
   try {
     await setDoc(doc(db, 'posts', id), { ...payload, id });
     await logAdminActivity(
-      payload.publicationStatus === 'published' ? 'PUBLISH_POST' : 'CREATE_POST',
+      payload.publicationStatus === 'published' ? 'PUBLISH_POST' : input.aiGenerated ? 'AI_DRAFT_CREATED' : 'CREATE_POST',
       'post',
-      `Created "${String(payload.titleEn)}" (${String(payload.publicationStatus)})`,
+      `Created "${String(payload.titleHi || payload.titleEn)}" (${String(payload.publicationStatus)})`,
       id
     );
     return id;
@@ -301,9 +395,9 @@ export async function updateCmsPost(id: string, input: Partial<CmsPost>, existin
       createdAt: existing.createdAt
     });
     await logAdminActivity(
-      payload.publicationStatus === 'published' ? 'PUBLISH_POST' : 'UPDATE_POST',
+      payload.publicationStatus === 'published' ? 'PUBLISH_POST' : payload.publicationStatus === 'unpublished' ? 'UNPUBLISH_POST' : 'UPDATE_POST',
       'post',
-      `Updated "${String(payload.titleEn)}" (${String(payload.publicationStatus)})`,
+      `Updated "${String(payload.titleHi || payload.titleEn)}" (${String(payload.publicationStatus)})`,
       id
     );
   } catch (err) {
@@ -365,10 +459,7 @@ const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 const MAX_PDF_BYTES = 10 * 1024 * 1024;
 
-export async function uploadPostAsset(
-  file: File,
-  kind: 'image' | 'pdf'
-): Promise<string> {
+export async function uploadPostAsset(file: File, kind: 'image' | 'pdf'): Promise<string> {
   if (!auth.currentUser) {
     throw new Error('Please sign in as Master Admin before uploading files.');
   }

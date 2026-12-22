@@ -2,7 +2,6 @@ import React from 'react';
 import {
   Calendar,
   Share2,
-  Bookmark,
   ArrowRight,
   Clock
 } from 'lucide-react';
@@ -16,10 +15,9 @@ interface PostCardProps {
 }
 
 export const PostCard: React.FC<PostCardProps> = ({ post, layout = 'standard' }) => {
-  const { language, navigateToPost, toggleBookmark, isBookmarked, showToast } = useApp();
+  const { language, navigateToPost, showToast } = useApp();
   const isHindi = language === 'hi';
   const categoryInfo = getCategoryById(post.category);
-  const bookmarked = isBookmarked(post.id);
 
   const handleShare = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -36,11 +34,6 @@ export const PostCard: React.FC<PostCardProps> = ({ post, layout = 'standard' })
       navigator.clipboard.writeText(shareUrl);
       showToast(isHindi ? 'लिंक कॉपी हो गया!' : 'Link copied to clipboard!');
     }
-  };
-
-  const handleBookmarkClick = (e: React.MouseEvent) => {
-    e.stopPropagation();
-    toggleBookmark(post.id);
   };
 
   const getStatusText = (status?: ComputedStatus) => {
@@ -98,18 +91,6 @@ export const PostCard: React.FC<PostCardProps> = ({ post, layout = 'standard' })
             </span>
           </div>
         </div>
-
-        <button
-          type="button"
-          onClick={handleBookmarkClick}
-          className={`p-1.5 rounded-lg shrink-0 transition-colors cursor-pointer ${
-            bookmarked ? 'text-blue-700 dark:text-yellow-400' : 'text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'
-          }`}
-          aria-label={bookmarked ? 'Remove bookmark' : 'Bookmark post'}
-          title={bookmarked ? 'Saved' : 'Save'}
-        >
-          <Bookmark className="w-4 h-4" fill={bookmarked ? 'currentColor' : 'none'} />
-        </button>
       </article>
     );
   }
@@ -135,24 +116,11 @@ export const PostCard: React.FC<PostCardProps> = ({ post, layout = 'standard' })
             <button
               type="button"
               onClick={handleShare}
-              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
               aria-label="Share"
               title="Share"
             >
               <Share2 className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={handleBookmarkClick}
-              className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
-                bookmarked
-                  ? 'text-blue-700 dark:text-yellow-400 bg-blue-50 dark:bg-blue-950/60'
-                  : 'text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
-              }`}
-              aria-label={bookmarked ? 'Remove bookmark' : 'Bookmark'}
-              title="Bookmark"
-            >
-              <Bookmark className="w-3.5 h-3.5" fill={bookmarked ? 'currentColor' : 'none'} />
             </button>
           </div>
         </div>

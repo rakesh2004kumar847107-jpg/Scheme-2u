@@ -128,9 +128,7 @@ interface AppContextType {
 const AppContext = createContext<AppContextType | undefined>(undefined);
 
 const LOCAL_STORAGE_KEY_SOURCES = 'scheme2u_sources_registry_v1';
-const LOCAL_STORAGE_KEY_LANG = 'scheme2u_lang';
-const LOCAL_STORAGE_KEY_THEME = 'scheme2u_theme';
-const LOCAL_STORAGE_KEY_BOOKMARKS = 'scheme2u_bookmarks';
+const LOCAL_STORAGE_KEY_LANG = 'scheme2u_lang_v2';
 
 function mapFirebaseAuthError(err: unknown, isHindi: boolean): string {
   const code = (err as { code?: string })?.code || '';
@@ -160,13 +158,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [yearFilter, setYearFilter] = useState<number>(2026);
   const [systemHealth, setSystemHealth] = useState<SystemHealthInfo | null>(null);
 
-  // Language State
+  // Language State (English default)
   const [language, setLanguageState] = useState<Language>(() => {
     try {
       const saved = localStorage.getItem(LOCAL_STORAGE_KEY_LANG);
-      return saved === 'en' || saved === 'hi' ? saved : 'hi';
+      return saved === 'en' || saved === 'hi' ? saved : 'en';
     } catch {
-      return 'hi';
+      return 'en';
     }
   });
   const isHindi = language === 'hi';
@@ -179,32 +177,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     document.documentElement.lang = lang;
   };
 
+  useEffect(() => {
+    document.documentElement.lang = language;
+  }, [language]);
+
   const toggleLanguage = () => setLanguage(language === 'hi' ? 'en' : 'hi');
 
-  // Theme State
-  const [theme, setThemeState] = useState<ThemeMode>(() => {
-    try {
-      const saved = localStorage.getItem(LOCAL_STORAGE_KEY_THEME);
-      return saved === 'dark' || saved === 'light' ? saved : 'light';
-    } catch {
-      return 'light';
-    }
-  });
-
-  const toggleTheme = () => {
-    const next = theme === 'light' ? 'dark' : 'light';
-    setThemeState(next);
-    try {
-      localStorage.setItem(LOCAL_STORAGE_KEY_THEME, next);
-    } catch {}
-  };
+  // Light Mode only (dark mode removed)
+  const theme: ThemeMode = 'light';
+  const toggleTheme = () => {};
 
   useEffect(() => {
-    const isDark = theme === 'dark';
-    document.documentElement.classList.toggle('dark', isDark);
-    document.body.classList.toggle('dark', isDark);
-    document.documentElement.setAttribute('data-theme', isDark ? 'dark' : 'light');
-  }, [theme]);
+    document.documentElement.classList.remove('dark');
+    document.body.classList.remove('dark');
+    document.documentElement.setAttribute('data-theme', 'light');
+    try {
+      localStorage.removeItem('scheme2u_theme');
+    } catch {}
+  }, []);
 
   // Toast Notification
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -413,7 +403,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (hash.startsWith('page/')) return { type: 'policy', slug: hash.replace('page/', '') };
     if (hash === 'admin') return { type: 'admin' };
     if (hash === 'admin-login') return { type: 'admin-login' };
-    if (hash === 'bookmarks') return { type: 'bookmarks' };
     if (hash.startsWith('search/')) return { type: 'search', query: decodeURIComponent(hash.replace('search/', '')) };
     return { type: 'home' };
   };
@@ -430,7 +419,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     else if (view.type === 'policy') window.location.hash = `page/${view.slug}`;
     else if (view.type === 'admin') window.location.hash = 'admin';
     else if (view.type === 'admin-login') window.location.hash = 'admin-login';
-    else if (view.type === 'bookmarks') window.location.hash = 'bookmarks';
     else if (view.type === 'search') window.location.hash = `search/${encodeURIComponent(view.query)}`;
   }, []);
 
@@ -507,33 +495,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   };
 
-  // Bookmarks State
-  const [bookmarks, setBookmarks] = useState<string[]>(() => {
-    try {
-      const saved = localStorage.getItem(LOCAL_STORAGE_KEY_BOOKMARKS);
-      return saved ? JSON.parse(saved) : [];
-    } catch {
-      return [];
-    }
-  });
-
-  const toggleBookmark = (id: string) => {
-    setBookmarks((prev) => {
-      const exists = prev.includes(id);
-      const next = exists ? prev.filter((item) => item !== id) : [...prev, id];
-      try {
-        localStorage.setItem(LOCAL_STORAGE_KEY_BOOKMARKS, JSON.stringify(next));
-      } catch {}
-      showToast(
-        exists
-          ? isHindi ? 'बुकमार्क से हटाया गया' : 'Removed from bookmarks'
-          : isHindi ? 'बुकमार्क में सहेजा गया' : 'Saved to bookmarks'
-      );
-      return next;
-    });
-  };
-
-  const isBookmarked = (id: string) => bookmarks.includes(id);
+  // Save / Bookmarks removed (empty stubs kept for type compatibility)
+  const bookmarks: string[] = [];
+  const toggleBookmark = () => {};
+  const isBookmarked = () => false;
 
   // Modals & Search state
   const [searchQuery, setSearchQuery] = useState('');

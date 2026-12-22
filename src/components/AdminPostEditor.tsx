@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import {
   Save,
   Eye,
@@ -7,26 +7,42 @@ import {
   Upload,
   Loader2,
   AlertCircle,
+  AlertTriangle,
   Monitor,
   Smartphone,
   X,
   Calendar,
-  ExternalLink
+  ExternalLink,
+  Sparkles,
+  RefreshCw,
+  Trash2,
+  Plus,
+  History,
+  CheckCircle2,
+  Ban
 } from 'lucide-react';
 import {
   CmsPost,
   CmsVerificationStatus,
   PublicationStatus,
   StateScope,
+  PostFaqItem,
   isSafeHttpUrl,
-  slugify
+  slugify,
+  hasFactualChanges
 } from '../types/cms';
 import { CategoryType } from '../types';
 import {
   createCmsPost,
   updateCmsPost,
+  deleteCmsPost,
   uploadPostAsset
 } from '../services/firestoreService';
+import {
+  runAiEditorAction,
+  recheckOfficialSource,
+  type EditorAiAction
+} from '../services/aiCmsService';
 
 interface AdminPostEditorProps {
   existingPost?: CmsPost | null;
@@ -44,24 +60,24 @@ const CATEGORY_OPTIONS: { value: CategoryType; label: string }[] = [
   { value: 'schemes', label: 'Government Schemes' },
   { value: 'bihar-yojana', label: 'Bihar Yojana' },
   { value: 'farmer-schemes', label: 'Farmer Schemes' },
-  { value: 'scholarships', label: 'Scholarships' },
+  { value: 'scholarships', label: 'Scholarship' },
   { value: 'pms-scholarship', label: 'PMS Scholarship' },
   { value: 'nsp-scholarship', label: 'NSP Scholarship' },
   { value: 'kanya-utthan', label: 'Kanya Utthan' },
-  { value: 'education', label: 'Education Updates' },
+  { value: 'admission', label: 'Admission' },
+  { value: 'services', label: 'Online Services' },
+  { value: 'education', label: 'Educational Updates' },
   { value: 'bihar-board', label: 'Bihar Board (BSEB)' },
   { value: 'university', label: 'University Updates' },
   { value: 'lnmu', label: 'LNMU' },
   { value: 'deled', label: 'DElEd' },
-  { value: 'admission', label: 'Admission' },
-  { value: 'services', label: 'Online Services' },
-  { value: 'bihar', label: 'Bihar Special' },
+  { value: 'bihar', label: 'Other Government Updates' },
   { value: 'central', label: 'Central Govt' }
 ];
 
 const inputCls =
-  'w-full px-3.5 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-white focus:outline-hidden focus:ring-2 focus:ring-blue-600';
-const labelCls = 'block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1';
+  'w-full px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-300 text-sm text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-blue-600';
+const labelCls = 'block text-xs font-bold text-slate-700 mb-1';
 
 export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
   existingPost,
@@ -70,15 +86,16 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
 }) => {
   const today = new Date().toISOString().split('T')[0];
 
-  const [titleEn, setTitleEn] = useState(existingPost?.titleEn || '');
   const [titleHi, setTitleHi] = useState(existingPost?.titleHi || '');
-  const [shortSummaryEn, setShortSummaryEn] = useState(existingPost?.shortSummaryEn || '');
+  const [titleEn, setTitleEn] = useState(existingPost?.titleEn || '');
   const [shortSummaryHi, setShortSummaryHi] = useState(existingPost?.shortSummaryHi || '');
-  const [fullContentEn, setFullContentEn] = useState(existingPost?.fullContentEn || '');
+  const [shortSummaryEn, setShortSummaryEn] = useState(existingPost?.shortSummaryEn || '');
   const [fullContentHi, setFullContentHi] = useState(existingPost?.fullContentHi || '');
+  const [fullContentEn, setFullContentEn] = useState(existingPost?.fullContentEn || '');
   const [category, setCategory] = useState<CategoryType>(existingPost?.category || 'jobs');
   const [stateScope, setStateScope] = useState<StateScope>(existingPost?.stateScope || 'Bihar');
   const [featuredImageUrl, setFeaturedImageUrl] = useState(existingPost?.featuredImageUrl || '');
+  const [imageAltText, setImageAltText] = useState(existingPost?.imageAltText || '');
 
   const [organizationEn, setOrganizationEn] = useState(existingPost?.organizationEn || '');
   const [organizationHi, setOrganizationHi] = useState(existingPost?.organizationHi || '');
@@ -94,31 +111,60 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
   const [ageLimit, setAgeLimit] = useState(existingPost?.ageLimit || '');
   const [applicationFee, setApplicationFee] = useState(existingPost?.applicationFee || '');
   const [requiredDocuments, setRequiredDocuments] = useState(existingPost?.requiredDocuments || '');
-
   const [selectionProcess, setSelectionProcess] = useState(existingPost?.selectionProcess || '');
   const [howToApply, setHowToApply] = useState(existingPost?.howToApply || '');
+  const [importantInstructions, setImportantInstructions] = useState(existingPost?.importantInstructions || '');
+
   const [officialApplicationUrl, setOfficialApplicationUrl] = useState(existingPost?.officialApplicationUrl || '');
   const [officialWebsiteUrl, setOfficialWebsiteUrl] = useState(existingPost?.officialWebsiteUrl || '');
   const [officialPdfUrl, setOfficialPdfUrl] = useState(existingPost?.officialPdfUrl || '');
-  const [importantInstructions, setImportantInstructions] = useState(existingPost?.importantInstructions || '');
-
   const [officialSourceName, setOfficialSourceName] = useState(existingPost?.officialSourceName || '');
   const [officialSourceUrl, setOfficialSourceUrl] = useState(existingPost?.officialSourceUrl || '');
   const [lastVerifiedDate, setLastVerifiedDate] = useState(existingPost?.lastVerifiedDate || today);
   const [verificationStatus, setVerificationStatus] = useState<CmsVerificationStatus>(
-    existingPost?.verificationStatus || 'pending_verification'
+    existingPost?.verificationStatus || 'unverified'
+  );
+  const [adminConfirmedFacts, setAdminConfirmedFacts] = useState(
+    existingPost?.verificationStatus === 'verified'
   );
 
   const [seoTitle, setSeoTitle] = useState(existingPost?.seoTitle || '');
   const [seoDescription, setSeoDescription] = useState(existingPost?.seoDescription || '');
   const [focusKeywords, setFocusKeywords] = useState(existingPost?.focusKeywords || '');
   const [slug, setSlug] = useState(existingPost?.slug || '');
+  const [faqs, setFaqs] = useState<PostFaqItem[]>(existingPost?.faqs || []);
 
   const [isSaving, setIsSaving] = useState(false);
   const [isUploadingImg, setIsUploadingImg] = useState(false);
   const [isUploadingPdf, setIsUploadingPdf] = useState(false);
+  const [aiBusyAction, setAiBusyAction] = useState<EditorAiAction | 'recheck' | null>(null);
+  const [aiStatusMsg, setAiStatusMsg] = useState<string | null>(null);
+  const [recheckResult, setRecheckResult] = useState<{
+    checkedAt: string;
+    sourceChanged: boolean;
+    summary: string;
+    changes: { field: string; oldValue: string; newValue: string; supportingText: string }[];
+  } | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [previewMode, setPreviewMode] = useState<'none' | 'desktop' | 'mobile'>('none');
+
+  const hiEditorRef = useRef<HTMLTextAreaElement>(null);
+
+  const insertFormat = (snippet: string) => {
+    const el = hiEditorRef.current;
+    if (!el) {
+      setFullContentHi((prev) => `${prev}\n${snippet}`);
+      return;
+    }
+    const start = el.selectionStart || 0;
+    const end = el.selectionEnd || 0;
+    const next = fullContentHi.slice(0, start) + snippet + fullContentHi.slice(end);
+    setFullContentHi(next);
+    setTimeout(() => {
+      el.focus();
+      el.setSelectionRange(start + snippet.length, start + snippet.length);
+    }, 0);
+  };
 
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -128,10 +174,11 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
     try {
       const url = await uploadPostAsset(file, 'image');
       setFeaturedImageUrl(url);
+      if (!imageAltText) setImageAltText(titleEn || titleHi || file.name.replace(/\.[^.]+$/, ''));
     } catch (err) {
       setErrorMsg(
         err instanceof Error
-          ? `${err.message} (If Firebase Storage is not enabled yet, enable Storage in Firebase Console or paste a direct HTTPS image URL.)`
+          ? `${err.message} (You can also paste a direct HTTPS image URL.)`
           : 'Image upload failed.'
       );
     } finally {
@@ -151,7 +198,7 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
     } catch (err) {
       setErrorMsg(
         err instanceof Error
-          ? `${err.message} (If Firebase Storage is not enabled yet, enable Storage in Firebase Console or paste an official HTTPS PDF URL.)`
+          ? `${err.message} (You can also paste an official HTTPS PDF URL.)`
           : 'PDF upload failed.'
       );
     } finally {
@@ -160,77 +207,164 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
     }
   };
 
+  const handleAiAssist = async (action: EditorAiAction) => {
+    setErrorMsg(null);
+    setAiStatusMsg(null);
+    setAiBusyAction(action);
+    try {
+      const sourceContext = (existingPost?.sourceEvidence || [])
+        .map((e) => `${e.field}: ${e.value} (${e.supportingText})`)
+        .join('\n');
+      const res = await runAiEditorAction({
+        action,
+        titleHi,
+        titleEn,
+        shortSummaryHi,
+        contentHi: fullContentHi,
+        category,
+        sourceContext
+      });
+      if (!res.success || !res.result) {
+        setErrorMsg(res.error || 'AI assist failed.');
+        return;
+      }
+      if (action === 'regenerate_title') {
+        if (res.result.titleHi) setTitleHi(res.result.titleHi);
+        if (res.result.titleEn) setTitleEn(res.result.titleEn);
+      } else {
+        if (res.result.contentHi) setFullContentHi(res.result.contentHi);
+        if (res.result.shortSummaryHi) setShortSummaryHi(res.result.shortSummaryHi);
+      }
+      setAdminConfirmedFacts(false);
+      setAiStatusMsg(
+        `AI update applied (${res.result.notes || action}). Please review the changes before saving or publishing.`
+      );
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'AI assist failed.');
+    } finally {
+      setAiBusyAction(null);
+    }
+  };
+
+  const handleRecheckSource = async () => {
+    if (!existingPost) return;
+    setErrorMsg(null);
+    setAiStatusMsg(null);
+    setAiBusyAction('recheck');
+    try {
+      const res = await recheckOfficialSource({
+        ...existingPost,
+        officialSourceUrl: officialSourceUrl || existingPost.officialSourceUrl,
+        officialWebsiteUrl: officialWebsiteUrl || existingPost.officialWebsiteUrl,
+        officialPdfUrl: officialPdfUrl || existingPost.officialPdfUrl
+      });
+      if (!res.success) {
+        setErrorMsg(res.error || 'Could not recheck official source.');
+        return;
+      }
+      setRecheckResult({
+        checkedAt: res.checkedAt || new Date().toISOString(),
+        sourceChanged: Boolean(res.sourceChanged),
+        summary: res.summary || '',
+        changes: res.changes || []
+      });
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Source recheck failed.');
+    } finally {
+      setAiBusyAction(null);
+    }
+  };
+
+  const buildPayload = (targetStatus: PublicationStatus): Partial<CmsPost> => ({
+    slug: slugify(slug || titleEn || titleHi),
+    titleEn: (titleEn || titleHi).trim(),
+    titleHi: titleHi.trim(),
+    shortSummaryEn: shortSummaryEn.trim(),
+    shortSummaryHi: shortSummaryHi.trim(),
+    fullContentEn: fullContentEn.trim(),
+    fullContentHi: fullContentHi.trim(),
+    category,
+    stateScope,
+    year: new Date().getFullYear(),
+    featuredImageUrl: featuredImageUrl.trim(),
+    imageAltText: imageAltText.trim(),
+    organizationEn: organizationEn.trim(),
+    organizationHi: organizationHi.trim(),
+    advertisementNumber: advertisementNumber.trim(),
+    totalVacancies: totalVacancies.trim(),
+    salaryPayScale: salaryPayScale.trim(),
+    applicationStartDate: applicationStartDate.trim(),
+    applicationLastDate: applicationLastDate.trim(),
+    examDate: examDate.trim(),
+    admitCardDate: admitCardDate.trim(),
+    resultDate: resultDate.trim(),
+    eligibility: eligibility.trim(),
+    ageLimit: ageLimit.trim(),
+    applicationFee: applicationFee.trim(),
+    requiredDocuments: requiredDocuments.trim(),
+    selectionProcess: selectionProcess.trim(),
+    howToApply: howToApply.trim(),
+    officialApplicationUrl: officialApplicationUrl.trim(),
+    officialWebsiteUrl: officialWebsiteUrl.trim(),
+    officialPdfUrl: officialPdfUrl.trim(),
+    importantInstructions: importantInstructions.trim(),
+    officialSourceName: officialSourceName.trim(),
+    officialSourceUrl: officialSourceUrl.trim(),
+    lastVerifiedDate: lastVerifiedDate.trim(),
+    seoTitle: seoTitle.trim(),
+    seoDescription: seoDescription.trim(),
+    focusKeywords: focusKeywords.trim(),
+    tags: focusKeywords
+      .split(',')
+      .map((k) => k.trim())
+      .filter(Boolean)
+      .slice(0, 15),
+    faqs: faqs.filter((f) => f.q.trim() && f.a.trim()),
+    sourceEvidence: existingPost?.sourceEvidence || [],
+    aiWarnings: existingPost?.aiWarnings || [],
+    aiGenerated: existingPost?.aiGenerated || false,
+    lastSourceCheckAt: recheckResult?.checkedAt || existingPost?.lastSourceCheckAt || '',
+    sourceChangedFlag: recheckResult ? recheckResult.sourceChanged : existingPost?.sourceChangedFlag || false,
+    sourceChangeSummary: recheckResult?.summary || existingPost?.sourceChangeSummary || '',
+    publicationStatus: targetStatus
+  });
+
   const handleSubmit = async (targetStatus: PublicationStatus) => {
     setErrorMsg(null);
-    if (!titleEn.trim()) {
-      setErrorMsg('Post Title (English) is required.');
+    if (!titleHi.trim() && !titleEn.trim()) {
+      setErrorMsg('Please enter an article title (Hindi or English).');
       return;
     }
 
-    const finalVerification: CmsVerificationStatus =
-      targetStatus === 'published'
-        ? verificationStatus
-        : targetStatus === 'pending_verification'
-        ? 'pending_verification'
-        : verificationStatus;
+    const payload = buildPayload(targetStatus);
+    const factualEdited =
+      existingPost?.verificationStatus === 'verified' && hasFactualChanges(existingPost, payload);
+
+    let finalVerification: CmsVerificationStatus = verificationStatus;
+    if (factualEdited && !adminConfirmedFacts) {
+      finalVerification = 'needs_review';
+      setVerificationStatus('needs_review');
+    }
 
     if (targetStatus === 'published') {
-      if (finalVerification !== 'verified') {
-        setErrorMsg('Before publishing, set Verification Status to "Verified" after checking the official source.');
+      if (!adminConfirmedFacts || finalVerification !== 'verified') {
+        setErrorMsg(
+          factualEdited
+            ? 'Important factual details were edited. Please review the changes, check the confirmation box, and set Verification Status to Verified before publishing.'
+            : 'Please verify official source details, set Verification Status to "Verified", and tick the Admin Confirmation box before publishing.'
+        );
         return;
       }
       if (!isSafeHttpUrl(officialSourceUrl)) {
-        setErrorMsg('A valid Official Source URL (starting with https:// or http://) is mandatory before publishing.');
+        setErrorMsg('A valid Official Source URL (https://...) is required before publishing.');
         return;
       }
     }
 
-    const payload: Partial<CmsPost> = {
-      slug: slugify(slug || titleEn),
-      titleEn: titleEn.trim(),
-      titleHi: titleHi.trim(),
-      shortSummaryEn: shortSummaryEn.trim(),
-      shortSummaryHi: shortSummaryHi.trim(),
-      fullContentEn: fullContentEn.trim(),
-      fullContentHi: fullContentHi.trim(),
-      category,
-      stateScope,
-      year: new Date().getFullYear(),
-      featuredImageUrl: featuredImageUrl.trim(),
-      organizationEn: organizationEn.trim(),
-      organizationHi: organizationHi.trim(),
-      advertisementNumber: advertisementNumber.trim(),
-      totalVacancies: totalVacancies.trim(),
-      salaryPayScale: salaryPayScale.trim(),
-      applicationStartDate: applicationStartDate.trim(),
-      applicationLastDate: applicationLastDate.trim(),
-      examDate: examDate.trim(),
-      admitCardDate: admitCardDate.trim(),
-      resultDate: resultDate.trim(),
-      eligibility: eligibility.trim(),
-      ageLimit: ageLimit.trim(),
-      applicationFee: applicationFee.trim(),
-      requiredDocuments: requiredDocuments.trim(),
-      selectionProcess: selectionProcess.trim(),
-      howToApply: howToApply.trim(),
-      officialApplicationUrl: officialApplicationUrl.trim(),
-      officialWebsiteUrl: officialWebsiteUrl.trim(),
-      officialPdfUrl: officialPdfUrl.trim(),
-      importantInstructions: importantInstructions.trim(),
-      officialSourceName: officialSourceName.trim(),
-      officialSourceUrl: officialSourceUrl.trim(),
-      lastVerifiedDate: lastVerifiedDate.trim(),
-      verificationStatus: finalVerification,
-      publicationStatus: targetStatus,
-      seoTitle: seoTitle.trim(),
-      seoDescription: seoDescription.trim(),
-      focusKeywords: focusKeywords.trim(),
-      tags: focusKeywords
-        .split(',')
-        .map((k) => k.trim())
-        .filter(Boolean)
-        .slice(0, 15)
-    };
+    payload.verificationStatus = finalVerification;
+    if (targetStatus === 'ready_for_approval' && finalVerification === 'unverified') {
+      payload.verificationStatus = 'pending_verification';
+    }
 
     setIsSaving(true);
     try {
@@ -252,41 +386,199 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
     }
   };
 
+  const handleDelete = async () => {
+    if (!existingPost?.id) return;
+    setIsSaving(true);
+    try {
+      await deleteCmsPost(existingPost.id, existingPost.titleHi || existingPost.titleEn);
+      onSaved('archived');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Delete failed.');
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const factualChangedNotice =
+    Boolean(existingPost) &&
+    existingPost?.verificationStatus === 'verified' &&
+    hasFactualChanges(existingPost, buildPayload(existingPost.publicationStatus));
+
+  const warnings = existingPost?.aiWarnings || [];
+  const evidence = existingPost?.sourceEvidence || [];
+  const editHistory = existingPost?.editHistory || [];
+
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-800 pb-4">
+    <div className="space-y-5">
+      {/* Header */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4">
         <div>
-          <h2 className="text-xl font-extrabold text-slate-900 dark:text-white">
-            {existingPost ? 'Edit Post' : 'Add New Post'}
-          </h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            Fill only relevant sections. Posts never auto-publish without manual verification &amp; official source URL.
+          <div className="flex items-center gap-2 flex-wrap">
+            <h2 className="text-xl font-extrabold text-slate-900">
+              {existingPost ? 'Edit Article' : 'Create New Post'}
+            </h2>
+            {existingPost?.aiGenerated && (
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-blue-50 border border-blue-200 text-[11px] font-bold text-[#0B235B]">
+                <Sparkles className="w-3 h-3" /> AI Draft
+              </span>
+            )}
+          </div>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Every section is editable. Only verified posts with an official source URL can be published.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={onCancel}
-          className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-        >
-          Cancel
-        </button>
+        <div className="flex flex-wrap gap-2">
+          {existingPost?.id && (
+            <button
+              type="button"
+              disabled={aiBusyAction !== null}
+              onClick={handleRecheckSource}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 border border-blue-200 text-xs font-bold text-[#0B235B] cursor-pointer disabled:opacity-60"
+            >
+              {aiBusyAction === 'recheck' ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <RefreshCw className="w-3.5 h-3.5" />
+              )}
+              <span>Recheck Official Source</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onCancel}
+            className="px-3.5 py-2 rounded-xl border border-slate-300 text-xs font-bold text-slate-700 hover:bg-slate-100 cursor-pointer"
+          >
+            Back to List
+          </button>
+        </div>
       </div>
 
       {errorMsg && (
-        <div className="flex items-start gap-2.5 p-3.5 rounded-xl bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-800 text-xs text-red-800 dark:text-red-200">
+        <div className="flex items-start gap-2.5 p-3.5 rounded-xl bg-red-50 border border-red-200 text-xs font-medium text-red-800">
           <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
           <span>{errorMsg}</span>
         </div>
       )}
 
-      {/* 1. Basic Information */}
-      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 space-y-4">
-        <h3 className="text-sm font-extrabold text-[#0B235B] dark:text-yellow-400 uppercase tracking-wide">
-          1. Basic Information
+      {aiStatusMsg && (
+        <div className="flex items-start gap-2.5 p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-medium text-emerald-900">
+          <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+          <span>{aiStatusMsg}</span>
+        </div>
+      )}
+
+      {factualChangedNotice && (
+        <div className="flex items-start gap-2.5 p-3.5 rounded-xl bg-amber-50 border border-amber-300 text-xs text-amber-900">
+          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+          <span>
+            <strong>Re-verification Required:</strong> Important factual details changed on a verified post. Please review all fields and re-confirm verification before publishing.
+          </span>
+        </div>
+      )}
+
+      {/* Source Updated Warning */}
+      {recheckResult && (
+        <div
+          className={`p-4 rounded-xl border text-xs space-y-2 ${
+            recheckResult.sourceChanged
+              ? 'bg-amber-50 border-amber-300 text-amber-900'
+              : 'bg-emerald-50 border-emerald-200 text-emerald-900'
+          }`}
+        >
+          <p className="font-extrabold flex items-center gap-1.5">
+            {recheckResult.sourceChanged ? (
+              <AlertTriangle className="w-4 h-4 text-amber-600" />
+            ) : (
+              <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+            )}
+            <span>
+              {recheckResult.sourceChanged
+                ? 'Source Updated — Admin Review Required (Live article NOT modified automatically)'
+                : 'No factual changes detected on the official source.'}
+            </span>
+          </p>
+          {recheckResult.summary && <p>{recheckResult.summary}</p>}
+          {recheckResult.changes.length > 0 && (
+            <div className="space-y-1.5 pt-1">
+              {recheckResult.changes.map((c, idx) => (
+                <div key={idx} className="bg-white/90 border border-amber-200 rounded-lg p-2.5">
+                  <p className="font-bold text-slate-900">{c.field}</p>
+                  <p className="text-slate-600">
+                    Old: <span className="line-through">{c.oldValue || '—'}</span> → New:{' '}
+                    <span className="font-bold text-amber-800">{c.newValue}</span>
+                  </p>
+                  {c.supportingText && (
+                    <p className="text-[11px] text-slate-500 mt-0.5 italic">"{c.supportingText}"</p>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* AI Warnings Panel */}
+      {warnings.length > 0 && (
+        <section className="bg-amber-50 border border-amber-200 rounded-2xl p-4 space-y-2">
+          <h3 className="text-xs font-extrabold text-amber-900 uppercase tracking-wide flex items-center gap-1.5">
+            <AlertTriangle className="w-4 h-4 text-amber-600" />
+            <span>Accuracy Warnings ({warnings.length}) — Check Before Publishing</span>
+          </h3>
+          <ul className="list-disc ml-5 space-y-1 text-xs text-amber-900">
+            {warnings.map((w, i) => (
+              <li key={i}>{w}</li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {/* AI Assist Toolbar */}
+      <section className="bg-white border border-slate-200 rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-2">
+        <span className="text-xs font-extrabold text-[#0B235B] flex items-center gap-1.5">
+          <Sparkles className="w-4 h-4" />
+          <span>AI Writing Assist (never auto-publishes):</span>
+        </span>
+        <div className="flex flex-wrap gap-1.5">
+          {(
+            [
+              { id: 'regenerate_article', label: 'Regenerate Article' },
+              { id: 'regenerate_title', label: 'Regenerate Title' },
+              { id: 'improve_hindi', label: 'Improve Hindi' },
+              { id: 'correct_grammar', label: 'Correct Grammar' }
+            ] as { id: EditorAiAction; label: string }[]
+          ).map((btn) => (
+            <button
+              key={btn.id}
+              type="button"
+              disabled={aiBusyAction !== null}
+              onClick={() => handleAiAssist(btn.id)}
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-blue-50 border border-slate-300 text-xs font-bold text-slate-800 cursor-pointer disabled:opacity-60"
+            >
+              {aiBusyAction === btn.id && <Loader2 className="w-3 h-3 animate-spin" />}
+              <span>{btn.label}</span>
+            </button>
+          ))}
+        </div>
+      </section>
+
+      {/* 1. Basic & Article Editor */}
+      <section className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4">
+        <h3 className="text-sm font-extrabold text-[#0B235B] uppercase tracking-wide">
+          1. Article Content &amp; Titles
         </h3>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
-            <label className={labelCls}>Title (English) *</label>
+            <label className={labelCls}>Title (Hindi — Main Reader Headline)</label>
+            <input
+              type="text"
+              value={titleHi}
+              onChange={(e) => setTitleHi(e.target.value)}
+              placeholder="हिंदी में स्पष्ट और सटीक शीर्षक लिखें"
+              className={inputCls}
+            />
+          </div>
+          <div>
+            <label className={labelCls}>Title (English — SEO / Default View) *</label>
             <input
               type="text"
               value={titleEn}
@@ -299,16 +591,6 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
             />
           </div>
           <div>
-            <label className={labelCls}>Title (Hindi)</label>
-            <input
-              type="text"
-              value={titleHi}
-              onChange={(e) => setTitleHi(e.target.value)}
-              placeholder="उदाहरण: बीपीएससी 71वीं संयुक्त परीक्षा 2026"
-              className={inputCls}
-            />
-          </div>
-          <div>
             <label className={labelCls}>Category *</label>
             <select value={category} onChange={(e) => setCategory(e.target.value as CategoryType)} className={inputCls}>
               {CATEGORY_OPTIONS.map((c) => (
@@ -317,7 +599,7 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
             </select>
           </div>
           <div>
-            <label className={labelCls}>Scope</label>
+            <label className={labelCls}>Coverage Scope</label>
             <select value={stateScope} onChange={(e) => setStateScope(e.target.value as StateScope)} className={inputCls}>
               <option value="Bihar">Bihar</option>
               <option value="Central">Central</option>
@@ -326,22 +608,52 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
             </select>
           </div>
           <div>
-            <label className={labelCls}>Short Description (English)</label>
-            <textarea rows={2} value={shortSummaryEn} onChange={(e) => setShortSummaryEn(e.target.value)} className={inputCls} />
-          </div>
-          <div>
             <label className={labelCls}>Short Description (Hindi)</label>
             <textarea rows={2} value={shortSummaryHi} onChange={(e) => setShortSummaryHi(e.target.value)} className={inputCls} />
           </div>
           <div>
-            <label className={labelCls}>Full Content (English)</label>
-            <textarea rows={5} value={fullContentEn} onChange={(e) => setFullContentEn(e.target.value)} placeholder="Supports '## Heading' and '- bullet' lines" className={inputCls} />
+            <label className={labelCls}>Short Description (English)</label>
+            <textarea rows={2} value={shortSummaryEn} onChange={(e) => setShortSummaryEn(e.target.value)} className={inputCls} />
           </div>
-          <div>
-            <label className={labelCls}>Full Content (Hindi)</label>
-            <textarea rows={5} value={fullContentHi} onChange={(e) => setFullContentHi(e.target.value)} placeholder="हिंदी में विस्तृत विवरण लिखें" className={inputCls} />
+
+          <div className="md:col-span-2 space-y-1.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className={labelCls}>Full Hindi Article Editor</label>
+              <div className="flex flex-wrap gap-1">
+                {[
+                  { label: 'H2', snippet: '\n## नया शीर्षक\n' },
+                  { label: 'H3', snippet: '\n### उप-शीर्षक\n' },
+                  { label: 'Bold', snippet: '**महत्वपूर्ण**' },
+                  { label: 'Bullet', snippet: '\n- बिंदु ' },
+                  { label: 'Steps', snippet: '\n1. चरण ' }
+                ].map((tool) => (
+                  <button
+                    key={tool.label}
+                    type="button"
+                    onClick={() => insertFormat(tool.snippet)}
+                    className="px-2 py-1 rounded-md bg-slate-100 hover:bg-slate-200 border border-slate-300 text-[11px] font-bold text-slate-700 cursor-pointer"
+                  >
+                    {tool.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <textarea
+              ref={hiEditorRef}
+              rows={11}
+              value={fullContentHi}
+              onChange={(e) => setFullContentHi(e.target.value)}
+              placeholder="## संक्षिप्त परिचय&#10;हिंदी में सरल और सटीक लेख..."
+              className={`${inputCls} font-medium leading-relaxed`}
+            />
           </div>
+
           <div className="md:col-span-2">
+            <label className={labelCls}>Full English Article (optional)</label>
+            <textarea rows={4} value={fullContentEn} onChange={(e) => setFullContentEn(e.target.value)} className={inputCls} />
+          </div>
+
+          <div>
             <label className={labelCls}>Featured Image (HTTPS URL or Upload JPG/PNG/WebP ≤ 5 MB)</label>
             <div className="flex flex-col sm:flex-row gap-2">
               <input
@@ -351,28 +663,39 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
                 placeholder="https://..."
                 className={inputCls}
               />
-              <label className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-blue-50 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-800 dark:text-white cursor-pointer whitespace-nowrap shrink-0">
+              <label className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-slate-100 hover:bg-blue-50 border border-slate-300 text-xs font-bold text-slate-800 cursor-pointer whitespace-nowrap shrink-0">
                 {isUploadingImg ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
-                <span>Upload Image</span>
+                <span>Upload</span>
                 <input type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={handleImageUpload} />
               </label>
             </div>
           </div>
+
+          <div>
+            <label className={labelCls}>Featured Image ALT Text (SEO)</label>
+            <input
+              type="text"
+              value={imageAltText}
+              onChange={(e) => setImageAltText(e.target.value)}
+              placeholder="Describe the image clearly for search engines"
+              className={inputCls}
+            />
+          </div>
         </div>
       </section>
 
-      {/* 2. Important Details */}
-      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 space-y-4">
-        <h3 className="text-sm font-extrabold text-[#0B235B] dark:text-yellow-400 uppercase tracking-wide">
-          2. Important Details (Leave blank if not applicable)
+      {/* 2. Key Facts & Dates */}
+      <section className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4">
+        <h3 className="text-sm font-extrabold text-[#0B235B] uppercase tracking-wide">
+          2. Important Details, Dates &amp; Eligibility
         </h3>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
           <div>
-            <label className={labelCls}>Organization / Department (EN)</label>
+            <label className={labelCls}>Organization / Board (EN)</label>
             <input type="text" value={organizationEn} onChange={(e) => setOrganizationEn(e.target.value)} className={inputCls} />
           </div>
           <div>
-            <label className={labelCls}>Organization / Department (HI)</label>
+            <label className={labelCls}>Organization / Board (HI)</label>
             <input type="text" value={organizationHi} onChange={(e) => setOrganizationHi(e.target.value)} className={inputCls} />
           </div>
           <div>
@@ -380,7 +703,7 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
             <input type="text" value={advertisementNumber} onChange={(e) => setAdvertisementNumber(e.target.value)} className={inputCls} />
           </div>
           <div>
-            <label className={labelCls}>Total Vacancies / Amount</label>
+            <label className={labelCls}>Total Vacancies / Benefit Amount</label>
             <input type="text" value={totalVacancies} onChange={(e) => setTotalVacancies(e.target.value)} className={inputCls} />
           </div>
           <div>
@@ -389,11 +712,11 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
           </div>
           <div>
             <label className={labelCls}>Application Start Date</label>
-            <input type="text" value={applicationStartDate} onChange={(e) => setApplicationStartDate(e.target.value)} placeholder="YYYY-MM-DD or text" className={inputCls} />
+            <input type="text" value={applicationStartDate} onChange={(e) => setApplicationStartDate(e.target.value)} className={inputCls} />
           </div>
           <div>
             <label className={labelCls}>Application Last Date</label>
-            <input type="text" value={applicationLastDate} onChange={(e) => setApplicationLastDate(e.target.value)} placeholder="YYYY-MM-DD or text" className={inputCls} />
+            <input type="text" value={applicationLastDate} onChange={(e) => setApplicationLastDate(e.target.value)} className={inputCls} />
           </div>
           <div>
             <label className={labelCls}>Exam Date</label>
@@ -407,13 +730,13 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
             <label className={labelCls}>Result Date</label>
             <input type="text" value={resultDate} onChange={(e) => setResultDate(e.target.value)} className={inputCls} />
           </div>
-          <div>
+          <div className="sm:col-span-2">
             <label className={labelCls}>Age Limit</label>
             <input type="text" value={ageLimit} onChange={(e) => setAgeLimit(e.target.value)} className={inputCls} />
           </div>
           <div className="sm:col-span-2 lg:col-span-3 grid grid-cols-1 md:grid-cols-3 gap-4">
             <div>
-              <label className={labelCls}>Eligibility</label>
+              <label className={labelCls}>Eligibility Criteria</label>
               <textarea rows={3} value={eligibility} onChange={(e) => setEligibility(e.target.value)} className={inputCls} />
             </div>
             <div>
@@ -422,16 +745,16 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
             </div>
             <div>
               <label className={labelCls}>Required Documents</label>
-              <textarea rows={3} value={requiredDocuments} onChange={(e) => setRequiredDocuments(e.target.value)} placeholder="One document per line" className={inputCls} />
+              <textarea rows={3} value={requiredDocuments} onChange={(e) => setRequiredDocuments(e.target.value)} placeholder="One per line" className={inputCls} />
             </div>
           </div>
         </div>
       </section>
 
-      {/* 3. Application & Links */}
-      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 space-y-4">
-        <h3 className="text-sm font-extrabold text-[#0B235B] dark:text-yellow-400 uppercase tracking-wide">
-          3. Application &amp; Official Links
+      {/* 3. Selection, Apply Steps & Official Links */}
+      <section className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4">
+        <h3 className="text-sm font-extrabold text-[#0B235B] uppercase tracking-wide">
+          3. How to Apply &amp; Official Links
         </h3>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
@@ -439,28 +762,22 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
             <textarea rows={3} value={selectionProcess} onChange={(e) => setSelectionProcess(e.target.value)} className={inputCls} />
           </div>
           <div>
-            <label className={labelCls}>How to Apply</label>
+            <label className={labelCls}>How to Apply (Step by Step)</label>
             <textarea rows={3} value={howToApply} onChange={(e) => setHowToApply(e.target.value)} placeholder="One step per line" className={inputCls} />
           </div>
           <div>
-            <label className={labelCls}>Official Application URL</label>
+            <label className={labelCls}>Official Application Link</label>
             <input type="url" value={officialApplicationUrl} onChange={(e) => setOfficialApplicationUrl(e.target.value)} placeholder="https://..." className={inputCls} />
           </div>
           <div>
-            <label className={labelCls}>Official Website URL</label>
+            <label className={labelCls}>Official Website Link</label>
             <input type="url" value={officialWebsiteUrl} onChange={(e) => setOfficialWebsiteUrl(e.target.value)} placeholder="https://..." className={inputCls} />
           </div>
           <div className="md:col-span-2">
-            <label className={labelCls}>Official Notification PDF (HTTPS URL or Upload PDF ≤ 10 MB)</label>
+            <label className={labelCls}>Official Notification PDF (URL or Upload ≤ 10 MB)</label>
             <div className="flex flex-col sm:flex-row gap-2">
-              <input
-                type="url"
-                value={officialPdfUrl}
-                onChange={(e) => setOfficialPdfUrl(e.target.value)}
-                placeholder="https://...pdf"
-                className={inputCls}
-              />
-              <label className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-blue-50 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-800 dark:text-white cursor-pointer whitespace-nowrap shrink-0">
+              <input type="url" value={officialPdfUrl} onChange={(e) => setOfficialPdfUrl(e.target.value)} placeholder="https://...pdf" className={inputCls} />
+              <label className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-slate-100 hover:bg-blue-50 border border-slate-300 text-xs font-bold text-slate-800 cursor-pointer whitespace-nowrap shrink-0">
                 {isUploadingPdf ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
                 <span>Upload PDF</span>
                 <input type="file" accept="application/pdf" className="hidden" onChange={handlePdfUpload} />
@@ -474,20 +791,159 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
         </div>
       </section>
 
-      {/* 4. Verification */}
-      <section className="bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-900 rounded-2xl p-5 space-y-4">
-        <h3 className="text-sm font-extrabold text-emerald-700 dark:text-emerald-400 uppercase tracking-wide flex items-center gap-1.5">
+      {/* 4. Source Evidence Panel (read-only audit evidence from official source) */}
+      {evidence.length > 0 && (
+        <section className="bg-white border border-blue-200 rounded-2xl p-4 sm:p-5 space-y-3">
+          <h3 className="text-sm font-extrabold text-[#0B235B] uppercase tracking-wide">
+            4. Source Evidence ({evidence.length} extracted items — manually verify each fact)
+          </h3>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50 text-slate-600 font-bold border-b border-slate-200">
+                <tr>
+                  <th className="px-3 py-2">Field</th>
+                  <th className="px-3 py-2">Extracted Value</th>
+                  <th className="px-3 py-2">Supporting Source Text</th>
+                  <th className="px-3 py-2">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {evidence.map((ev, idx) => (
+                  <tr key={idx} className="align-top">
+                    <td className="px-3 py-2 font-bold text-slate-800 whitespace-nowrap">
+                      {ev.field}
+                      {ev.pageReference && (
+                        <span className="block text-[10px] font-medium text-slate-500">{ev.pageReference}</span>
+                      )}
+                    </td>
+                    <td className="px-3 py-2 text-slate-900">{ev.value}</td>
+                    <td className="px-3 py-2 text-slate-600 max-w-sm">
+                      <p>{ev.supportingText || '—'}</p>
+                      {isSafeHttpUrl(ev.sourceUrl) && (
+                        <a
+                          href={ev.sourceUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 text-[11px] text-blue-700 font-semibold hover:underline mt-0.5"
+                        >
+                          <ExternalLink className="w-3 h-3" /> Source
+                        </a>
+                      )}
+                    </td>
+                    <td className="px-3 py-2 whitespace-nowrap">
+                      <span
+                        className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                          ev.status === 'conflict'
+                            ? 'bg-red-100 text-red-800'
+                            : ev.status === 'missing'
+                            ? 'bg-amber-100 text-amber-800'
+                            : 'bg-slate-100 text-slate-700'
+                        }`}
+                      >
+                        {ev.status}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
+      {/* 5. FAQs */}
+      <section className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="text-sm font-extrabold text-[#0B235B] uppercase tracking-wide">
+            5. Frequently Asked Questions (FAQs)
+          </h3>
+          <button
+            type="button"
+            onClick={() => setFaqs((prev) => [...prev, { q: '', a: '' }])}
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-800 cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" /> Add FAQ
+          </button>
+        </div>
+        {faqs.length === 0 ? (
+          <p className="text-xs text-slate-500">No FAQs added yet.</p>
+        ) : (
+          <div className="space-y-3">
+            {faqs.map((faq, idx) => (
+              <div key={idx} className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={faq.q}
+                    onChange={(e) =>
+                      setFaqs((prev) => prev.map((it, i) => (i === idx ? { ...it, q: e.target.value } : it)))
+                    }
+                    placeholder="Question"
+                    className={inputCls}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setFaqs((prev) => prev.filter((_, i) => i !== idx))}
+                    className="p-2 text-red-600 hover:bg-red-50 rounded-lg cursor-pointer"
+                    aria-label="Remove FAQ"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+                <textarea
+                  rows={2}
+                  value={faq.a}
+                  onChange={(e) =>
+                    setFaqs((prev) => prev.map((it, i) => (i === idx ? { ...it, a: e.target.value } : it)))
+                  }
+                  placeholder="Answer"
+                  className={inputCls}
+                />
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* 6. SEO */}
+      <section className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4">
+        <h3 className="text-sm font-extrabold text-[#0B235B] uppercase tracking-wide">
+          6. SEO Metadata
+        </h3>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div>
+            <label className={labelCls}>SEO URL Slug</label>
+            <input type="text" value={slug} onChange={(e) => setSlug(slugify(e.target.value))} className={inputCls} />
+          </div>
+          <div>
+            <label className={labelCls}>SEO Keywords (comma separated)</label>
+            <input type="text" value={focusKeywords} onChange={(e) => setFocusKeywords(e.target.value)} className={inputCls} />
+          </div>
+          <div>
+            <label className={labelCls}>SEO Title ({seoTitle.length}/60 recommended)</label>
+            <input type="text" value={seoTitle} onChange={(e) => setSeoTitle(e.target.value)} className={inputCls} />
+          </div>
+          <div>
+            <label className={labelCls}>Meta Description ({seoDescription.length}/160 recommended)</label>
+            <input type="text" value={seoDescription} onChange={(e) => setSeoDescription(e.target.value)} className={inputCls} />
+          </div>
+        </div>
+      </section>
+
+      {/* 7. Admin Verification Gate */}
+      <section className="bg-white border border-emerald-200 rounded-2xl p-4 sm:p-5 space-y-4">
+        <h3 className="text-sm font-extrabold text-emerald-800 uppercase tracking-wide flex items-center gap-1.5">
           <ShieldCheck className="w-4 h-4" />
-          <span>4. Official Source Verification (Required to Publish)</span>
+          <span>7. Manual Verification &amp; Official Source (Required to Publish)</span>
         </h3>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
             <label className={labelCls}>Official Source Name</label>
-            <input type="text" value={officialSourceName} onChange={(e) => setOfficialSourceName(e.target.value)} placeholder="e.g., BPSC Official Portal" className={inputCls} />
+            <input type="text" value={officialSourceName} onChange={(e) => setOfficialSourceName(e.target.value)} className={inputCls} />
           </div>
           <div>
             <label className={labelCls}>Official Source URL *</label>
-            <input type="url" value={officialSourceUrl} onChange={(e) => setOfficialSourceUrl(e.target.value)} placeholder="https://www.bpsc.bih.nic.in/..." className={inputCls} />
+            <input type="url" value={officialSourceUrl} onChange={(e) => setOfficialSourceUrl(e.target.value)} placeholder="https://..." className={inputCls} />
           </div>
           <div>
             <label className={labelCls}>Last Verified Date</label>
@@ -495,49 +951,62 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
           </div>
           <div>
             <label className={labelCls}>Verification Status</label>
-            <select value={verificationStatus} onChange={(e) => setVerificationStatus(e.target.value as CmsVerificationStatus)} className={inputCls}>
+            <select
+              value={verificationStatus}
+              onChange={(e) => setVerificationStatus(e.target.value as CmsVerificationStatus)}
+              className={inputCls}
+            >
               <option value="unverified">Unverified</option>
               <option value="pending_verification">Pending Verification</option>
               <option value="needs_review">Needs Review</option>
-              <option value="verified">Verified (Official Source Checked)</option>
+              <option value="verified">Verified (Admin Checked Official Source)</option>
             </select>
           </div>
         </div>
+
+        <label className="flex items-start gap-2.5 p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-950 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={adminConfirmedFacts}
+            onChange={(e) => {
+              const checked = e.target.checked;
+              setAdminConfirmedFacts(checked);
+              if (checked) setVerificationStatus('verified');
+            }}
+            className="mt-0.5 w-4 h-4 accent-emerald-700"
+          />
+          <span>
+            I have personally checked all dates, fees, vacancies, eligibility, and official links against the official government source.
+          </span>
+        </label>
       </section>
 
-      {/* 5. SEO */}
-      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 space-y-4">
-        <h3 className="text-sm font-extrabold text-[#0B235B] dark:text-yellow-400 uppercase tracking-wide">
-          5. SEO Metadata
-        </h3>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div>
-            <label className={labelCls}>URL Slug</label>
-            <input type="text" value={slug} onChange={(e) => setSlug(slugify(e.target.value))} placeholder="auto-generated-from-title" className={inputCls} />
+      {/* Edit History */}
+      {editHistory.length > 0 && (
+        <section className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-2.5">
+          <h3 className="text-xs font-extrabold text-slate-700 uppercase tracking-wide flex items-center gap-1.5">
+            <History className="w-4 h-4" />
+            <span>Article Edit &amp; Publishing History</span>
+          </h3>
+          <div className="divide-y divide-slate-100 max-h-48 overflow-y-auto text-xs">
+            {editHistory.map((h, i) => (
+              <div key={i} className="py-2 flex flex-wrap justify-between gap-2">
+                <span className="font-semibold text-slate-800">{h.action} — {h.summary}</span>
+                <span className="text-slate-500">{h.actorEmail} · {h.timestamp.split('T')[0]}</span>
+              </div>
+            ))}
           </div>
-          <div>
-            <label className={labelCls}>Focus Keywords (comma separated)</label>
-            <input type="text" value={focusKeywords} onChange={(e) => setFocusKeywords(e.target.value)} className={inputCls} />
-          </div>
-          <div>
-            <label className={labelCls}>SEO Title</label>
-            <input type="text" value={seoTitle} onChange={(e) => setSeoTitle(e.target.value)} className={inputCls} />
-          </div>
-          <div>
-            <label className={labelCls}>SEO Description</label>
-            <input type="text" value={seoDescription} onChange={(e) => setSeoDescription(e.target.value)} className={inputCls} />
-          </div>
-        </div>
-      </section>
+        </section>
+      )}
 
-      {/* Action Buttons */}
-      <div className="sticky bottom-3 bg-white/95 dark:bg-slate-900/95 backdrop-blur border border-slate-200 dark:border-slate-700 rounded-2xl p-4 shadow-lg flex flex-wrap items-center justify-between gap-3">
+      {/* Sticky Action Bar */}
+      <div className="sticky bottom-3 bg-white/95 backdrop-blur border border-slate-300 rounded-2xl p-3.5 shadow-lg flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
             disabled={isSaving}
             onClick={() => handleSubmit('draft')}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-bold text-slate-900 dark:text-white cursor-pointer disabled:opacity-60"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-900 cursor-pointer disabled:opacity-60"
           >
             <Save className="w-4 h-4" />
             <span>Save Draft</span>
@@ -545,42 +1014,64 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
           <button
             type="button"
             onClick={() => setPreviewMode('desktop')}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-bold text-slate-800 dark:text-slate-200 cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-300 hover:bg-slate-50 text-xs font-bold text-slate-800 cursor-pointer"
           >
             <Eye className="w-4 h-4" />
             <span>Preview</span>
           </button>
+          {existingPost?.publicationStatus === 'published' && (
+            <button
+              type="button"
+              disabled={isSaving}
+              onClick={() => handleSubmit('unpublished')}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-orange-100 hover:bg-orange-200 text-xs font-bold text-orange-900 cursor-pointer"
+            >
+              <Ban className="w-4 h-4" />
+              <span>Unpublish</span>
+            </button>
+          )}
+          {existingPost?.id && (
+            <button
+              type="button"
+              disabled={isSaving}
+              onClick={handleDelete}
+              className="inline-flex items-center gap-1 px-3 py-2 rounded-xl text-xs font-bold text-red-600 hover:bg-red-50 cursor-pointer"
+            >
+              <Trash2 className="w-4 h-4" />
+              <span>Delete</span>
+            </button>
+          )}
         </div>
 
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
             disabled={isSaving}
-            onClick={() => handleSubmit('pending_verification')}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold cursor-pointer disabled:opacity-60"
+            onClick={() => handleSubmit('ready_for_approval')}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold cursor-pointer disabled:opacity-60"
           >
-            <Send className="w-4 h-4" />
-            <span>Submit for Verification</span>
+            <Send className="w-3.5 h-3.5" />
+            <span>Ready for Approval</span>
           </button>
           <button
             type="button"
             disabled={isSaving}
             onClick={() => handleSubmit('published')}
-            className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow-sm cursor-pointer disabled:opacity-60"
+            className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow-xs cursor-pointer disabled:opacity-60"
           >
             {isSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <ShieldCheck className="w-4 h-4" />}
-            <span>Publish</span>
+            <span>Publish Article</span>
           </button>
         </div>
       </div>
 
-      {/* Desktop / Mobile Preview Modal */}
+      {/* Preview Modal */}
       {previewMode !== 'none' && (
-        <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="w-full max-w-4xl max-h-[90vh] bg-slate-100 dark:bg-slate-950 rounded-2xl border border-slate-300 dark:border-slate-700 shadow-2xl flex flex-col overflow-hidden">
+        <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
+          <div className="w-full max-w-4xl max-h-[90vh] bg-slate-100 rounded-2xl border border-slate-300 shadow-2xl flex flex-col overflow-hidden">
             <div className="flex items-center justify-between gap-3 px-4 py-3 bg-[#071535] text-white">
               <div className="flex items-center gap-2">
-                <span className="text-xs font-extrabold">Live Post Preview</span>
+                <span className="text-xs font-extrabold">Live Preview</span>
                 <button
                   type="button"
                   onClick={() => setPreviewMode('desktop')}
@@ -600,46 +1091,30 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
                 <X className="w-4 h-4" />
               </button>
             </div>
-
             <div className="flex-1 overflow-y-auto p-4 sm:p-6 flex justify-center">
-              <div
-                className={`bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 space-y-4 w-full ${
-                  previewMode === 'mobile' ? 'max-w-[375px]' : 'max-w-3xl'
-                }`}
-              >
+              <div className={`bg-white border border-slate-200 rounded-2xl p-5 space-y-4 w-full ${previewMode === 'mobile' ? 'max-w-[375px]' : 'max-w-3xl'}`}>
                 {isSafeHttpUrl(featuredImageUrl) && (
-                  <img src={featuredImageUrl} alt={titleEn} className="w-full h-48 object-cover rounded-xl" />
+                  <img src={featuredImageUrl} alt={imageAltText || titleEn} className="w-full h-48 object-cover rounded-xl" />
                 )}
-                <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold">
-                  <span className="px-2 py-0.5 rounded bg-blue-50 text-blue-700">{category}</span>
-                  <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700">{stateScope}</span>
-                </div>
-                <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-white leading-snug">
+                <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 leading-snug">
                   {titleHi || titleEn || 'Untitled Post'}
                 </h1>
-                {shortSummaryHi || shortSummaryEn ? (
-                  <p className="text-sm text-slate-700 dark:text-slate-300 bg-slate-50 dark:bg-slate-800 p-3 rounded-xl border-l-4 border-[#0B235B]">
+                {(shortSummaryHi || shortSummaryEn) && (
+                  <p className="text-sm text-slate-700 bg-slate-50 p-3 rounded-xl border-l-4 border-[#0B235B]">
                     {shortSummaryHi || shortSummaryEn}
                   </p>
-                ) : null}
+                )}
                 {(applicationStartDate || applicationLastDate || examDate) && (
-                  <div className="text-xs space-y-1 p-3 rounded-xl bg-slate-50 dark:bg-slate-800">
+                  <div className="text-xs space-y-1 p-3 rounded-xl bg-slate-50">
                     <p className="font-bold flex items-center gap-1"><Calendar className="w-3.5 h-3.5" /> Important Dates</p>
                     {applicationStartDate && <p>Start: {applicationStartDate}</p>}
                     {applicationLastDate && <p className="text-red-600 font-bold">Last Date: {applicationLastDate}</p>}
                     {examDate && <p>Exam Date: {examDate}</p>}
                   </div>
                 )}
-                {(fullContentHi || fullContentEn) && (
-                  <p className="text-sm text-slate-700 dark:text-slate-300 whitespace-pre-line">
-                    {fullContentHi || fullContentEn}
-                  </p>
-                )}
-                {isSafeHttpUrl(officialSourceUrl) && (
-                  <p className="text-xs text-blue-700 font-bold flex items-center gap-1">
-                    <ExternalLink className="w-3.5 h-3.5" /> Source: {officialSourceName || officialSourceUrl}
-                  </p>
-                )}
+                <p className="text-sm text-slate-800 whitespace-pre-line leading-relaxed">
+                  {fullContentHi || fullContentEn}
+                </p>
               </div>
             </div>
           </div>

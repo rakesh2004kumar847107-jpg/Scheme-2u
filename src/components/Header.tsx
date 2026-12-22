@@ -2,11 +2,8 @@ import React, { useState } from 'react';
 import {
   Home,
   Search,
-  Moon,
-  Sun,
   Menu,
   X,
-  Bookmark,
   ShieldCheck,
   Calculator,
   Compass,
@@ -24,14 +21,10 @@ export const Header: React.FC = () => {
   const {
     language,
     toggleLanguage,
-    theme,
-    toggleTheme,
     navigateToHome,
     navigateToCategory,
     navigateToPolicy,
     navigateToAdmin,
-    setActiveView,
-    bookmarks,
     setIsSearchModalOpen,
     setIsAgeCalcOpen,
     setIsSchemeFinderOpen,
@@ -187,40 +180,6 @@ export const Header: React.FC = () => {
             >
               <Languages className="w-4 h-4 text-yellow-400" />
               <span>{language === 'hi' ? 'EN' : 'हिन्दी'}</span>
-            </button>
-
-            <button
-              id="theme-toggle-btn"
-              type="button"
-              onClick={toggleTheme}
-              className="p-2 rounded-lg text-slate-200 hover:text-yellow-300 hover:bg-white/10 transition-colors cursor-pointer"
-              aria-label={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-              title={theme === 'dark' ? 'Light Mode' : 'Dark Mode'}
-            >
-              {theme === 'dark' ? (
-                <Sun className="w-4 h-4 text-yellow-300" />
-              ) : (
-                <Moon className="w-4 h-4" />
-              )}
-            </button>
-
-            <button
-              id="bookmarks-btn"
-              type="button"
-              onClick={() => {
-                setIsMenuOpen(false);
-                setActiveView({ type: 'bookmarks' });
-              }}
-              className="relative p-2 rounded-lg text-slate-200 hover:text-yellow-300 hover:bg-white/10 transition-colors cursor-pointer"
-              aria-label="Saved bookmarks"
-              title={isHindi ? 'सहेजे गए अपडेट' : 'Saved Bookmarks'}
-            >
-              <Bookmark className="w-4 h-4" />
-              {bookmarks.length > 0 && (
-                <span className="absolute top-0.5 right-0.5 min-w-[15px] h-[15px] px-0.5 bg-yellow-400 text-[#071535] rounded-full text-[9px] font-extrabold flex items-center justify-center tabular-nums">
-                  {bookmarks.length}
-                </span>
-              )}
             </button>
 
             <button

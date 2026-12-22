@@ -2,9 +2,14 @@ import { CategoryType, PostItem } from './index';
 
 export type PublicationStatus =
   | 'draft'
+  | 'processing'
+  | 'review_required'
+  | 'ready_for_approval'
   | 'pending_verification'
   | 'verified'
   | 'published'
+  | 'unpublished'
+  | 'rejected'
   | 'expired'
   | 'archived';
 
@@ -15,6 +20,28 @@ export type CmsVerificationStatus =
   | 'needs_review';
 
 export type StateScope = 'Bihar' | 'Central' | 'All India' | 'State Specific';
+
+export interface SourceEvidenceItem {
+  field: string;
+  value: string;
+  sourceUrl: string;
+  supportingText: string;
+  pageReference?: string;
+  extractedAt: string;
+  status: 'unverified' | 'missing' | 'conflict' | 'needs_review' | 'verified';
+}
+
+export interface PostFaqItem {
+  q: string;
+  a: string;
+}
+
+export interface PostEditHistoryItem {
+  timestamp: string;
+  actorEmail: string;
+  action: string;
+  summary: string;
+}
 
 export interface CmsPost {
   id: string;
@@ -30,6 +57,7 @@ export interface CmsPost {
   stateScope: StateScope;
   year: number;
   featuredImageUrl?: string;
+  imageAltText?: string;
   organizationEn: string;
   organizationHi: string;
   postNameEn?: string;
@@ -55,12 +83,23 @@ export interface CmsPost {
   officialSourceName?: string;
   officialSourceUrl?: string;
   lastVerifiedDate?: string;
+  verifiedBy?: string;
+  verifiedByEmail?: string;
   verificationStatus: CmsVerificationStatus;
   publicationStatus: PublicationStatus;
   seoTitle?: string;
   seoDescription?: string;
   focusKeywords?: string;
   tags?: string[];
+  faqs?: PostFaqItem[];
+  sourceEvidence?: SourceEvidenceItem[];
+  aiWarnings?: string[];
+  aiGenerated?: boolean;
+  lastSourceCheckAt?: string;
+  sourceChangedFlag?: boolean;
+  sourceChangeSummary?: string;
+  contentHash?: string;
+  editHistory?: PostEditHistoryItem[];
   legacySourceId?: string;
   reviewFlags?: string[];
   publishedAt?: string;
@@ -134,7 +173,12 @@ export function slugify(input: string): string {
 export function formatFirestoreDate(val: unknown): string {
   if (!val) return '';
   if (typeof val === 'string') return val.split('T')[0];
-  if (typeof val === 'object' && val !== null && 'toDate' in val && typeof (val as { toDate: () => Date }).toDate === 'function') {
+  if (
+    typeof val === 'object' &&
+    val !== null &&
+    'toDate' in val &&
+    typeof (val as { toDate: () => Date }).toDate === 'function'
+  ) {
     return (val as { toDate: () => Date }).toDate().toISOString().split('T')[0];
   }
   return '';
@@ -144,6 +188,10 @@ export function isPostDateExpired(lastDate?: string): boolean {
   if (!lastDate) return false;
   const trimmed = lastDate.trim();
   if (!trimmed) return false;
+  // Ignore descriptive Hindi/English placeholder strings
+  if (!/\d{4}[-/]\d{1,2}[-/]\d{1,2}|\d{1,2}\s+[A-Za-z]+\s+\d{4}|\d{1,2}[-/]\d{1,2}[-/]\d{4}/.test(trimmed)) {
+    return false;
+  }
   const parsed = Date.parse(trimmed);
   if (Number.isNaN(parsed)) return false;
   const today = new Date();
@@ -151,8 +199,54 @@ export function isPostDateExpired(lastDate?: string): boolean {
   return parsed < today.getTime();
 }
 
+export const FACTUAL_REVERIFY_FIELDS: (keyof CmsPost)[] = [
+  'titleEn',
+  'titleHi',
+  'totalVacancies',
+  'salaryPayScale',
+  'advertisementNumber',
+  'applicationStartDate',
+  'applicationLastDate',
+  'examDate',
+  'admitCardDate',
+  'resultDate',
+  'eligibility',
+  'ageLimit',
+  'applicationFee',
+  'officialApplicationUrl',
+  'officialPdfUrl',
+  'officialWebsiteUrl',
+  'officialSourceUrl'
+];
+
+export function hasFactualChanges(prev: CmsPost | null | undefined, next: Partial<CmsPost>): boolean {
+  if (!prev) return false;
+  return FACTUAL_REVERIFY_FIELDS.some((key) => {
+    const oldVal = String(prev[key] ?? '').trim();
+    const newVal = String(next[key] ?? '').trim();
+    return oldVal !== newVal;
+  });
+}
+
+export const PUBLICATION_STATUS_LABELS: Record<PublicationStatus, { en: string; hi: string; badge: string }> = {
+  draft: { en: 'Draft', hi: 'ड्राफ्ट', badge: 'bg-slate-200 text-slate-800' },
+  processing: { en: 'Processing', hi: 'प्रोसेसिंग', badge: 'bg-indigo-100 text-indigo-800' },
+  review_required: { en: 'Review Required', hi: 'समीक्षा आवश्यक', badge: 'bg-amber-100 text-amber-800' },
+  pending_verification: { en: 'Pending Review', hi: 'सत्यापन लंबित', badge: 'bg-amber-100 text-amber-800' },
+  ready_for_approval: { en: 'Ready for Approval', hi: 'स्वीकृति हेतु तैयार', badge: 'bg-sky-100 text-sky-800' },
+  verified: { en: 'Verified', hi: 'सत्यापित', badge: 'bg-blue-100 text-blue-800' },
+  published: { en: 'Published', hi: 'प्रकाशित', badge: 'bg-emerald-100 text-emerald-800' },
+  unpublished: { en: 'Unpublished', hi: 'अप्रकाशित', badge: 'bg-orange-100 text-orange-800' },
+  rejected: { en: 'Rejected', hi: 'अस्वीकृत', badge: 'bg-rose-100 text-rose-800' },
+  expired: { en: 'Expired', hi: 'समाप्त', badge: 'bg-red-100 text-red-800' },
+  archived: { en: 'Archived', hi: 'संग्रहीत', badge: 'bg-slate-100 text-slate-600' }
+};
+
 export function cmsPostToPostItem(cms: CmsPost): PostItem {
-  const updatedStr = formatFirestoreDate(cms.updatedAt) || formatFirestoreDate(cms.publishedAt) || new Date().toISOString().split('T')[0];
+  const updatedStr =
+    formatFirestoreDate(cms.updatedAt) ||
+    formatFirestoreDate(cms.publishedAt) ||
+    new Date().toISOString().split('T')[0];
   const createdStr = formatFirestoreDate(cms.createdAt) || updatedStr;
   const lastDate = cms.applicationLastDate || undefined;
   const expired = cms.publicationStatus === 'expired' || isPostDateExpired(lastDate);
@@ -251,6 +345,9 @@ export function cmsPostToPostItem(cms: CmsPost): PostItem {
     selectionProcess: selectionLines.length > 0 ? { en: selectionLines, hi: selectionLines } : undefined,
     howToApply: { en: howToLines, hi: howToLines },
     importantInstructions: instructionLines.length > 0 ? { en: instructionLines, hi: instructionLines } : undefined,
+    faqs: Array.isArray(cms.faqs)
+      ? cms.faqs.map((f) => ({ questionEn: f.q, questionHi: f.q, answerEn: f.a, answerHi: f.a }))
+      : undefined,
     officialLinks: {
       officialWebsiteUrl: safeWebsite,
       applyOnlineUrl: isSafeHttpUrl(cms.officialApplicationUrl) ? cms.officialApplicationUrl : undefined,

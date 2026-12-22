@@ -30,6 +30,10 @@ service cloud.firestore {
       return !(field in data) || data[field] == null || (data[field] is string && data[field].size() <= maxLen);
     }
 
+    function isOptionalBool(data, field) {
+      return !(field in data) || data[field] == null || data[field] is bool;
+    }
+
     function isSafeHttpUrl(val) {
       return val is string
         && val.size() <= 1000
@@ -41,7 +45,19 @@ service cloud.firestore {
     }
 
     function isValidPublicationStatus(status) {
-      return status in ['draft', 'pending_verification', 'verified', 'published', 'expired', 'archived'];
+      return status in [
+        'draft',
+        'processing',
+        'review_required',
+        'ready_for_approval',
+        'pending_verification',
+        'verified',
+        'published',
+        'unpublished',
+        'rejected',
+        'expired',
+        'archived'
+      ];
     }
 
     function isValidVerificationStatus(status) {
@@ -52,16 +68,18 @@ service cloud.firestore {
       let allowedKeys = [
         'id', 'slug', 'titleEn', 'titleHi', 'shortSummaryEn', 'shortSummaryHi',
         'fullContentEn', 'fullContentHi', 'category', 'subcategory', 'stateScope',
-        'year', 'featuredImageUrl', 'organizationEn', 'organizationHi', 'postNameEn',
-        'postNameHi', 'advertisementNumber', 'totalVacancies', 'salaryPayScale',
-        'applicationStartDate', 'applicationLastDate', 'examDate', 'admitCardDate',
-        'resultDate', 'eligibility', 'ageLimit', 'applicationFee', 'requiredDocuments',
-        'selectionProcess', 'howToApply', 'officialApplicationUrl', 'officialPdfUrl',
-        'officialWebsiteUrl', 'importantInstructions', 'officialSourceName',
-        'officialSourceUrl', 'lastVerifiedDate', 'verificationStatus',
-        'publicationStatus', 'seoTitle', 'seoDescription', 'focusKeywords',
-        'tags', 'legacySourceId', 'reviewFlags', 'publishedAt',
-        'createdBy', 'createdAt', 'updatedAt', 'updatedBy'
+        'year', 'featuredImageUrl', 'imageAltText', 'organizationEn', 'organizationHi',
+        'postNameEn', 'postNameHi', 'advertisementNumber', 'totalVacancies',
+        'salaryPayScale', 'applicationStartDate', 'applicationLastDate', 'examDate',
+        'admitCardDate', 'resultDate', 'eligibility', 'ageLimit', 'applicationFee',
+        'requiredDocuments', 'selectionProcess', 'howToApply', 'officialApplicationUrl',
+        'officialPdfUrl', 'officialWebsiteUrl', 'importantInstructions',
+        'officialSourceName', 'officialSourceUrl', 'lastVerifiedDate', 'verifiedBy',
+        'verifiedByEmail', 'verificationStatus', 'publicationStatus', 'seoTitle',
+        'seoDescription', 'focusKeywords', 'tags', 'faqs', 'sourceEvidence',
+        'aiWarnings', 'aiGenerated', 'lastSourceCheckAt', 'sourceChangedFlag',
+        'sourceChangeSummary', 'contentHash', 'editHistory', 'legacySourceId',
+        'reviewFlags', 'publishedAt', 'createdBy', 'createdAt', 'updatedAt', 'updatedBy'
       ];
       return data.keys().hasAll(['slug', 'titleEn', 'category', 'publicationStatus', 'verificationStatus', 'createdBy', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly(allowedKeys)
@@ -83,6 +101,7 @@ service cloud.firestore {
         && isOptionalString(data, 'stateScope', 40)
         && (!('year' in data) || data.year == null || (data.year is int && data.year >= 2000 && data.year <= 2100))
         && isOptionalHttpUrl(data, 'featuredImageUrl')
+        && isOptionalString(data, 'imageAltText', 240)
         && isOptionalString(data, 'organizationEn', 240)
         && isOptionalString(data, 'organizationHi', 300)
         && isOptionalString(data, 'postNameEn', 240)
@@ -108,14 +127,25 @@ service cloud.firestore {
         && isOptionalString(data, 'officialSourceName', 240)
         && isOptionalHttpUrl(data, 'officialSourceUrl')
         && isOptionalString(data, 'lastVerifiedDate', 60)
+        && isOptionalString(data, 'verifiedBy', 128)
+        && isOptionalString(data, 'verifiedByEmail', 254)
         && isOptionalString(data, 'seoTitle', 200)
         && isOptionalString(data, 'seoDescription', 400)
         && isOptionalString(data, 'focusKeywords', 500)
+        && isOptionalString(data, 'lastSourceCheckAt', 60)
+        && isOptionalBool(data, 'aiGenerated')
+        && isOptionalBool(data, 'sourceChangedFlag')
+        && isOptionalString(data, 'sourceChangeSummary', 4000)
+        && isOptionalString(data, 'contentHash', 128)
         && isOptionalString(data, 'legacySourceId', 160)
         && isOptionalString(data, 'publishedAt', 60)
         && isOptionalString(data, 'updatedBy', 128)
         && (!('tags' in data) || (data.tags is list && data.tags.size() <= 20))
         && (!('reviewFlags' in data) || (data.reviewFlags is list && data.reviewFlags.size() <= 12))
+        && (!('faqs' in data) || (data.faqs is list && data.faqs.size() <= 12))
+        && (!('sourceEvidence' in data) || (data.sourceEvidence is list && data.sourceEvidence.size() <= 30))
+        && (!('aiWarnings' in data) || (data.aiWarnings is list && data.aiWarnings.size() <= 20))
+        && (!('editHistory' in data) || (data.editHistory is list && data.editHistory.size() <= 20))
         // Enforce manual verification & valid official source before publishing publicly
         && (data.publicationStatus != 'published'
             || (data.verificationStatus == 'verified'

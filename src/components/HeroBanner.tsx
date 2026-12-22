@@ -7,12 +7,18 @@ import {
   MessageCircle,
   X,
   Clock,
-  Megaphone
+  Megaphone,
+  Briefcase,
+  Landmark,
+  FileText,
+  Award,
+  GraduationCap,
+  Cpu
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { SOCIAL_LINKS } from '../data/social';
 import { isSafeHttpUrl } from '../types/cms';
-import { BiharMapIllustration } from './BiharMapIllustration';
+import { CategoryType } from '../types';
 
 export const HeroBanner: React.FC = () => {
   const {
@@ -76,27 +82,35 @@ export const HeroBanner: React.FC = () => {
     }
   };
 
+  const quickChips: {
+    id: CategoryType;
+    labelEn: string;
+    labelHi: string;
+    icon: React.ComponentType<{ className?: string }>;
+  }[] = [
+    { id: 'latest-jobs', labelEn: 'Latest Jobs', labelHi: 'सरकारी नौकरी', icon: Briefcase },
+    { id: 'schemes', labelEn: 'Govt Schemes', labelHi: 'सरकारी योजना', icon: Landmark },
+    { id: 'admit-card', labelEn: 'Admit Card', labelHi: 'एडमिट कार्ड', icon: FileText },
+    { id: 'results', labelEn: 'Results', labelHi: 'रिजल्ट', icon: Award },
+    { id: 'scholarships', labelEn: 'Scholarships', labelHi: 'छात्रवृत्ति', icon: GraduationCap },
+    { id: 'services', labelEn: 'Online Services', labelHi: 'ऑनलाइन सेवाएं', icon: Cpu }
+  ];
+
   return (
     <section
       aria-label="Scheme 2U Hero"
       className="relative overflow-hidden bg-gradient-to-br from-[#061433] via-[#0B235B] to-[#1740A0] text-white border-b border-blue-900/60"
     >
-      {/* Subtle grid & faint Bihar visual watermark without implying official govt affiliation */}
+      {/* Subtle grid background */}
       <div
         className="pointer-events-none absolute inset-0 opacity-[0.06]"
         style={{
           backgroundImage:
             'linear-gradient(to right, #93C5FD 1px, transparent 1px), linear-gradient(to bottom, #93C5FD 1px, transparent 1px)',
-          backgroundSize: '40px 40px'
+          backgroundSize: '36px 36px'
         }}
         aria-hidden="true"
       />
-      <div
-        className="pointer-events-none hidden md:block absolute right-6 top-1/2 -translate-y-1/2 opacity-[0.14]"
-        aria-hidden="true"
-      >
-        <BiharMapIllustration className="w-72 h-52" />
-      </div>
       <div
         className="pointer-events-none absolute -top-20 -left-20 w-72 h-72 rounded-full bg-blue-400/20 blur-3xl"
         aria-hidden="true"
@@ -105,19 +119,19 @@ export const HeroBanner: React.FC = () => {
       {/* Optional Homepage Announcement from Admin Settings */}
       {siteSettings.homepageAnnouncement?.trim() && (
         <div className="relative bg-yellow-400 text-[#071535] border-b border-yellow-500/40">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-1.5 flex items-center justify-center gap-2 text-xs sm:text-[13px] font-bold text-center">
+          <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-1.5 flex items-center justify-center gap-2 text-xs sm:text-[13px] font-bold text-center">
             <Megaphone className="w-3.5 h-3.5 shrink-0" />
             <span>{siteSettings.homepageAnnouncement.trim()}</span>
           </div>
         </div>
       )}
 
-      <div className="relative max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-7 sm:py-9">
-        <div className="flex flex-col gap-5 sm:gap-6">
-          {/* Top Identity Row: Perfect Circular Founder Photo + Brand + Social Links */}
-          <div className="flex flex-col sm:flex-row items-center justify-center sm:justify-start gap-5 sm:gap-7">
-            <div className="relative shrink-0">
-              <div className="w-28 h-28 sm:w-36 sm:h-36 md:w-40 md:h-40 rounded-full overflow-hidden border-4 border-white shadow-[0_14px_34px_-8px_rgba(2,8,23,0.65)] ring-4 ring-blue-400/40 bg-[#0A1D47] aspect-square">
+      <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-6 lg:py-7">
+        <div className="flex flex-col md:flex-row items-center gap-5 sm:gap-7 lg:gap-9">
+          {/* LEFT SIDE: CIRCULAR ORIGINAL FOUNDER PHOTOGRAPH */}
+          <div className="shrink-0 flex flex-col items-center text-center">
+            <div className="w-40 h-40 sm:w-48 sm:h-48 lg:w-56 lg:h-56 rounded-full p-1 bg-gradient-to-br from-yellow-300 via-yellow-400 to-white/80 shadow-[0_14px_34px_-10px_rgba(2,8,23,0.65)]">
+              <div className="w-full h-full rounded-full overflow-hidden border-[3px] border-[#0B235B] bg-[#0A1D47]">
                 <img
                   src={founderImgSrc}
                   onError={() => {
@@ -125,7 +139,7 @@ export const HeroBanner: React.FC = () => {
                       setFounderImgSrc('/scheme2u-founder-web.png');
                     }
                   }}
-                  alt="Scheme 2U Founder Profile"
+                  alt="Founder and Presenter of Scheme 2U"
                   referrerPolicy="no-referrer"
                   fetchPriority="high"
                   loading="eager"
@@ -133,26 +147,33 @@ export const HeroBanner: React.FC = () => {
                 />
               </div>
             </div>
+            <p className="text-xs font-semibold text-yellow-300 mt-2.5 leading-tight">
+              {isHindi ? 'संस्थापक एवं प्रस्तुतकर्ता' : 'Founder & Presenter'}
+            </p>
+            <p className="text-[11px] font-medium text-blue-100/90 leading-tight mt-0.5">
+              @Scheme2U
+            </p>
+          </div>
 
-            <div className="text-center sm:text-left space-y-2">
+          {/* RIGHT SIDE: ALL TEXT, SOCIAL, SEARCH, CTAS & QUICK LINKS */}
+          <div className="flex-1 min-w-0 w-full flex flex-col justify-center gap-3.5 text-center md:text-left">
+            {/* Brand + Tagline + Social row */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 border-b border-white/15 pb-3">
               <div>
                 <p className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white leading-none">
                   SCHEME <span className="text-yellow-400">2U</span>
                 </p>
-                <p className="text-xs sm:text-sm font-semibold text-yellow-300 mt-1">
-                  Sarkari Yojana, Sarkari Update
-                </p>
-                <p className="text-[11px] sm:text-xs text-blue-100/90 mt-0.5">
-                  {siteSettings.tagline || 'Bihar First - All India Second'}
+                <p className="text-xs font-semibold text-yellow-300 mt-1">
+                  Sarkari Yojana, Sarkari Update · {siteSettings.tagline || 'Bihar First - All India Second'}
                 </p>
               </div>
 
-              <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 pt-0.5">
+              <div className="flex flex-wrap items-center justify-center sm:justify-end gap-1.5 shrink-0">
                 <a
                   href={youtubeUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-bold transition-colors whitespace-nowrap"
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-bold transition-colors whitespace-nowrap"
                 >
                   <Youtube className="w-3.5 h-3.5" />
                   <span>YouTube</span>
@@ -161,7 +182,7 @@ export const HeroBanner: React.FC = () => {
                   href={telegramUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-600 text-white text-xs font-bold transition-colors whitespace-nowrap"
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-600 text-white text-xs font-bold transition-colors whitespace-nowrap"
                 >
                   <Send className="w-3.5 h-3.5" />
                   <span>Telegram</span>
@@ -170,31 +191,41 @@ export const HeroBanner: React.FC = () => {
                   href={whatsappUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-colors whitespace-nowrap"
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-colors whitespace-nowrap"
                 >
                   <MessageCircle className="w-3.5 h-3.5" />
                   <span>WhatsApp</span>
                 </a>
               </div>
             </div>
-          </div>
 
-          {/* Exact Hindi Headline, Subtitle, Search Bar & Primary Buttons */}
-          <div className="space-y-3.5 max-w-3xl text-center sm:text-left mx-auto sm:mx-0">
+            {/* Main Headline */}
             <h1
-              className="text-xl sm:text-2xl md:text-[2rem] font-extrabold text-white leading-[1.28] tracking-tight"
+              className="text-xl sm:text-2xl md:text-[2.1rem] font-extrabold text-white leading-[1.22] tracking-tight"
               style={{ textWrap: 'balance' }}
             >
-              सरकारी योजनाओं, नौकरियों और ऑनलाइन सेवाओं की{' '}
-              <span className="text-yellow-400">पूरी जानकारी एक ही जगह!</span>
+              {isHindi ? (
+                <>
+                  सरकारी योजनाओं, नौकरियों और ऑनलाइन सेवाओं की{' '}
+                  <span className="text-yellow-400">पूरी जानकारी एक ही जगह!</span>
+                </>
+              ) : (
+                <>
+                  Government Schemes, Jobs &amp; Online Services —{' '}
+                  <span className="text-yellow-400">All in One Trusted Place!</span>
+                </>
+              )}
             </h1>
 
-            <p className="text-sm sm:text-[15px] text-blue-100/95 leading-relaxed">
-              बिहार और भारत की सरकारी भर्तियों, एडमिट कार्ड, रिजल्ट, छात्रवृत्ति और ऑनलाइन सेवाओं की सही जानकारी।
+            {/* Subtitle */}
+            <p className="text-sm sm:text-[15px] text-blue-100/95 leading-snug">
+              {isHindi
+                ? 'बिहार और भारत की सरकारी भर्तियों, एडमिट कार्ड, रिजल्ट, छात्रवृत्ति और ऑनलाइन सेवाओं की सही जानकारी।'
+                : 'Accurate updates for Bihar & All-India Government Jobs, Admit Cards, Results, Scholarships, and Online Citizen Services.'}
             </p>
 
             {/* Working Search Bar */}
-            <div ref={searchContainerRef} className="relative max-w-2xl w-full pt-1">
+            <div ref={searchContainerRef} className="relative w-full">
               <form onSubmit={handleSearchSubmit} className="relative">
                 <Search className="w-4 h-4 sm:w-5 sm:h-5 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
@@ -213,7 +244,7 @@ export const HeroBanner: React.FC = () => {
                       ? 'खोजें: सरकारी नौकरी, योजना, एडमिट कार्ड, रिजल्ट...'
                       : 'Search: Govt Jobs, Schemes, Admit Card, Results...'
                   }
-                  className="w-full pl-10 sm:pl-11 pr-28 py-2.5 sm:py-3 rounded-xl bg-white text-slate-900 placeholder-slate-500 text-sm font-medium shadow-md focus:outline-hidden focus:ring-2 focus:ring-yellow-400"
+                  className="w-full pl-10 sm:pl-11 pr-28 py-3 rounded-xl bg-white text-slate-900 placeholder-slate-500 text-sm font-medium shadow-md focus:outline-hidden focus:ring-2 focus:ring-yellow-400"
                   autoComplete="off"
                 />
                 {localQuery && (
@@ -232,19 +263,19 @@ export const HeroBanner: React.FC = () => {
                 <button
                   id="hero-search-submit-btn"
                   type="submit"
-                  className="absolute right-1.5 top-1/2 -translate-y-1/2 px-4 py-1.5 sm:py-2 rounded-lg bg-[#0B235B] hover:bg-blue-800 text-white text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
+                  className="absolute right-1.5 top-1/2 -translate-y-1/2 px-4 py-2 rounded-lg bg-[#0B235B] hover:bg-blue-800 text-white text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
                 >
                   {isHindi ? 'खोजें' : 'Search'}
                 </button>
               </form>
 
               {isDropdownOpen && localQuery.trim() && (
-                <div className="absolute top-full left-0 right-0 mt-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-2xl z-50 overflow-hidden text-left">
-                  <div className="px-3.5 py-2 bg-slate-50 dark:bg-slate-800 border-b border-slate-200 dark:border-slate-700 flex items-center justify-between text-xs font-semibold text-slate-600 dark:text-slate-300">
+                <div className="absolute top-full left-0 right-0 mt-2 bg-white border border-slate-200 rounded-xl shadow-2xl z-50 overflow-hidden text-left">
+                  <div className="px-3.5 py-2 bg-slate-50 border-b border-slate-200 flex items-center justify-between text-xs font-semibold text-slate-600">
                     <span>{isHindi ? `परिणाम (${liveMatches.length})` : `Matches (${liveMatches.length})`}</span>
-                    <span className="text-blue-700 dark:text-blue-400">{isHindi ? 'खोलने के लिए क्लिक करें' : 'Click to open'}</span>
+                    <span className="text-blue-700">{isHindi ? 'खोलने के लिए क्लिक करें' : 'Click to open'}</span>
                   </div>
-                  <div className="max-h-72 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
+                  <div className="max-h-72 overflow-y-auto divide-y divide-slate-100">
                     {liveMatches.length > 0 ? (
                       liveMatches.map((post) => (
                         <button
@@ -254,17 +285,17 @@ export const HeroBanner: React.FC = () => {
                             setIsDropdownOpen(false);
                             navigateToPost(post.slug);
                           }}
-                          className="w-full p-3 hover:bg-blue-50 dark:hover:bg-slate-800 text-left flex items-start justify-between gap-3 transition-colors cursor-pointer"
+                          className="w-full p-3 hover:bg-blue-50 text-left flex items-start justify-between gap-3 transition-colors cursor-pointer"
                         >
                           <div className="min-w-0 flex-1">
-                            <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 truncate">
+                            <p className="text-[11px] font-semibold text-slate-500 truncate">
                               {post.category} · {isHindi ? post.organizationHi : post.organizationEn}
                             </p>
-                            <p className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white line-clamp-1 mt-0.5">
+                            <p className="text-xs sm:text-sm font-bold text-slate-900 line-clamp-1 mt-0.5">
                               {isHindi ? post.titleHi : post.titleEn}
                             </p>
                             {post.importantDates?.applicationLastDate && (
-                              <p className="text-[11px] text-red-600 dark:text-red-400 font-medium mt-0.5 flex items-center gap-1">
+                              <p className="text-[11px] text-red-600 font-medium mt-0.5 flex items-center gap-1">
                                 <Clock className="w-3 h-3" />
                                 <span>{isHindi ? `अंतिम तिथि: ${post.importantDates.applicationLastDate}` : `Last Date: ${post.importantDates.applicationLastDate}`}</span>
                               </p>
@@ -274,7 +305,7 @@ export const HeroBanner: React.FC = () => {
                         </button>
                       ))
                     ) : (
-                      <p className="p-4 text-center text-xs text-slate-500 dark:text-slate-400">
+                      <p className="p-4 text-center text-xs text-slate-500">
                         {isHindi ? 'कोई सीधी पोस्ट नहीं मिली।' : 'No direct matches found.'}
                       </p>
                     )}
@@ -284,7 +315,7 @@ export const HeroBanner: React.FC = () => {
             </div>
 
             {/* Primary CTA Buttons */}
-            <div className="flex flex-wrap items-center justify-center sm:justify-start gap-3 pt-1">
+            <div className="flex flex-wrap items-center justify-center md:justify-start gap-2.5">
               <button
                 type="button"
                 onClick={() => navigateToCategory('latest-jobs')}
@@ -303,6 +334,24 @@ export const HeroBanner: React.FC = () => {
                 <Send className="w-4 h-4 text-yellow-300" />
                 <span>{isHindi ? 'Telegram जॉइन करें' : 'Join Telegram'}</span>
               </a>
+            </div>
+
+            {/* Compact Quick Category Access Grid (fills right space cleanly with real utility) */}
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-1">
+              {quickChips.map((chip) => {
+                const Icon = chip.icon;
+                return (
+                  <button
+                    key={chip.id}
+                    type="button"
+                    onClick={() => navigateToCategory(chip.id)}
+                    className="flex items-center gap-2 px-3 py-2 rounded-xl bg-white/[0.1] hover:bg-yellow-400 hover:text-[#071535] border border-white/15 hover:border-yellow-400 text-white text-xs font-bold transition-colors cursor-pointer text-left"
+                  >
+                    <Icon className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">{isHindi ? chip.labelHi : chip.labelEn}</span>
+                  </button>
+                );
+              })}
             </div>
           </div>
         </div>

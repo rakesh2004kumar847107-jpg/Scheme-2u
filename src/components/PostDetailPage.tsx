@@ -3,7 +3,6 @@ import {
   ArrowLeft,
   Calendar,
   Share2,
-  Bookmark,
   ExternalLink,
   FileDown,
   ShieldCheck,
@@ -16,12 +15,28 @@ import {
   FileText,
   ListChecks,
   Send,
-  MessageCircle
+  MessageCircle,
+  HelpCircle,
+  Info
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { getCategoryById } from '../data/categories';
 import { SOCIAL_LINKS } from '../data/social';
 import { formatFirestoreDate, isSafeHttpUrl } from '../types/cms';
+
+function renderInlineBold(text: string): React.ReactNode {
+  const parts = text.split(/(\*\*[^*]+\*\*)/g);
+  return parts.map((part, idx) => {
+    if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
+      return (
+        <strong key={idx} className="font-bold text-slate-900">
+          {part.slice(2, -2)}
+        </strong>
+      );
+    }
+    return <React.Fragment key={idx}>{part}</React.Fragment>;
+  });
+}
 
 function renderSafeParagraphs(text: string) {
   const blocks = text
@@ -29,23 +44,37 @@ function renderSafeParagraphs(text: string) {
     .map((line) => line.trim())
     .filter(Boolean);
   return blocks.map((line, i) => {
+    if (line.startsWith('### ')) {
+      return (
+        <h3 key={i} className="text-base font-extrabold text-slate-900 pt-2">
+          {line.slice(4)}
+        </h3>
+      );
+    }
     if (line.startsWith('## ')) {
       return (
-        <h3 key={i} className="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white pt-3">
+        <h2 key={i} className="text-lg sm:text-xl font-extrabold text-[#0B235B] pt-4 border-b border-slate-100 pb-1">
           {line.slice(3)}
-        </h3>
+        </h2>
       );
     }
     if (line.startsWith('- ') || line.startsWith('• ') || line.startsWith('* ')) {
       return (
-        <li key={i} className="ml-5 list-disc text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
-          {line.slice(2)}
+        <li key={i} className="ml-5 list-disc text-sm sm:text-[15px] text-slate-700 leading-relaxed">
+          {renderInlineBold(line.slice(2))}
         </li>
       );
     }
+    if (/^\d+\.\s+/.test(line)) {
+      return (
+        <p key={i} className="ml-2 text-sm sm:text-[15px] text-slate-700 leading-relaxed">
+          {renderInlineBold(line)}
+        </p>
+      );
+    }
     return (
-      <p key={i} className="text-sm sm:text-[15px] text-slate-700 dark:text-slate-300 leading-relaxed">
-        {line}
+      <p key={i} className="text-sm sm:text-[15px] text-slate-700 leading-relaxed">
+        {renderInlineBold(line)}
       </p>
     );
   });
@@ -59,8 +88,6 @@ export const PostDetailPage: React.FC = () => {
     navigateToCategory,
     navigateToPost,
     language,
-    isBookmarked,
-    toggleBookmark,
     showToast,
     siteSettings
   } = useApp();
@@ -69,19 +96,20 @@ export const PostDetailPage: React.FC = () => {
 
   if (activeView.type !== 'detail' && activeView.type !== 'post') return null;
 
+  // Strictly only verified & published posts are ever accessible publicly
   const post = publishedCmsPosts.find((p) => p.slug === activeView.slug);
 
   if (!post) {
     return (
       <div className="max-w-3xl mx-auto px-4 py-16 text-center space-y-4">
         <AlertCircle className="w-12 h-12 text-amber-500 mx-auto" />
-        <h1 className="text-xl font-extrabold text-slate-900 dark:text-white">
+        <h1 className="text-xl font-extrabold text-slate-900">
           {isHindi ? 'यह पोस्ट उपलब्ध नहीं है' : 'Post Not Found'}
         </h1>
-        <p className="text-sm text-slate-600 dark:text-slate-400">
+        <p className="text-sm text-slate-600">
           {isHindi
-            ? 'यह सूचना हटा दी गई है, समाप्त हो गई है, या अभी सत्यापन के लिए लंबित है।'
-            : 'This update may have expired, been archived, or is pending official verification.'}
+            ? 'यह सूचना हटा दी गई है, अप्रकाशित है, समाप्त हो गई है, या अभी सत्यापन के लिए लंबित है।'
+            : 'This update may have expired, been unpublished, or is pending official verification.'}
         </p>
         <button
           type="button"
@@ -95,15 +123,16 @@ export const PostDetailPage: React.FC = () => {
   }
 
   const categoryInfo = getCategoryById(post.category);
-  const title = (isHindi ? post.titleHi : post.titleEn) || post.titleEn;
-  const shortIntro = (isHindi ? post.shortSummaryHi : post.shortSummaryEn) || post.shortSummaryEn || '';
-  const fullContent = (isHindi ? post.fullContentHi : post.fullContentEn) || post.fullContentEn || '';
-  const org = (isHindi ? post.organizationHi : post.organizationEn) || post.organizationEn || '';
+  const title = (isHindi ? post.titleHi : post.titleEn) || post.titleHi || post.titleEn;
+  const shortIntro = (isHindi ? post.shortSummaryHi : post.shortSummaryEn) || post.shortSummaryHi || post.shortSummaryEn || '';
+  const fullContent = (isHindi ? post.fullContentHi : post.fullContentEn) || post.fullContentHi || post.fullContentEn || '';
+  const org = (isHindi ? post.organizationHi : post.organizationEn) || post.organizationHi || post.organizationEn || '';
   const publishedDate = formatFirestoreDate(post.publishedAt) || formatFirestoreDate(post.updatedAt);
+  const updatedDate = formatFirestoreDate(post.updatedAt) || publishedDate;
   const verifiedDate = post.lastVerifiedDate || '';
-  const bookmarked = isBookmarked(post.id);
 
   const featuredImg = isSafeHttpUrl(post.featuredImageUrl) ? post.featuredImageUrl! : '';
+  const imgAlt = post.imageAltText?.trim() || title;
   const applyUrl = isSafeHttpUrl(post.officialApplicationUrl) ? post.officialApplicationUrl! : '';
   const pdfUrl = isSafeHttpUrl(post.officialPdfUrl) ? post.officialPdfUrl! : '';
   const websiteUrl = isSafeHttpUrl(post.officialWebsiteUrl)
@@ -142,10 +171,13 @@ export const PostDetailPage: React.FC = () => {
 
   return (
     <article className="max-w-4xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
-      {/* Breadcrumb & Actions */}
-      <nav className="flex items-center justify-between gap-3 flex-wrap bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl px-4 py-3 text-xs">
-        <div className="flex items-center gap-1.5 flex-wrap text-slate-500 dark:text-slate-400">
-          <button type="button" onClick={navigateToHome} className="inline-flex items-center gap-1 font-bold text-slate-700 dark:text-slate-200 hover:text-blue-700 cursor-pointer">
+      {/* Breadcrumb Navigation */}
+      <nav
+        aria-label="Breadcrumb"
+        className="flex items-center justify-between gap-3 flex-wrap bg-white border border-slate-200 rounded-2xl px-4 py-3 text-xs"
+      >
+        <div className="flex items-center gap-1.5 flex-wrap text-slate-500">
+          <button type="button" onClick={navigateToHome} className="inline-flex items-center gap-1 font-bold text-slate-700 hover:text-blue-700 cursor-pointer">
             <ArrowLeft className="w-3.5 h-3.5" />
             <span>{isHindi ? 'होम' : 'Home'}</span>
           </button>
@@ -153,72 +185,59 @@ export const PostDetailPage: React.FC = () => {
           <button type="button" onClick={() => navigateToCategory(post.category)} className="hover:text-blue-700 font-medium cursor-pointer">
             {categoryInfo ? (isHindi ? categoryInfo.labelHi : categoryInfo.labelEn) : post.category}
           </button>
+          <span>/</span>
+          <span className="text-slate-700 font-semibold truncate max-w-[200px] sm:max-w-xs">{title}</span>
         </div>
-        <div className="flex items-center gap-2">
-          <button type="button" onClick={handleShare} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 font-semibold text-slate-700 dark:text-slate-200 cursor-pointer">
-            {copied ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Share2 className="w-3.5 h-3.5" />}
-            <span>{isHindi ? 'शेयर' : 'Share'}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => toggleBookmark(post.id)}
-            className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border font-semibold cursor-pointer ${
-              bookmarked
-                ? 'bg-blue-50 dark:bg-blue-950 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-800'
-                : 'border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200'
-            }`}
-          >
-            <Bookmark className="w-3.5 h-3.5" fill={bookmarked ? 'currentColor' : 'none'} />
-            <span>{bookmarked ? (isHindi ? 'सहेजा गया' : 'Saved') : (isHindi ? 'सेव' : 'Save')}</span>
-          </button>
-        </div>
+        <button type="button" onClick={handleShare} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 font-semibold text-slate-700 cursor-pointer">
+          {copied ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Share2 className="w-3.5 h-3.5" />}
+          <span>{isHindi ? 'शेयर' : 'Share'}</span>
+        </button>
       </nav>
 
       {/* Main Article Card */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-xs">
+      <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs">
         {featuredImg && (
-          <div className="aspect-[16/9] max-h-[380px] w-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
-            <img src={featuredImg} alt={title} className="w-full h-full object-cover" referrerPolicy="no-referrer" />
+          <div className="aspect-[16/9] max-h-[380px] w-full bg-slate-100 overflow-hidden">
+            <img src={featuredImg} alt={imgAlt} loading="lazy" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
           </div>
         )}
 
         <div className="p-5 sm:p-8 space-y-6">
-          {/* Header & Meta */}
-          <header className="space-y-3 border-b border-slate-200 dark:border-slate-800 pb-5">
+          <header className="space-y-3 border-b border-slate-200 pb-5">
             <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
-              <span className="px-2.5 py-1 rounded-md bg-blue-50 dark:bg-blue-950 text-blue-700 dark:text-blue-300">
+              <span className="px-2.5 py-1 rounded-md bg-blue-50 text-blue-700">
                 {categoryInfo ? (isHindi ? categoryInfo.labelHi : categoryInfo.labelEn) : post.category}
               </span>
               {post.stateScope && (
-                <span className="px-2.5 py-1 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
+                <span className="px-2.5 py-1 rounded-md bg-slate-100 text-slate-700">
                   {post.stateScope}
                 </span>
               )}
-              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300">
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-emerald-50 text-emerald-700">
                 <ShieldCheck className="w-3.5 h-3.5" />
                 <span>{isHindi ? 'आधिकारिक स्रोत सत्यापित' : 'Source Verified'}</span>
               </span>
             </div>
 
-            <h1 className="text-xl sm:text-2xl md:text-3xl font-extrabold text-slate-900 dark:text-white leading-tight tracking-tight">
+            <h1 className="text-xl sm:text-2xl md:text-3xl font-extrabold text-slate-900 leading-tight tracking-tight">
               {title}
             </h1>
 
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-slate-500 dark:text-slate-400">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-slate-500">
               {org && (
-                <span className="inline-flex items-center gap-1 font-semibold text-slate-700 dark:text-slate-300">
+                <span className="inline-flex items-center gap-1 font-semibold text-slate-700">
                   <Building2 className="w-3.5 h-3.5" />
                   <span>{org}</span>
                 </span>
               )}
-              {publishedDate && (
+              {updatedDate && (
                 <span className="inline-flex items-center gap-1">
                   <Calendar className="w-3.5 h-3.5" />
-                  <span>{isHindi ? `प्रकाशित: ${publishedDate}` : `Published: ${publishedDate}`}</span>
+                  <span>{isHindi ? `अपडेट: ${updatedDate}` : `Last Updated: ${updatedDate}`}</span>
                 </span>
               )}
               {verifiedDate && (
-                <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-medium">
+                <span className="inline-flex items-center gap-1 text-emerald-700 font-semibold">
                   <ShieldCheck className="w-3.5 h-3.5" />
                   <span>{isHindi ? `सत्यापित: ${verifiedDate}` : `Last Verified: ${verifiedDate}`}</span>
                 </span>
@@ -226,76 +245,60 @@ export const PostDetailPage: React.FC = () => {
             </div>
           </header>
 
-          {/* Short Intro */}
           {shortIntro && (
-            <p className="text-sm sm:text-base font-medium text-slate-800 dark:text-slate-200 bg-slate-50 dark:bg-slate-800/60 border-l-4 border-[#0B235B] dark:border-yellow-400 p-4 rounded-r-xl leading-relaxed">
+            <p className="text-sm sm:text-base font-medium text-slate-800 bg-slate-50 border-l-4 border-[#0B235B] p-4 rounded-r-xl leading-relaxed">
               {shortIntro}
             </p>
           )}
 
-          {/* Quick Key Metrics (only populated fields) */}
           {(post.totalVacancies || post.salaryPayScale || post.advertisementNumber) && (
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               {post.totalVacancies && (
-                <div className="p-3.5 rounded-xl bg-blue-50/70 dark:bg-blue-950/40 border border-blue-100 dark:border-blue-900">
-                  <p className="text-[11px] font-bold text-blue-700 dark:text-blue-300 flex items-center gap-1">
+                <div className="p-3.5 rounded-xl bg-blue-50/70 border border-blue-100">
+                  <p className="text-[11px] font-bold text-blue-700 flex items-center gap-1">
                     <Users className="w-3.5 h-3.5" />
                     <span>{isHindi ? 'कुल पद / लाभ' : 'Total Vacancies / Benefit'}</span>
                   </p>
-                  <p className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white mt-1">
-                    {post.totalVacancies}
-                  </p>
+                  <p className="text-sm sm:text-base font-extrabold text-slate-900 mt-1">{post.totalVacancies}</p>
                 </div>
               )}
               {post.salaryPayScale && (
-                <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
-                  <p className="text-[11px] font-bold text-slate-600 dark:text-slate-400">
+                <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+                  <p className="text-[11px] font-bold text-slate-600">
                     {isHindi ? 'वेतनमान / राशि' : 'Salary / Amount'}
                   </p>
-                  <p className="text-sm font-bold text-slate-900 dark:text-white mt-1">
-                    {post.salaryPayScale}
-                  </p>
+                  <p className="text-sm font-bold text-slate-900 mt-1">{post.salaryPayScale}</p>
                 </div>
               )}
               {post.advertisementNumber && (
-                <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
-                  <p className="text-[11px] font-bold text-slate-600 dark:text-slate-400">
+                <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+                  <p className="text-[11px] font-bold text-slate-600">
                     {isHindi ? 'विज्ञापन संख्या' : 'Advt. / Notice No.'}
                   </p>
-                  <p className="text-sm font-bold text-slate-900 dark:text-white mt-1">
-                    {post.advertisementNumber}
-                  </p>
+                  <p className="text-sm font-bold text-slate-900 mt-1">{post.advertisementNumber}</p>
                 </div>
               )}
             </div>
           )}
 
-          {/* Full Details */}
+          {/* Full Article Body (renders safe React H2/H3/bold/list elements) */}
           {fullContent && (
-            <section className="space-y-2.5">
-              <h2 className="text-lg font-extrabold text-[#0B235B] dark:text-yellow-400">
-                {isHindi ? 'विस्तृत जानकारी' : 'Full Details'}
-              </h2>
-              <div className="space-y-2.5">{renderSafeParagraphs(fullContent)}</div>
-            </section>
+            <section className="space-y-2.5">{renderSafeParagraphs(fullContent)}</section>
           )}
 
-          {/* Important Dates */}
           {dateRows.length > 0 && (
             <section className="space-y-3">
-              <h2 className="text-lg font-extrabold text-[#0B235B] dark:text-yellow-400 flex items-center gap-2">
+              <h2 className="text-lg font-extrabold text-[#0B235B] flex items-center gap-2">
                 <Calendar className="w-5 h-5" />
                 <span>{isHindi ? 'महत्वपूर्ण तिथियां' : 'Important Dates'}</span>
               </h2>
-              <div className="overflow-x-auto border border-slate-200 dark:border-slate-800 rounded-xl">
+              <div className="overflow-x-auto border border-slate-200 rounded-xl">
                 <table className="w-full text-sm text-left">
-                  <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                  <tbody className="divide-y divide-slate-200">
                     {dateRows.map((row) => (
-                      <tr key={row.label} className="bg-white dark:bg-slate-900">
-                        <td className="px-4 py-3 font-semibold text-slate-700 dark:text-slate-300 w-1/2">
-                          {row.label}
-                        </td>
-                        <td className={`px-4 py-3 font-bold ${row.highlight ? 'text-red-600 dark:text-red-400' : 'text-slate-900 dark:text-white'}`}>
+                      <tr key={row.label} className="bg-white">
+                        <td className="px-4 py-3 font-semibold text-slate-700 w-1/2">{row.label}</td>
+                        <td className={`px-4 py-3 font-bold ${row.highlight ? 'text-red-600' : 'text-slate-900'}`}>
                           {row.value}
                         </td>
                       </tr>
@@ -306,25 +309,24 @@ export const PostDetailPage: React.FC = () => {
             </section>
           )}
 
-          {/* Eligibility & Age Limit */}
           {(post.eligibility || post.ageLimit) && (
             <section className="space-y-3">
-              <h2 className="text-lg font-extrabold text-[#0B235B] dark:text-yellow-400 flex items-center gap-2">
+              <h2 className="text-lg font-extrabold text-[#0B235B] flex items-center gap-2">
                 <GraduationCap className="w-5 h-5" />
                 <span>{isHindi ? 'पात्रता एवं आयु सीमा' : 'Eligibility & Age Limit'}</span>
               </h2>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {post.eligibility && (
-                  <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 space-y-2">
-                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                      {isHindi ? 'योग्यता (Eligibility)' : 'Eligibility Criteria'}
+                  <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                    <h3 className="text-sm font-bold text-slate-900">
+                      {isHindi ? 'शैक्षणिक योग्यता (Eligibility)' : 'Eligibility Criteria'}
                     </h3>
                     <div className="space-y-1.5">{renderSafeParagraphs(post.eligibility)}</div>
                   </div>
                 )}
                 {post.ageLimit && (
-                  <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 space-y-2">
-                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                  <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                    <h3 className="text-sm font-bold text-slate-900">
                       {isHindi ? 'आयु सीमा (Age Limit)' : 'Age Limit'}
                     </h3>
                     <div className="space-y-1.5">{renderSafeParagraphs(post.ageLimit)}</div>
@@ -334,59 +336,66 @@ export const PostDetailPage: React.FC = () => {
             </section>
           )}
 
-          {/* Application Fee */}
           {post.applicationFee && (
             <section className="space-y-2.5">
-              <h2 className="text-lg font-extrabold text-[#0B235B] dark:text-yellow-400 flex items-center gap-2">
+              <h2 className="text-lg font-extrabold text-[#0B235B] flex items-center gap-2">
                 <CreditCard className="w-5 h-5" />
                 <span>{isHindi ? 'आवेदन शुल्क' : 'Application Fee'}</span>
               </h2>
-              <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 space-y-1.5">
+              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5">
                 {renderSafeParagraphs(post.applicationFee)}
               </div>
             </section>
           )}
 
-          {/* Required Documents */}
           {post.requiredDocuments && (
             <section className="space-y-2.5">
-              <h2 className="text-lg font-extrabold text-[#0B235B] dark:text-yellow-400 flex items-center gap-2">
+              <h2 className="text-lg font-extrabold text-[#0B235B] flex items-center gap-2">
                 <FileText className="w-5 h-5" />
                 <span>{isHindi ? 'आवश्यक दस्तावेज' : 'Required Documents'}</span>
               </h2>
-              <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 space-y-1.5">
+              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5">
                 {renderSafeParagraphs(post.requiredDocuments)}
               </div>
             </section>
           )}
 
-          {/* How to Apply */}
+          {post.selectionProcess && (
+            <section className="space-y-2.5">
+              <h2 className="text-lg font-extrabold text-[#0B235B]">
+                {isHindi ? 'चयन प्रक्रिया' : 'Selection Process'}
+              </h2>
+              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5">
+                {renderSafeParagraphs(post.selectionProcess)}
+              </div>
+            </section>
+          )}
+
           {post.howToApply && (
             <section className="space-y-2.5">
-              <h2 className="text-lg font-extrabold text-[#0B235B] dark:text-yellow-400 flex items-center gap-2">
+              <h2 className="text-lg font-extrabold text-[#0B235B] flex items-center gap-2">
                 <ListChecks className="w-5 h-5" />
                 <span>{isHindi ? 'आवेदन कैसे करें' : 'How to Apply'}</span>
               </h2>
-              <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 space-y-1.5">
+              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5">
                 {renderSafeParagraphs(post.howToApply)}
               </div>
             </section>
           )}
 
-          {/* Important Instructions */}
           {post.importantInstructions && (
-            <section className="p-4 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 space-y-1.5">
-              <h2 className="text-sm font-extrabold text-amber-900 dark:text-amber-200">
+            <section className="p-4 rounded-xl bg-amber-50 border border-amber-200 space-y-1.5">
+              <h2 className="text-sm font-extrabold text-amber-900">
                 {isHindi ? 'महत्वपूर्ण निर्देश' : 'Important Instructions'}
               </h2>
               {renderSafeParagraphs(post.importantInstructions)}
             </section>
           )}
 
-          {/* Official Action Links */}
-          {(applyUrl || pdfUrl || websiteUrl) && (
+          {/* Official Links */}
+          {(applyUrl || pdfUrl || websiteUrl || sourceUrl) && (
             <section className="space-y-3 pt-2">
-              <h2 className="text-lg font-extrabold text-[#0B235B] dark:text-yellow-400">
+              <h2 className="text-lg font-extrabold text-[#0B235B]">
                 {isHindi ? 'महत्वपूर्ण आधिकारिक लिंक' : 'Important Official Links'}
               </h2>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -425,9 +434,9 @@ export const PostDetailPage: React.FC = () => {
                 )}
               </div>
               {sourceUrl && (
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  {isHindi ? 'सत्यापित आधिकारिक स्रोत: ' : 'Verified Official Source: '}
-                  <a href={sourceUrl} target="_blank" rel="noopener noreferrer" className="text-blue-700 dark:text-blue-400 font-semibold hover:underline">
+                <p className="text-xs text-slate-600 pt-1">
+                  <strong>{isHindi ? 'आधिकारिक स्रोत: ' : 'Official Source: '}</strong>
+                  <a href={sourceUrl} target="_blank" rel="noopener noreferrer" className="text-blue-700 font-semibold hover:underline break-all">
                     {post.officialSourceName || sourceUrl}
                   </a>
                 </p>
@@ -435,33 +444,47 @@ export const PostDetailPage: React.FC = () => {
             </section>
           )}
 
-          {/* Share & Community Links */}
-          <section className="pt-4 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+          {/* FAQs */}
+          {Array.isArray(post.faqs) && post.faqs.length > 0 && (
+            <section className="space-y-3 pt-2">
+              <h2 className="text-lg font-extrabold text-[#0B235B] flex items-center gap-2">
+                <HelpCircle className="w-5 h-5" />
+                <span>{isHindi ? 'अक्सर पूछे जाने वाले प्रश्न (FAQ)' : 'Frequently Asked Questions'}</span>
+              </h2>
+              <div className="space-y-2.5">
+                {post.faqs.map((faq, idx) => (
+                  <div key={idx} className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
+                    <h3 className="text-sm font-bold text-slate-900">{faq.q}</h3>
+                    <p className="text-sm text-slate-700 leading-relaxed">{faq.a}</p>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {/* Important Transparency Disclaimer */}
+          <section className="p-4 rounded-xl bg-slate-50 border border-slate-200 flex items-start gap-2.5 text-xs text-slate-600">
+            <Info className="w-4 h-4 shrink-0 mt-0.5 text-[#0B235B]" />
+            <p>
+              {isHindi
+                ? 'अस्वीकरण: Scheme 2U एक स्वतंत्र सूचना पोर्टल है और किसी भी सरकारी विभाग से संबद्ध नहीं है। ऑनलाइन आवेदन करने या शुल्क भुगतान करने से पहले कृपया ऊपर दिए गए आधिकारिक स्रोत/नोटिफिकेशन PDF की जांच अवश्य करें।'
+                : 'Disclaimer: Scheme 2U is an independent informational portal and is not affiliated with any government ministry or department. Always confirm final details directly from the official source / notification PDF above before applying.'}
+            </p>
+          </section>
+
+          {/* Community & Share */}
+          <section className="pt-4 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap gap-2">
-              <a
-                href={telegramUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold"
-              >
+              <a href={telegramUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold">
                 <Send className="w-3.5 h-3.5" />
                 <span>{isHindi ? 'Telegram जॉइन करें' : 'Join Telegram'}</span>
               </a>
-              <a
-                href={whatsappUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"
-              >
+              <a href={whatsappUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">
                 <MessageCircle className="w-3.5 h-3.5" />
                 <span>{isHindi ? 'WhatsApp चैनल' : 'WhatsApp Channel'}</span>
               </a>
             </div>
-            <button
-              type="button"
-              onClick={handleShare}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 text-xs font-bold cursor-pointer"
-            >
+            <button type="button" onClick={handleShare} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold cursor-pointer">
               {copied ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Share2 className="w-3.5 h-3.5" />}
               <span>{isHindi ? 'पोस्ट शेयर करें' : 'Share This Post'}</span>
             </button>
@@ -471,8 +494,8 @@ export const PostDetailPage: React.FC = () => {
 
       {/* Related Posts */}
       {relatedPosts.length > 0 && (
-        <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 space-y-4">
-          <h2 className="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white">
+        <section className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4">
+          <h2 className="text-base sm:text-lg font-extrabold text-slate-900">
             {isHindi ? 'संबंधित अपडेट्स' : 'Related Posts'}
           </h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -481,13 +504,11 @@ export const PostDetailPage: React.FC = () => {
                 key={rel.id}
                 type="button"
                 onClick={() => navigateToPost(rel.slug)}
-                className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 hover:border-blue-600 text-left transition-colors cursor-pointer"
+                className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 hover:border-blue-600 text-left transition-colors cursor-pointer"
               >
-                <p className="text-[11px] font-bold text-blue-700 dark:text-blue-400">
-                  {rel.category}
-                </p>
-                <p className="text-sm font-bold text-slate-900 dark:text-white line-clamp-2 mt-0.5">
-                  {(isHindi ? rel.titleHi : rel.titleEn) || rel.titleEn}
+                <p className="text-[11px] font-bold text-blue-700">{rel.category}</p>
+                <p className="text-sm font-bold text-slate-900 line-clamp-2 mt-0.5">
+                  {(isHindi ? rel.titleHi : rel.titleEn) || rel.titleHi || rel.titleEn}
                 </p>
               </button>
             ))}
