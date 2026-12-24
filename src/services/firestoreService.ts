@@ -53,7 +53,197 @@ function sanitizeString(val: unknown, maxLen: number): string {
 function sanitizeOptionalUrl(val?: string | null): string {
   const trimmed = (val || '').trim();
   if (!trimmed) return '';
-  return isSafeHttpUrl(trimmed) ? trimmed.slice(0, 1000) : '';
+  if (!isSafeHttpUrl(trimmed)) return '';
+  try {
+    const normalized = new URL(trimmed).href;
+    if (normalized.length > 1000 || /\s/.test(normalized)) return '';
+    return normalized;
+  } catch {
+    return '';
+  }
+}
+
+export function getSafeFirestoreErrorMessage(
+  err: unknown,
+  context: 'save-draft' | 'general' = 'general'
+): string {
+  const rawMessage = err instanceof Error ? err.message : String(err || '');
+  let innerError = rawMessage;
+  try {
+    const parsed = JSON.parse(rawMessage) as { error?: unknown };
+    if (parsed && typeof parsed.error === 'string') {
+      innerError = parsed.error;
+    }
+  } catch {
+    // plain error string
+  }
+
+  const lower = innerError.toLowerCase();
+
+  if (
+    lower.includes('sign-in required') ||
+    lower.includes('unauthenticated') ||
+    lower.includes('auth/user-token-expired') ||
+    lower.includes('not signed in')
+  ) {
+    return 'ड्राफ्ट सेव करने के लिए कृपया अपने अधिकृत एडमिन खाते से फिर से लॉगिन करें।';
+  }
+
+  if (
+    lower.includes('missing or insufficient permissions') ||
+    lower.includes('permission-denied') ||
+    lower.includes('permission_denied') ||
+    lower.includes('insufficient permissions')
+  ) {
+    return 'आपके खाते के लिए ड्राफ्ट सेव करने की Admin permission उपलब्ध नहीं है, या Firestore सुरक्षा नियम इस अनुरोध को रोक रहे हैं। कृपया अधिकृत Master Admin खाते से लॉगिन करके फिर प्रयास करें।';
+  }
+
+  if (lower.includes('quota exceeded') || lower.includes('resource-exhausted')) {
+    return 'Firestore की दैनिक उपयोग सीमा समाप्त हो गई है। कृपया कल (Midnight Pacific के बाद) पुनः प्रयास करें।';
+  }
+
+  if (lower.includes('post title is required')) {
+    return 'ड्राफ्ट सेव करने के लिए पोस्ट का शीर्षक (Title) आवश्यक है।';
+  }
+
+  if (lower.includes('must be manually verified')) {
+    return 'पब्लिश करने से पहले पोस्ट को एडमिन द्वारा मैन्युअली Verify करना अनिवार्य है।';
+  }
+
+  if (lower.includes('valid official source url')) {
+    return 'पब्लिश करने से पहले मान्य आधिकारिक स्रोत URL (https://...) आवश्यक है।';
+  }
+
+  if (
+    lower.includes('offline') ||
+    lower.includes('unavailable') ||
+    lower.includes('network') ||
+    lower.includes('failed to fetch')
+  ) {
+    return 'Firestore सर्वर से कनेक्शन नहीं हो पाया। कृपया इंटरनेट कनेक्शन जाँचकर पुनः प्रयास करें।';
+  }
+
+  return context === 'save-draft'
+    ? 'ड्राफ्ट Firestore में सेव नहीं हो सका। कृपया एडमिन लॉगिन और नेटवर्क जाँचकर पुनः प्रयास करें।'
+    : 'यह कार्य पूरा नहीं हो सका। कृपया थोड़ी देर बाद पुनः प्रयास करें।';
+}
+
+export async function runDraftPermissionDiagnosis(
+  draftInput?: Partial<CmsPost>
+): Promise<{ code: string; messageHi: string }> {
+  const user = auth.currentUser;
+  if (!user) {
+    return {
+      code: 'NO_AUTH_USER',
+      messageHi: 'ड्राफ्ट सेव करने के लिए आपका लॉगिन सत्र सक्रिय नहीं है। कृपया फिर से एडमिन लॉगिन करें। (कोड: NO_AUTH_USER)'
+    };
+  }
+  try {
+    const idToken = await user.getIdToken();
+    const validatedPayload = draftInput ? buildValidatedPostPayload(draftInput) : null;
+    const safeCopy: Record<string, unknown> | null = validatedPayload
+      ? { ...validatedPayload }
+      : null;
+    if (safeCopy) {
+      delete safeCopy.createdAt;
+      delete safeCopy.updatedAt;
+    }
+
+    const resp = await fetch('/api/admin/diagnose-draft-permission', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${idToken}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ draftPayload: safeCopy })
+    });
+
+    if (!resp.ok) {
+      return {
+        code: `DIAG_HTTP_${resp.status}`,
+        messageHi:
+          resp.status === 401
+            ? 'आपका लॉगिन सत्र समाप्त या अमान्य हो गया है। कृपया फिर से एडमिन लॉगिन करें। (कोड: TOKEN_INVALID)'
+            : 'आपके खाते के लिए ड्राफ्ट सेव करने की Admin permission उपलब्ध नहीं है। (कोड: DIAG_FAILED)'
+      };
+    }
+
+    const data = (await resp.json()) as {
+      diagnosis?: {
+        code?: string;
+        emailVerified?: boolean;
+        emailMatchesBootstrap?: boolean;
+        adminUserDocExists?: boolean;
+        adminUserRole?: string;
+        postsAdminListStatus?: number;
+        postsAdminListAllowed?: boolean;
+        minimalCreateStatus?: number;
+        minimalCreateAllowed?: boolean;
+        minimalCreateError?: string;
+        fullCreateStatus?: number;
+        fullCreateAllowed?: boolean | null;
+        fullCreateError?: string;
+        localRuleIssues?: string[];
+      };
+    };
+
+    const diag = data?.diagnosis;
+    const code = diag?.code || 'UNKNOWN';
+    const issues = Array.isArray(diag?.localRuleIssues) ? diag.localRuleIssues : [];
+
+    switch (code) {
+      case 'EMAIL_NOT_VERIFIED':
+        return {
+          code,
+          messageHi: 'आपके Google खाते का ईमेल सत्यापित (email_verified) नहीं है। कृपया सत्यापित Google खाते से लॉगिन करें। (कोड: EMAIL_NOT_VERIFIED)'
+        };
+      case 'NOT_ADMIN_ACCOUNT':
+        return {
+          code,
+          messageHi: 'आपके खाते के लिए adminUsers अनुमति रिकॉर्ड मौजूद नहीं है, इसलिए Admin permission उपलब्ध नहीं है। (कोड: NOT_ADMIN_ACCOUNT)'
+        };
+      case 'ADMIN_ROLE_MISMATCH':
+        return {
+          code,
+          messageHi: "आपके adminUsers रिकॉर्ड में role 'master_admin' नहीं है। (कोड: ADMIN_ROLE_MISMATCH)"
+        };
+      case 'ADMIN_LIST_DENIED':
+        return {
+          code,
+          messageHi: `Admin पहचान मिली (${diag?.emailMatchesBootstrap ? 'Bootstrap' : 'adminUsers'}), लेकिन Firestore Rules ने posts की Admin जाँच रोकी है। (कोड: ADMIN_LIST_DENIED | HTTP ${diag?.postsAdminListStatus || '?'})`
+        };
+      case 'MINIMAL_CREATE_DENIED': {
+        const detail = diag?.minimalCreateError ? ` | ${diag.minimalCreateError}` : '';
+        return {
+          code,
+          messageHi: `Admin पहचान और posts read सही हैं, लेकिन न्यूनतम ड्राफ्ट लेखन भी Firestore Rules द्वारा रोका गया। (कोड: MINIMAL_CREATE_DENIED | HTTP ${diag?.minimalCreateStatus || '?'}${detail})`
+        };
+      }
+      case 'FULL_PAYLOAD_REJECTED': {
+        const hint = issues.length > 0 ? ` [${issues.join(', ')}]` : '';
+        const detail = diag?.fullCreateError ? ` | ${diag.fullCreateError}` : '';
+        return {
+          code,
+          messageHi: `आपकी Master Admin permission बिल्कुल सही काम कर रही है! केवल पूरे AI ड्राफ्ट के किसी फ़ील्ड या नियम जाँच के कारण सेव रुका है${hint}। (कोड: FULL_PAYLOAD_REJECTED | HTTP ${diag?.fullCreateStatus || '?'}${detail})`
+        };
+      }
+      case 'PERMISSIONS_OK':
+        return {
+          code,
+          messageHi: 'लाइव Firestore Permission जाँच सफल रही — न्यूनतम और पूर्ण ड्राफ्ट दोनों की अनुमति है। कृपया Save Draft दोबारा प्रयास करें। (कोड: PERMISSIONS_OK)'
+        };
+      default:
+        return {
+          code,
+          messageHi: `आपके खाते के लिए ड्राफ्ट सेव की अनुमति नहीं मिल सकी। (कोड: ${code})`
+        };
+    }
+  } catch {
+    return {
+      code: 'DIAG_UNAVAILABLE',
+      messageHi: 'आपके खाते के लिए ड्राफ्ट सेव करने की Admin permission उपलब्ध नहीं है, या Firestore सुरक्षा नियम इसे रोक रहे हैं।'
+    };
+  }
 }
 
 function makeDocIdFromSlug(slug: string): string {
@@ -63,15 +253,16 @@ function makeDocIdFromSlug(slug: string): string {
 }
 
 export async function checkIsMasterAdmin(uid: string, email?: string | null, emailVerified?: boolean): Promise<boolean> {
-  if (emailVerified && email && email.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL.toLowerCase()) {
+  const normalizedEmail = (email || '').trim().toLowerCase();
+  if (emailVerified && normalizedEmail && normalizedEmail === BOOTSTRAP_ADMIN_EMAIL.trim().toLowerCase()) {
     try {
       const adminRef = doc(db, 'adminUsers', uid);
       const existing = await getDoc(adminRef);
       if (!existing.exists()) {
         await setDoc(adminRef, {
           uid,
-          email: email.toLowerCase(),
-          displayName: auth.currentUser?.displayName || 'Master Admin',
+          email: normalizedEmail,
+          displayName: sanitizeString(auth.currentUser?.displayName || 'Master Admin', 120) || 'Master Admin',
           role: 'master_admin',
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp()
@@ -145,7 +336,7 @@ export async function logAdminActivity(
     await addDoc(collection(db, 'activityLogs'), {
       action: sanitizeString(action, 60) || 'UPDATE',
       entityType: sanitizeString(entityType, 60) || 'post',
-      entityId: entityId ? sanitizeString(entityId, 128) : undefined,
+      ...(entityId ? { entityId: sanitizeString(entityId, 128) } : {}),
       summary: sanitizeString(summary, 500) || action,
       actorUid: user.uid,
       actorEmail: user.email || '',
@@ -389,11 +580,9 @@ export async function createCmsPost(input: Partial<CmsPost>): Promise<string> {
 export async function updateCmsPost(id: string, input: Partial<CmsPost>, existing: CmsPost): Promise<void> {
   const payload = buildValidatedPostPayload(input, existing);
   try {
-    await updateDoc(doc(db, 'posts', id), {
-      ...payload,
-      createdBy: existing.createdBy,
-      createdAt: existing.createdAt
-    });
+    // Omit createdBy/createdAt on update so Firestore preserves original immutable values
+    // even when editing a newly created draft before a server refresh completes.
+    await updateDoc(doc(db, 'posts', id), payload);
     await logAdminActivity(
       payload.publicationStatus === 'published' ? 'PUBLISH_POST' : payload.publicationStatus === 'unpublished' ? 'UNPUBLISH_POST' : 'UPDATE_POST',
       'post',
@@ -456,21 +645,183 @@ export async function saveSiteSettings(settings: Partial<SiteSettings>): Promise
 }
 
 const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
+const IMAGE_EXT_TO_MIME: Record<string, string> = {
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  png: 'image/png',
+  webp: 'image/webp'
+};
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 const MAX_PDF_BYTES = 10 * 1024 * 1024;
 
-export async function uploadPostAsset(file: File, kind: 'image' | 'pdf'): Promise<string> {
-  if (!auth.currentUser) {
-    throw new Error('Please sign in as Master Admin before uploading files.');
+export interface SafeStorageError {
+  code: string;
+  messageHi: string;
+}
+
+export function resolveValidatedImageMime(file: {
+  name: string;
+  type: string;
+  size: number;
+}): string {
+  if (!Number.isFinite(file.size) || file.size <= 0) {
+    throw new Error('चयनित छवि फ़ाइल खाली है। कृपया वैध JPG, PNG या WebP फ़ाइल चुनें।');
+  }
+  if (file.size > MAX_IMAGE_BYTES) {
+    throw new Error('छवि फ़ाइल का आकार 5 MB या उससे कम होना चाहिए।');
   }
 
+  const rawMime = (file.type || '').trim().toLowerCase();
+  const extMatch = (file.name || '').trim().toLowerCase().match(/\.([a-z0-9]+)$/);
+  const ext = extMatch ? extMatch[1] : '';
+
+  if (rawMime) {
+    if (!ALLOWED_IMAGE_TYPES.includes(rawMime)) {
+      throw new Error('केवल JPG, JPEG, PNG या WebP छवि फ़ाइलें ही अपलोड की जा सकती हैं।');
+    }
+    return rawMime === 'image/jpg' ? 'image/jpeg' : rawMime;
+  }
+
+  const fallbackMime = IMAGE_EXT_TO_MIME[ext];
+  if (!fallbackMime) {
+    throw new Error('केवल JPG, JPEG, PNG या WebP छवि फ़ाइलें ही अपलोड की जा सकती हैं।');
+  }
+  return fallbackMime;
+}
+
+export function getSafeStorageErrorMessage(err: unknown): SafeStorageError {
+  const obj = err as {
+    code?: unknown;
+    message?: unknown;
+    status?: unknown;
+    status_?: unknown;
+    serverResponse?: unknown;
+    customData?: { serverResponse?: unknown };
+  };
+
+  const rawCode = typeof obj?.code === 'string' ? obj.code.trim().toLowerCase() : '';
+  const rawMessage = err instanceof Error ? err.message : typeof obj?.message === 'string' ? obj.message : '';
+  const rawServer =
+    typeof obj?.customData?.serverResponse === 'string'
+      ? obj.customData.serverResponse
+      : typeof obj?.serverResponse === 'string'
+      ? obj.serverResponse
+      : '';
+  const httpStatus =
+    typeof obj?.status === 'number'
+      ? obj.status
+      : typeof obj?.status_ === 'number'
+      ? obj.status_
+      : undefined;
+
+  const lower = `${rawMessage} ${rawServer}`.toLowerCase();
+
+  // Preserve safe pre-upload validation messages
+  if (!rawCode && rawMessage) {
+    if (
+      rawMessage.includes('5 MB') ||
+      rawMessage.includes('JPG') ||
+      rawMessage.includes('खाली है') ||
+      rawMessage.includes('Master Admin') ||
+      rawMessage.includes('HTTPS URL') ||
+      rawMessage.includes('लॉगिन')
+    ) {
+      return { code: 'validation', messageHi: rawMessage };
+    }
+  }
+
+  if (rawCode === 'storage/unauthenticated') {
+    return {
+      code: 'storage/unauthenticated',
+      messageHi: 'छवि अपलोड करने के लिए कृपया अपने अधिकृत Master Admin खाते से फिर से लॉगिन करें।'
+    };
+  }
+
+  if (rawCode === 'storage/unauthorized' || httpStatus === 403) {
+    return {
+      code: 'storage/unauthorized',
+      messageHi:
+        'Firebase Storage पर अपलोड की अनुमति नहीं है (storage/unauthorized)। कृपया जाँचें कि आप Master Admin खाते से लॉगिन हैं और Firebase Storage Security Rules प्रकाशित हैं।'
+    };
+  }
+
+  if (
+    rawCode === 'storage/bucket-not-found' ||
+    (rawCode === 'storage/unknown' &&
+      (httpStatus === 404 ||
+        lower.includes('bucket does not exist') ||
+        lower.includes('"code": 404') ||
+        lower.includes('"code":404') ||
+        lower.includes('not found')))
+  ) {
+    return {
+      code: 'storage/bucket-not-found',
+      messageHi:
+        'Firebase Storage Bucket उपलब्ध नहीं है या अभी Enable नहीं है। कृपया Firebase Console → Storage में जाकर Storage Enable करें (तब तक आप नीचे सीधा HTTPS Image URL पेस्ट कर सकते हैं)।'
+    };
+  }
+
+  if (rawCode === 'storage/quota-exceeded' || httpStatus === 402) {
+    return {
+      code: 'storage/quota-exceeded',
+      messageHi: 'Firebase Storage की सीमा (quota) समाप्त हो गई है। कृपया Firebase Console में Usage जाँचें।'
+    };
+  }
+
+  if (rawCode === 'storage/retry-limit-exceeded') {
+    return {
+      code: 'storage/retry-limit-exceeded',
+      messageHi:
+        'बार-बार प्रयास करने पर भी Firebase Storage पर अपलोड पूरा नहीं हो सका (storage/retry-limit-exceeded)। कृपया इंटरनेट जाँचकर दोबारा प्रयास करें।'
+    };
+  }
+
+  if (rawCode === 'storage/canceled') {
+    return {
+      code: 'storage/canceled',
+      messageHi: 'छवि अपलोड रद्द कर दिया गया।'
+    };
+  }
+
+  if (
+    lower.includes('network') ||
+    lower.includes('fetch failed') ||
+    lower.includes('failed to fetch') ||
+    lower.includes('offline') ||
+    lower.includes('timeout') ||
+    lower.includes('econnreset')
+  ) {
+    return {
+      code: 'network-error',
+      messageHi: 'इंटरनेट या नेटवर्क समस्या के कारण छवि अपलोड नहीं हो सकी। कृपया कनेक्शन जाँचकर दोबारा प्रयास करें।'
+    };
+  }
+
+  if (rawCode === 'storage/unknown') {
+    return {
+      code: 'storage/unknown',
+      messageHi:
+        'Firebase Storage से अज्ञात त्रुटि आई (storage/unknown)। कृपया जाँचें कि Firebase Console में Storage Enabled है, Storage Rules सही हैं और इंटरनेट सक्रिय है।'
+    };
+  }
+
+  return {
+    code: rawCode || 'storage/unknown',
+    messageHi: 'छवि अपलोड नहीं हो सकी। कृपया कुछ देर बाद पुनः प्रयास करें या सीधा HTTPS Image URL पेस्ट करें।'
+  };
+}
+
+export async function uploadPostAsset(file: File, kind: 'image' | 'pdf'): Promise<string> {
+  if (!auth.currentUser) {
+    throw Object.assign(
+      new Error('Please sign in as Master Admin before uploading files.'),
+      { code: 'storage/unauthenticated' }
+    );
+  }
+
+  let contentType = file.type;
   if (kind === 'image') {
-    if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
-      throw new Error('Only JPG, PNG, or WebP images are allowed.');
-    }
-    if (file.size > MAX_IMAGE_BYTES) {
-      throw new Error('Image size must be 5 MB or smaller.');
-    }
+    contentType = resolveValidatedImageMime(file);
   } else {
     if (file.type !== 'application/pdf') {
       throw new Error('Only official PDF files (application/pdf) are allowed.');
@@ -480,9 +831,17 @@ export async function uploadPostAsset(file: File, kind: 'image' | 'pdf'): Promis
     }
   }
 
-  const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '-').slice(0, 80);
+  const safeName = (file.name || `${kind}-${Date.now()}`)
+    .replace(/[^a-zA-Z0-9._-]/g, '-')
+    .replace(/-+/g, '-')
+    .slice(0, 80);
   const folder = kind === 'image' ? 'posts/images' : 'posts/pdfs';
   const objectRef = ref(storage, `${folder}/${Date.now()}-${safeName}`);
-  const snapshot = await uploadBytes(objectRef, file, { contentType: file.type });
-  return getDownloadURL(snapshot.ref);
+  const snapshot = await uploadBytes(objectRef, file, { contentType });
+  const downloadUrl = await getDownloadURL(snapshot.ref);
+
+  if (kind === 'image' && (!downloadUrl || !downloadUrl.startsWith('https://'))) {
+    throw new Error('अपलोड के बाद वैध HTTPS URL प्राप्त नहीं हुआ। कृपया पुनः प्रयास करें।');
+  }
+  return downloadUrl;
 }

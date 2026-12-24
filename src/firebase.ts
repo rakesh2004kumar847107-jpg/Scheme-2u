@@ -71,7 +71,11 @@ export function handleFirestoreError(
     operationType,
     path
   };
-  console.error('Firestore Error:', JSON.stringify(errInfo));
+  console.error('Firestore Error:', {
+    operationType,
+    path,
+    error: errInfo.error
+  });
   throw new Error(JSON.stringify(errInfo));
 }
 

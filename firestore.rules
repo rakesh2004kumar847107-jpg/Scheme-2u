@@ -24,15 +24,19 @@ service cloud.firestore {
 
     function isMasterAdmin() {
       return isBootstrapAdmin()
-        || (isSignedIn() && exists(/databases/$(database)/documents/adminUsers/$(request.auth.uid)));
+        || (isSignedIn()
+          && exists(/databases/$(database)/documents/adminUsers/$(request.auth.uid))
+          && get(/databases/$(database)/documents/adminUsers/$(request.auth.uid)).data.role == 'master_admin');
     }
 
     function isOptionalString(data, field, maxLen) {
-      return !(field in data) || data[field] == null || (data[field] is string && data[field].size() <= maxLen);
+      let v = data.get(field, '');
+      return v == null || (v is string && v.size() <= maxLen);
     }
 
     function isOptionalBool(data, field) {
-      return !(field in data) || data[field] == null || data[field] is bool;
+      let v = data.get(field, false);
+      return v == null || v is bool;
     }
 
     function isSafeHttpUrl(val) {
@@ -42,7 +46,8 @@ service cloud.firestore {
     }
 
     function isOptionalHttpUrl(data, field) {
-      return !(field in data) || data[field] == null || isSafeHttpUrl(data[field]);
+      let v = data.get(field, '');
+      return v == null || isSafeHttpUrl(v);
     }
 
     function isValidPublicationStatus(status) {
@@ -92,55 +97,20 @@ service cloud.firestore {
         && data.createdBy is string && data.createdBy.size() > 0 && data.createdBy.size() <= 128
         && data.createdAt is timestamp
         && data.updatedAt is timestamp
-        && isOptionalString(data, 'id', 128)
-        && isOptionalString(data, 'titleHi', 300)
-        && isOptionalString(data, 'shortSummaryEn', 1000)
-        && isOptionalString(data, 'shortSummaryHi', 1200)
-        && isOptionalString(data, 'fullContentEn', 60000)
-        && isOptionalString(data, 'fullContentHi', 60000)
-        && isOptionalString(data, 'subcategory', 80)
-        && isOptionalString(data, 'stateScope', 40)
+        && (!('id' in data) || (data.id is string && data.id.size() <= 128))
+        && (!('titleHi' in data) || (data.titleHi is string && data.titleHi.size() <= 300))
+        && (!('shortSummaryEn' in data) || (data.shortSummaryEn is string && data.shortSummaryEn.size() <= 1000))
+        && (!('shortSummaryHi' in data) || (data.shortSummaryHi is string && data.shortSummaryHi.size() <= 1200))
+        && (!('fullContentEn' in data) || (data.fullContentEn is string && data.fullContentEn.size() <= 60000))
+        && (!('fullContentHi' in data) || (data.fullContentHi is string && data.fullContentHi.size() <= 60000))
         && (!('year' in data) || data.year == null || (data.year is int && data.year >= 2000 && data.year <= 2100))
-        && isOptionalHttpUrl(data, 'featuredImageUrl')
-        && isOptionalString(data, 'imageAltText', 240)
-        && isOptionalString(data, 'organizationEn', 240)
-        && isOptionalString(data, 'organizationHi', 300)
-        && isOptionalString(data, 'postNameEn', 240)
-        && isOptionalString(data, 'postNameHi', 300)
-        && isOptionalString(data, 'advertisementNumber', 120)
-        && isOptionalString(data, 'totalVacancies', 120)
-        && isOptionalString(data, 'salaryPayScale', 200)
-        && isOptionalString(data, 'applicationStartDate', 120)
-        && isOptionalString(data, 'applicationLastDate', 120)
-        && isOptionalString(data, 'examDate', 120)
-        && isOptionalString(data, 'admitCardDate', 120)
-        && isOptionalString(data, 'resultDate', 120)
-        && isOptionalString(data, 'eligibility', 8000)
-        && isOptionalString(data, 'ageLimit', 1000)
-        && isOptionalString(data, 'applicationFee', 2000)
-        && isOptionalString(data, 'requiredDocuments', 6000)
-        && isOptionalString(data, 'selectionProcess', 4000)
-        && isOptionalString(data, 'howToApply', 8000)
-        && isOptionalHttpUrl(data, 'officialApplicationUrl')
-        && isOptionalHttpUrl(data, 'officialPdfUrl')
-        && isOptionalHttpUrl(data, 'officialWebsiteUrl')
-        && isOptionalString(data, 'importantInstructions', 6000)
-        && isOptionalString(data, 'officialSourceName', 240)
-        && isOptionalHttpUrl(data, 'officialSourceUrl')
-        && isOptionalString(data, 'lastVerifiedDate', 60)
-        && isOptionalString(data, 'verifiedBy', 128)
-        && isOptionalString(data, 'verifiedByEmail', 254)
-        && isOptionalString(data, 'seoTitle', 200)
-        && isOptionalString(data, 'seoDescription', 400)
-        && isOptionalString(data, 'focusKeywords', 500)
-        && isOptionalString(data, 'lastSourceCheckAt', 60)
-        && isOptionalBool(data, 'aiGenerated')
-        && isOptionalBool(data, 'sourceChangedFlag')
-        && isOptionalString(data, 'sourceChangeSummary', 4000)
-        && isOptionalString(data, 'contentHash', 128)
-        && isOptionalString(data, 'legacySourceId', 160)
-        && isOptionalString(data, 'publishedAt', 60)
-        && isOptionalString(data, 'updatedBy', 128)
+        && (!('featuredImageUrl' in data) || isSafeHttpUrl(data.featuredImageUrl))
+        && (!('officialApplicationUrl' in data) || isSafeHttpUrl(data.officialApplicationUrl))
+        && (!('officialPdfUrl' in data) || isSafeHttpUrl(data.officialPdfUrl))
+        && (!('officialWebsiteUrl' in data) || isSafeHttpUrl(data.officialWebsiteUrl))
+        && (!('officialSourceUrl' in data) || isSafeHttpUrl(data.officialSourceUrl))
+        && (!('aiGenerated' in data) || data.aiGenerated is bool)
+        && (!('sourceChangedFlag' in data) || data.sourceChangedFlag is bool)
         && (!('tags' in data) || (data.tags is list && data.tags.size() <= 20))
         && (!('reviewFlags' in data) || (data.reviewFlags is list && data.reviewFlags.size() <= 12))
         && (!('faqs' in data) || (data.faqs is list && data.faqs.size() <= 12))

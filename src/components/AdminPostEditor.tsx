@@ -36,7 +36,9 @@ import {
   createCmsPost,
   updateCmsPost,
   deleteCmsPost,
-  uploadPostAsset
+  uploadPostAsset,
+  getSafeFirestoreErrorMessage,
+  getSafeStorageErrorMessage
 } from '../services/firestoreService';
 import {
   runAiEditorAction,
@@ -173,14 +175,14 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
     setIsUploadingImg(true);
     try {
       const url = await uploadPostAsset(file, 'image');
+      if (!url || !url.startsWith('https://')) {
+        throw new Error('अपलोड के बाद वैध HTTPS URL प्राप्त नहीं हुआ। कृपया पुनः प्रयास करें।');
+      }
       setFeaturedImageUrl(url);
       if (!imageAltText) setImageAltText(titleEn || titleHi || file.name.replace(/\.[^.]+$/, ''));
     } catch (err) {
-      setErrorMsg(
-        err instanceof Error
-          ? `${err.message} (You can also paste a direct HTTPS image URL.)`
-          : 'Image upload failed.'
-      );
+      const safeErr = getSafeStorageErrorMessage(err);
+      setErrorMsg(safeErr.messageHi);
     } finally {
       setIsUploadingImg(false);
       e.target.value = '';
@@ -375,12 +377,7 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
       }
       onSaved(targetStatus);
     } catch (err) {
-      let friendly = err instanceof Error ? err.message : 'Failed to save post.';
-      try {
-        const parsed = JSON.parse(friendly);
-        if (parsed?.error) friendly = parsed.error;
-      } catch {}
-      setErrorMsg(friendly);
+      setErrorMsg(getSafeFirestoreErrorMessage(err, 'save-draft'));
     } finally {
       setIsSaving(false);
     }
@@ -393,7 +390,7 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
       await deleteCmsPost(existingPost.id, existingPost.titleHi || existingPost.titleEn);
       onSaved('archived');
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Delete failed.');
+      setErrorMsg(getSafeFirestoreErrorMessage(err, 'general'));
     } finally {
       setIsSaving(false);
     }
@@ -666,9 +663,18 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
               <label className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-slate-100 hover:bg-blue-50 border border-slate-300 text-xs font-bold text-slate-800 cursor-pointer whitespace-nowrap shrink-0">
                 {isUploadingImg ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
                 <span>Upload</span>
-                <input type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={handleImageUpload} />
+                <input type="file" accept="image/jpeg,image/jpg,image/png,image/webp,.jpg,.jpeg,.png,.webp" className="hidden" onChange={handleImageUpload} />
               </label>
             </div>
+            {isSafeHttpUrl(featuredImageUrl) && (
+              <div className="mt-2">
+                <img
+                  src={featuredImageUrl}
+                  alt={imageAltText || titleEn || titleHi || 'Featured image preview'}
+                  className="h-20 w-auto max-w-full rounded-lg border border-slate-200 object-cover"
+                />
+              </div>
+            )}
           </div>
 
           <div>

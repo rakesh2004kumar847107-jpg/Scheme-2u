@@ -3,7 +3,11 @@ import path from 'path';
 import dotenv from 'dotenv';
 import { createServer as createViteServer } from 'vite';
 import { OFFICIAL_SOURCES } from './src/data/sources';
-import { requireMasterAdmin, type AuthenticatedRequest } from './server/security';
+import {
+  requireMasterAdmin,
+  diagnoseDraftPermission,
+  type AuthenticatedRequest
+} from './server/security';
 import {
   fetchOfficialWebpage,
   fetchAndExtractPdf,
@@ -13,10 +17,17 @@ import {
 } from './server/sourceFetcher';
 import {
   GEMINI_MODEL,
+  GEMINI_FREE_TIER_GROUNDING_ENABLED,
+  GEMINI_INTERACTION_REQUEST_OPTIONS,
+  PRIORITY_OFFICIAL_DOMAINS,
   getGeminiClient,
+  extractInteractionText,
+  formatGeminiError,
   generateHindiArticleFromSources,
+  researchTopicAndGenerateDraft,
   runEditorAiAction,
   recheckSourceForChanges,
+  type ClassifiedGeminiError,
   type EditorAiAction
 } from './server/geminiService';
 import { buildDynamicSitemapXml, buildRobotsTxt } from './server/sitemapService';
@@ -86,14 +97,26 @@ async function startServer() {
     });
   });
 
+  // Safe non-PII diagnostic for signed-in Admin Save Draft permission checks (uses caller Bearer token only)
+  app.post('/api/admin/diagnose-draft-permission', diagnoseDraftPermission);
+
   // --- Health Status (no secrets exposed) ---
   app.get('/api/health', (_req, res) => {
+    const aiEngineAvailable = Boolean(getGeminiClient());
     res.json({
       status: 'ok',
       timestamp: new Date().toISOString(),
       year: new Date().getFullYear(),
-      aiEngineAvailable: Boolean(process.env.GEMINI_API_KEY),
+      aiEngineAvailable,
+      aiConfigMessage: aiEngineAvailable
+        ? 'Gemini API key is configured on the server.'
+        : 'सर्वर पर GEMINI_API_KEY कॉन्फ़िगर नहीं है। कृपया Settings → Secrets में GEMINI_API_KEY जोड़ें और सर्वर रीस्टार्ट करें।',
       model: GEMINI_MODEL,
+      googleSearchGroundingEnabled: GEMINI_FREE_TIER_GROUNDING_ENABLED,
+      retryPolicy: {
+        retryOn429: false,
+        maxTransientServerRetries: 1
+      },
       sourcesCount: sourceRegistry.length,
       activeSources: sourceRegistry.filter((s) => s.active).length,
       engineRules: {
@@ -146,6 +169,167 @@ async function startServer() {
     return res.json({ success: true, message: 'Official source added to registry.', source: created });
   });
 
+  // --- NO-AI MANUAL OFFICIAL SOURCE EXTRACTOR (Admin Only, works even when GEMINI_API_KEY is missing) ---
+  app.post('/api/sources/extract-manual', requireMasterAdmin, async (req: AuthenticatedRequest, res) => {
+    const {
+      officialWebsiteUrl = '',
+      pdfUrl = '',
+      pdfBase64 = '',
+      fileName = 'notification.pdf'
+    } = req.body || {};
+
+    const cleanWebUrl = typeof officialWebsiteUrl === 'string' ? officialWebsiteUrl.trim() : '';
+    const cleanPdfUrl = typeof pdfUrl === 'string' ? pdfUrl.trim() : '';
+    const hasUploadedPdf = typeof pdfBase64 === 'string' && pdfBase64.trim().length > 0;
+
+    if (!cleanWebUrl && !cleanPdfUrl && !hasUploadedPdf) {
+      return res.status(400).json({
+        success: false,
+        error: 'Please enter an Official Website URL, Notification PDF URL, or upload a PDF file.'
+      });
+    }
+
+    let websiteExtract: WebpageExtract | null = null;
+    let pdfExtract: PdfExtract | null = null;
+    const warnings: string[] = [];
+
+    if (cleanWebUrl) {
+      websiteExtract = await fetchOfficialWebpage(cleanWebUrl);
+      if (!websiteExtract.ok && websiteExtract.error) {
+        warnings.push(`Website: ${websiteExtract.error}`);
+      }
+    }
+
+    if (hasUploadedPdf) {
+      const cleanBase64 = pdfBase64.replace(/^data:application\/pdf;base64,/i, '').trim();
+      try {
+        const buffer = Buffer.from(cleanBase64, 'base64');
+        const safeLabel = String(fileName || 'notification.pdf').replace(/[^a-zA-Z0-9._-]/g, '-').slice(0, 80);
+        pdfExtract = await extractPdfFromBuffer(buffer, `uploaded://${safeLabel}`);
+        if (!pdfExtract.ok && pdfExtract.error) {
+          warnings.push(`PDF: ${pdfExtract.error}`);
+        }
+      } catch {
+        warnings.push('Uploaded PDF data could not be decoded.');
+      }
+    } else if (cleanPdfUrl) {
+      pdfExtract = await fetchAndExtractPdf(cleanPdfUrl);
+      if (!pdfExtract.ok && pdfExtract.error) {
+        warnings.push(`PDF: ${pdfExtract.error}`);
+      }
+    }
+
+    if (!websiteExtract?.ok && !pdfExtract?.ok) {
+      return res.status(422).json({
+        success: false,
+        needsManualPdf: true,
+        discoveredPdfLinks: websiteExtract?.pdfLinks || [],
+        error:
+          warnings.join(' | ') ||
+          'Could not read accessible information from the supplied URL or PDF. You can still open the blank Manual Editor.'
+      });
+    }
+
+    return res.json({
+      success: true,
+      mode: 'manual_no_ai',
+      extractedAt: new Date().toISOString(),
+      warnings,
+      website: websiteExtract?.ok
+        ? {
+            finalUrl: websiteExtract.finalUrl || cleanWebUrl,
+            title: websiteExtract.title || '',
+            description: websiteExtract.description || '',
+            textSnippet: (websiteExtract.textContent || '').slice(0, 12000),
+            pdfLinks: websiteExtract.pdfLinks || [],
+            applyLinks: websiteExtract.applyLinks || []
+          }
+        : null,
+      pdf: pdfExtract?.ok
+        ? {
+            finalUrl: pdfExtract.finalUrl || cleanPdfUrl,
+            pageCount: pdfExtract.pageCount || 0,
+            textSnippet: (pdfExtract.textContent || '').slice(0, 12000)
+          }
+        : null
+    });
+  });
+
+  // --- AI POST GENERATOR (Admin Only): Free-First Topic Research with Google Search Grounding ---
+  app.post('/api/ai/research-and-generate', requireMasterAdmin, async (req: AuthenticatedRequest, res) => {
+    const {
+      topic = '',
+      category = 'jobs',
+      statePriority = 'Bihar First',
+      extraNotes = ''
+    } = req.body || {};
+
+    const cleanTopic = typeof topic === 'string' ? topic.trim().slice(0, 240) : '';
+    const cleanCategory = typeof category === 'string' && category.trim() ? category.trim().slice(0, 60) : 'jobs';
+    const cleanPriority = statePriority === 'All India' ? 'All India' : 'Bihar First';
+
+    if (!cleanTopic) {
+      return res.status(400).json({
+        success: false,
+        stage: 'VALIDATE_TOPIC',
+        error: 'Please enter a topic (scheme, job, exam, admit card, result, or scholarship) to research.'
+      });
+    }
+
+    if (!getGeminiClient()) {
+      return res.status(503).json({
+        success: false,
+        stage: 'CONFIG_CHECK',
+        errorCode: 'MISSING_API_KEY',
+        needsManualSource: true,
+        error: 'Gemini API Key कॉन्फ़िगर नहीं है।'
+      });
+    }
+
+    try {
+      const result = await researchTopicAndGenerateDraft({
+        topic: cleanTopic,
+        category: cleanCategory,
+        statePriority: cleanPriority,
+        extraNotes: typeof extraNotes === 'string' ? extraNotes : ''
+      });
+
+      return res.json({
+        success: true,
+        stage: 'RESEARCH_READY',
+        draft: result.draft,
+        researchSummary: result.researchSummary,
+        priorityDomains: PRIORITY_OFFICIAL_DOMAINS
+      });
+    } catch (err: unknown) {
+      const e = formatGeminiError(err, 'research-and-generate') as ClassifiedGeminiError;
+      const status =
+        typeof e?.statusCode === 'number' && e.statusCode >= 400 && e.statusCode <= 599
+          ? e.statusCode
+          : 500;
+      return res.status(status).json({
+        success: false,
+        stage: process.env.ENABLE_GOOGLE_SEARCH_GROUNDING === 'true'
+          ? 'GOOGLE_SEARCH_RESEARCH'
+          : 'FREE_TIER_TOPIC_DRAFT',
+        errorCode: e?.errorCode || 'UNKNOWN',
+        httpStatus: status,
+        retryable: status === 500 || status === 502 || status === 503 || status === 504,
+        groundingUnsupported: Boolean((err as ClassifiedGeminiError)?.groundingUnsupported || e?.groundingUnsupported),
+        quotaExhausted: Boolean((err as ClassifiedGeminiError)?.quotaExhausted || e?.quotaExhausted),
+        needsManualSource: Boolean(
+          (err as ClassifiedGeminiError)?.needsManualSource ||
+            e?.needsManualSource ||
+            (err as ClassifiedGeminiError)?.groundingUnsupported ||
+            (err as ClassifiedGeminiError)?.quotaExhausted ||
+            status === 429 ||
+            status === 503
+        ),
+        error: e.message || 'आधिकारिक स्रोतों की जांच पूरी नहीं हो सकी।'
+      });
+    }
+  });
+
   // --- AI POST GENERATOR (Admin Only): Official Website URL + Optional PDF URL ---
   app.post('/api/ai/fetch-and-generate', requireMasterAdmin, async (req: AuthenticatedRequest, res) => {
     const {
@@ -164,6 +348,16 @@ async function startServer() {
         success: false,
         stage: 'VALIDATE_INPUT',
         error: 'Please enter an Official Website URL or a Notification PDF URL.'
+      });
+    }
+
+    if (!getGeminiClient()) {
+      return res.status(503).json({
+        success: false,
+        stage: 'CONFIG_CHECK',
+        errorCode: 'MISSING_API_KEY',
+        needsManualSource: true,
+        error: 'Gemini API Key कॉन्फ़िगर नहीं है।'
       });
     }
 
@@ -236,15 +430,17 @@ async function startServer() {
         }
       });
     } catch (err: unknown) {
-      const e = err as Error & { statusCode?: number };
-      const status = e?.statusCode === 503 ? 503 : 500;
-      const msg = e?.message || 'Failed to generate Hindi draft article.';
+      const e = formatGeminiError(err);
+      const status =
+        typeof e?.statusCode === 'number' && e.statusCode >= 400 && e.statusCode <= 599
+          ? e.statusCode
+          : 500;
       return res.status(status).json({
         success: false,
         stage: 'GEMINI_GENERATE',
-        error: msg.includes('GEMINI_API_KEY')
-          ? 'Gemini AI is not configured yet in Settings → Secrets (GEMINI_API_KEY).'
-          : msg
+        errorCode: e.errorCode || 'UNKNOWN',
+        needsManualSource: Boolean(e.needsManualSource),
+        error: e.message || 'Failed to generate Hindi draft article.'
       });
     }
   });
@@ -264,6 +460,16 @@ async function startServer() {
         success: false,
         stage: 'VALIDATE_PDF',
         error: 'Please select a valid official PDF file to upload.'
+      });
+    }
+
+    if (!getGeminiClient()) {
+      return res.status(503).json({
+        success: false,
+        stage: 'CONFIG_CHECK',
+        errorCode: 'MISSING_API_KEY',
+        needsManualSource: true,
+        error: 'Gemini API Key कॉन्फ़िगर नहीं है।'
       });
     }
 
@@ -324,12 +530,17 @@ async function startServer() {
         }
       });
     } catch (err: unknown) {
-      const e = err as Error & { statusCode?: number };
-      const status = e?.statusCode === 503 ? 503 : 500;
+      const e = formatGeminiError(err);
+      const status =
+        typeof e?.statusCode === 'number' && e.statusCode >= 400 && e.statusCode <= 599
+          ? e.statusCode
+          : 500;
       return res.status(status).json({
         success: false,
         stage: 'GEMINI_GENERATE',
-        error: e?.message || 'Failed to generate Hindi draft article from PDF.'
+        errorCode: e.errorCode || 'UNKNOWN',
+        needsManualSource: Boolean(e.needsManualSource),
+        error: e.message || 'Failed to generate Hindi draft article from PDF.'
       });
     }
   });
@@ -350,6 +561,14 @@ async function startServer() {
       return res.status(400).json({ success: false, error: 'Please add a title or article content first.' });
     }
 
+    if (!getGeminiClient()) {
+      return res.status(503).json({
+        success: false,
+        errorCode: 'MISSING_API_KEY',
+        error: 'Gemini API Key कॉन्फ़िगर नहीं है।'
+      });
+    }
+
     try {
       const result = await runEditorAiAction({
         action,
@@ -362,10 +581,15 @@ async function startServer() {
       });
       return res.json({ success: true, result });
     } catch (err: unknown) {
-      const e = err as Error & { statusCode?: number };
-      return res.status(e?.statusCode === 503 ? 503 : 500).json({
+      const e = formatGeminiError(err);
+      const status =
+        typeof e?.statusCode === 'number' && e.statusCode >= 400 && e.statusCode <= 599
+          ? e.statusCode
+          : 500;
+      return res.status(status).json({
         success: false,
-        error: e?.message || 'AI editor action failed.'
+        errorCode: e.errorCode || 'UNKNOWN',
+        error: e.message || 'AI editor action failed.'
       });
     }
   });
@@ -382,6 +606,13 @@ async function startServer() {
       return res.status(400).json({
         success: false,
         error: 'This post has no saved Official Source URL or PDF URL to recheck.'
+      });
+    }
+
+    if (!getGeminiClient()) {
+      return res.status(503).json({
+        success: false,
+        error: 'Gemini API Key कॉन्फ़िगर नहीं है।'
       });
     }
 
@@ -409,10 +640,15 @@ async function startServer() {
         ...comparison
       });
     } catch (err: unknown) {
-      const e = err as Error & { statusCode?: number };
-      return res.status(e?.statusCode === 503 ? 503 : 500).json({
+      const e = formatGeminiError(err);
+      const status =
+        typeof e?.statusCode === 'number' && e.statusCode >= 400 && e.statusCode <= 599
+          ? e.statusCode
+          : 500;
+      return res.status(status).json({
         success: false,
-        error: e?.message || 'Could not compare source changes.'
+        errorCode: e.errorCode || 'UNKNOWN',
+        error: e.message || 'Could not compare source changes.'
       });
     }
   });
@@ -427,26 +663,40 @@ async function startServer() {
     if (!ai) {
       return res.status(503).json({
         success: false,
-        error: 'GEMINI_API_KEY is not configured in the server environment.'
+        errorCode: 'MISSING_API_KEY',
+        error: 'Gemini API Key कॉन्फ़िगर नहीं है।'
       });
     }
     try {
-      const interaction = await ai.interactions.create({
-        model: GEMINI_MODEL,
-        system_instruction: `Translate accurately from ${sourceLang === 'hi' ? 'Hindi' : 'English'} to ${
-          targetLang === 'hi' ? 'Hindi (Devanagari script)' : 'English'
-        }. Keep all dates, numbers, fees, abbreviations, and URLs unchanged. Output only the translated text.`,
-        input: text.slice(0, 8000),
-        store: false
-      });
+      const interaction = await ai.interactions.create(
+        {
+          model: GEMINI_MODEL,
+          system_instruction: `Translate accurately from ${sourceLang === 'hi' ? 'Hindi' : 'English'} to ${
+            targetLang === 'hi' ? 'Hindi (Devanagari script)' : 'English'
+          }. Keep all dates, numbers, fees, abbreviations, and URLs unchanged. Output only the translated text.`,
+          input: text.slice(0, 8000),
+          generation_config: {
+            thinking_level: 'low'
+          },
+          store: false
+        },
+        GEMINI_INTERACTION_REQUEST_OPTIONS
+      );
+      const translatedText = extractInteractionText(interaction) || text;
       return res.json({
         success: true,
-        translatedText: (interaction.output_text || text).trim()
+        translatedText
       });
     } catch (err: unknown) {
-      return res.status(500).json({
+      const e = formatGeminiError(err, 'translate-text');
+      const status =
+        typeof e?.statusCode === 'number' && e.statusCode >= 400 && e.statusCode <= 599
+          ? e.statusCode
+          : 500;
+      return res.status(status).json({
         success: false,
-        error: err instanceof Error ? err.message : 'Translation failed.'
+        errorCode: e.errorCode || 'UNKNOWN',
+        error: e.message || 'अनुवाद पूरा नहीं हो सका।'
       });
     }
   });
@@ -464,6 +714,46 @@ async function startServer() {
       success: false,
       error: 'Use the AI Post Generator inside Admin Dashboard with an official URL or Notification PDF.'
     });
+  });
+
+  // Always return structured JSON for unknown /api routes (never SPA HTML)
+  app.all('/api/*', (_req, res) => {
+    res.status(404).json({
+      success: false,
+      error: 'Requested API endpoint was not found.'
+    });
+  });
+
+  // Global JSON error handler for body-parser errors (e.g., 413 payload too large, malformed JSON) & unexpected API failures
+  app.use((err: Error & { status?: number; statusCode?: number; type?: string }, req: express.Request, res: express.Response, next: express.NextFunction) => {
+    if (res.headersSent) {
+      return next(err);
+    }
+    if (req.path.startsWith('/api')) {
+      if (err?.type === 'entity.too.large' || err?.status === 413) {
+        return res.status(413).json({
+          success: false,
+          error: 'Uploaded PDF payload is too large. Please upload a PDF smaller than 10 MB.'
+        });
+      }
+      if (err?.type === 'entity.parse.failed' || (err instanceof SyntaxError && err?.status === 400)) {
+        return res.status(400).json({
+          success: false,
+          error: 'Invalid JSON request payload received by the server.'
+        });
+      }
+      const status =
+        typeof err?.status === 'number' && err.status >= 400 && err.status <= 599
+          ? err.status
+          : typeof err?.statusCode === 'number' && err.statusCode >= 400 && err.statusCode <= 599
+          ? err.statusCode
+          : 500;
+      return res.status(status).json({
+        success: false,
+        error: err?.message || 'Unexpected server error occurred while processing the API request.'
+      });
+    }
+    return next(err);
   });
 
   // Vite middleware for development; static SPA build for production

@@ -487,6 +487,10 @@ export const AdminDashboard: React.FC = () => {
               setEditingPost(createdDraft);
               showToast('Hindi draft created and saved! Review carefully before publishing.');
             }}
+            onCreateManualPost={() => {
+              setEditingPost(null);
+              setCreatingManual(true);
+            }}
             onCancel={() => selectTab('dashboard')}
           />
         ) : activeTab === 'dashboard' ? (
