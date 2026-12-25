@@ -111,12 +111,12 @@ export const PostBannerThumbnail: React.FC<PostBannerThumbnailProps> = ({
         
         {/* If Custom Banner Image is uploaded by Admin */}
         {hasCustomBanner ? (
-          <div className="relative w-full min-h-[260px] sm:min-h-[360px] md:min-h-[420px] max-h-[540px] flex items-center justify-center bg-slate-950 overflow-hidden">
+          <div className="relative w-full min-h-[200px] sm:min-h-[260px] flex items-center justify-center bg-slate-950 overflow-hidden">
             {/* Custom Background Image */}
             <img 
               src={post.customBannerImage} 
               alt={post.titleEn || 'Post Banner'}
-              className="w-full h-full max-h-[540px] object-contain md:object-cover mx-auto"
+              className="block w-auto max-w-full h-auto max-h-[540px] object-contain mx-auto"
               onError={() => setImageError(true)}
             />
 

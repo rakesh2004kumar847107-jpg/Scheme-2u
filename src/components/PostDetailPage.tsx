@@ -307,16 +307,16 @@ export const PostDetailPage: React.FC = () => {
       {/* Main Article Card */}
       <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs min-w-0">
         {featuredImg && (
-          <div className="aspect-[16/9] max-h-[380px] w-full bg-slate-100 overflow-hidden">
+          <figure className="w-full bg-slate-50 border-b border-slate-100 flex items-center justify-center overflow-hidden">
             <img
               src={featuredImg}
               alt={imgAlt}
               loading="lazy"
               decoding="async"
-              className="w-full h-full object-cover"
+              className="block w-auto max-w-full h-auto max-h-[600px] object-contain mx-auto"
               referrerPolicy="no-referrer"
             />
-          </div>
+          </figure>
         )}
 
         <div className="p-4 sm:p-8 space-y-6 min-w-0">
