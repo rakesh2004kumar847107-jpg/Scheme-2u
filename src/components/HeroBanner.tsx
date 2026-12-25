@@ -136,6 +136,8 @@ export const HeroBanner: React.FC = () => {
               <div className="w-full h-full rounded-[13px] overflow-hidden border-[2px] border-[#0B235B] bg-[#0A1D47]">
                 <img
                   src={founderImgSrc}
+                  width={1536}
+                  height={1024}
                   onError={() => {
                     if (founderImgSrc !== '/images/scheme2u-founder.png') {
                       setFounderImgSrc('/images/scheme2u-founder.png');
@@ -203,7 +205,7 @@ export const HeroBanner: React.FC = () => {
 
             {/* Main Headline */}
             <h1
-              className="text-xl sm:text-2xl md:text-[2.1rem] font-extrabold text-white leading-[1.22] tracking-tight"
+              className="text-[1.35rem] sm:text-2xl md:text-[2.1rem] font-extrabold text-white leading-[1.28] sm:leading-[1.22] tracking-tight break-words"
               style={{ textWrap: 'balance' }}
             >
               {isHindi ? (
@@ -220,7 +222,7 @@ export const HeroBanner: React.FC = () => {
             </h1>
 
             {/* Subtitle */}
-            <p className="text-sm sm:text-[15px] text-blue-100/95 leading-snug">
+            <p className="text-[13px] sm:text-[15px] text-blue-100/95 leading-relaxed max-w-2xl mx-auto md:mx-0">
               {isHindi
                 ? 'बिहार और भारत की सरकारी भर्तियों, एडमिट कार्ड, रिजल्ट, छात्रवृत्ति और ऑनलाइन सेवाओं की सही जानकारी।'
                 : 'Accurate updates for Bihar & All-India Government Jobs, Admit Cards, Results, Scholarships, and Online Citizen Services.'}
@@ -246,7 +248,7 @@ export const HeroBanner: React.FC = () => {
                       ? 'खोजें: सरकारी नौकरी, योजना, एडमिट कार्ड, रिजल्ट...'
                       : 'Search: Govt Jobs, Schemes, Admit Card, Results...'
                   }
-                  className="w-full pl-10 sm:pl-11 pr-28 py-3 rounded-xl bg-white text-slate-900 placeholder-slate-500 text-sm font-medium shadow-md focus:outline-hidden focus:ring-2 focus:ring-yellow-400"
+                  className="w-full min-w-0 h-12 pl-10 sm:pl-11 pr-[6.75rem] rounded-xl bg-white border border-white/80 text-slate-900 placeholder-slate-500 text-sm font-medium shadow-md focus:outline-hidden focus:border-yellow-400 focus:ring-2 focus:ring-yellow-400 transition-shadow text-ellipsis"
                   autoComplete="off"
                 />
                 {localQuery && (
@@ -256,7 +258,7 @@ export const HeroBanner: React.FC = () => {
                       setLocalQuery('');
                       setIsDropdownOpen(false);
                     }}
-                    className="absolute right-20 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 p-1 cursor-pointer"
+                    className="absolute right-[4.75rem] top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-md p-1.5 transition-colors cursor-pointer"
                     aria-label="Clear search"
                   >
                     <X className="w-4 h-4" />
@@ -265,7 +267,7 @@ export const HeroBanner: React.FC = () => {
                 <button
                   id="hero-search-submit-btn"
                   type="submit"
-                  className="absolute right-1.5 top-1/2 -translate-y-1/2 px-4 py-2 rounded-lg bg-[#0B235B] hover:bg-blue-800 text-white text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
+                  className="absolute right-1.5 top-1/2 -translate-y-1/2 h-9 px-3.5 sm:px-4 rounded-lg bg-[#0B235B] hover:bg-blue-800 active:scale-95 text-white text-xs font-bold transition-all cursor-pointer whitespace-nowrap focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-yellow-400"
                 >
                   {isHindi ? 'खोजें' : 'Search'}
                 </button>
@@ -317,11 +319,11 @@ export const HeroBanner: React.FC = () => {
             </div>
 
             {/* Primary CTA Buttons */}
-            <div className="flex flex-wrap items-center justify-center md:justify-start gap-2.5">
+            <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center justify-center md:justify-start gap-2.5">
               <button
                 type="button"
                 onClick={() => navigateToCategory('latest-jobs')}
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-yellow-400 hover:bg-yellow-300 text-[#071535] text-xs sm:text-sm font-extrabold shadow-md transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-yellow-400 hover:bg-yellow-300 text-[#071535] text-xs sm:text-sm font-extrabold shadow-md transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
                 <span>{isHindi ? 'ताज़ा सरकारी नौकरियां' : 'Latest Government Jobs'}</span>
                 <ArrowRight className="w-4 h-4" />
@@ -331,7 +333,7 @@ export const HeroBanner: React.FC = () => {
                 href={telegramUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-white/12 hover:bg-white/20 border border-white/25 text-white text-xs sm:text-sm font-bold transition-colors whitespace-nowrap shrink-0"
+                className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-white/12 hover:bg-white/20 border border-white/25 text-white text-xs sm:text-sm font-bold transition-colors whitespace-nowrap shrink-0"
               >
                 <Send className="w-4 h-4 text-yellow-300" />
                 <span>{isHindi ? 'Telegram जॉइन करें' : 'Join Telegram'}</span>
@@ -339,7 +341,7 @@ export const HeroBanner: React.FC = () => {
             </div>
 
             {/* Compact Quick Category Access Grid (fills right space cleanly with real utility) */}
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-1">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-1 w-full">
               {quickChips.map((chip) => {
                 const Icon = chip.icon;
                 return (
@@ -347,7 +349,7 @@ export const HeroBanner: React.FC = () => {
                     key={chip.id}
                     type="button"
                     onClick={() => navigateToCategory(chip.id)}
-                    className="flex items-center gap-2 px-3 py-2 rounded-xl bg-white/[0.1] hover:bg-yellow-400 hover:text-[#071535] border border-white/15 hover:border-yellow-400 text-white text-xs font-bold transition-colors cursor-pointer text-left"
+                    className="w-full min-w-0 min-h-[42px] flex items-center gap-2 px-3 py-2 rounded-xl bg-white/[0.1] hover:bg-yellow-400 hover:text-[#071535] active:scale-[0.98] border border-white/15 hover:border-yellow-400 text-white text-xs font-bold transition-all cursor-pointer text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-yellow-400"
                   >
                     <Icon className="w-3.5 h-3.5 shrink-0" />
                     <span className="truncate">{isHindi ? chip.labelHi : chip.labelEn}</span>

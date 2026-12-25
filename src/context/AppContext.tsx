@@ -508,38 +508,74 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     showToast(isHindi ? 'सुरक्षित रूप से लॉग आउट हो गया।' : 'Signed out safely.');
   };
 
-  // Routing State
-  const parseHash = (): ActiveView => {
-    const hash = window.location.hash.replace('#', '');
-    if (!hash) return { type: 'home' };
-    if (hash.startsWith('post/')) return { type: 'detail', slug: hash.replace('post/', '') };
-    if (hash.startsWith('category/')) return { type: 'category', category: hash.replace('category/', '') as CategoryType };
-    if (hash.startsWith('page/')) return { type: 'policy', slug: hash.replace('page/', '') };
-    if (hash === 'admin') return { type: 'admin' };
-    if (hash === 'admin-login') return { type: 'admin-login' };
-    if (hash.startsWith('search/')) return { type: 'search', query: decodeURIComponent(hash.replace('search/', '')) };
+  // Routing State (clean crawlable paths + full legacy hash URL compatibility)
+  const parseRoute = (): ActiveView => {
+    const hash = window.location.hash.replace(/^#/, '');
+    if (hash) {
+      if (hash.startsWith('post/')) return { type: 'detail', slug: decodeURIComponent(hash.slice('post/'.length)) };
+      if (hash.startsWith('category/')) return { type: 'category', category: hash.slice('category/'.length) as CategoryType };
+      if (hash.startsWith('page/')) return { type: 'policy', slug: hash.slice('page/'.length) };
+      if (hash === 'admin') return { type: 'admin' };
+      if (hash === 'admin-login') return { type: 'admin-login' };
+      if (hash.startsWith('search/')) return { type: 'search', query: decodeURIComponent(hash.slice('search/'.length)) };
+    }
+
+    const pathname = window.location.pathname.replace(/\/+$/, '') || '/';
+    if (pathname.startsWith('/post/')) {
+      const slug = pathname.slice('/post/'.length);
+      try {
+        return { type: 'detail', slug: decodeURIComponent(slug) };
+      } catch {
+        return { type: 'detail', slug };
+      }
+    }
+    if (pathname.startsWith('/category/')) {
+      return { type: 'category', category: pathname.slice('/category/'.length) as CategoryType };
+    }
+    if (pathname.startsWith('/page/')) {
+      return { type: 'policy', slug: pathname.slice('/page/'.length) };
+    }
+    if (pathname === '/admin') return { type: 'admin' };
+    if (pathname === '/admin-login') return { type: 'admin-login' };
+    if (pathname.startsWith('/search/')) {
+      const q = pathname.slice('/search/'.length);
+      try {
+        return { type: 'search', query: decodeURIComponent(q) };
+      } catch {
+        return { type: 'search', query: q };
+      }
+    }
     return { type: 'home' };
   };
 
-  const [activeView, setActiveViewState] = useState<ActiveView>(parseHash);
+  const [activeView, setActiveViewState] = useState<ActiveView>(parseRoute);
 
   const setActiveView = useCallback((view: ActiveView) => {
     setActiveViewState(view);
     window.scrollTo({ top: 0, behavior: 'smooth' });
 
-    if (view.type === 'home') window.location.hash = '';
-    else if (view.type === 'detail' || view.type === 'post') window.location.hash = `post/${view.slug}`;
-    else if (view.type === 'category') window.location.hash = `category/${view.category}`;
-    else if (view.type === 'policy') window.location.hash = `page/${view.slug}`;
-    else if (view.type === 'admin') window.location.hash = 'admin';
-    else if (view.type === 'admin-login') window.location.hash = 'admin-login';
-    else if (view.type === 'search') window.location.hash = `search/${encodeURIComponent(view.query)}`;
+    let nextPath = '/';
+    if (view.type === 'home') nextPath = '/';
+    else if (view.type === 'detail' || view.type === 'post') nextPath = `/post/${encodeURIComponent(view.slug)}`;
+    else if (view.type === 'category') nextPath = `/category/${encodeURIComponent(view.category)}`;
+    else if (view.type === 'policy') nextPath = `/page/${encodeURIComponent(view.slug)}`;
+    else if (view.type === 'admin') nextPath = '/admin';
+    else if (view.type === 'admin-login') nextPath = '/admin-login';
+    else if (view.type === 'search') nextPath = `/search/${encodeURIComponent(view.query)}`;
+
+    if (window.location.pathname !== nextPath || window.location.hash) {
+      window.history.pushState(null, '', nextPath);
+    }
   }, []);
 
   useEffect(() => {
-    const onHash = () => setActiveViewState(parseHash());
-    window.addEventListener('hashchange', onHash);
-    return () => window.removeEventListener('hashchange', onHash);
+    const onRouteChange = () => setActiveViewState(parseRoute());
+    window.addEventListener('popstate', onRouteChange);
+    window.addEventListener('hashchange', onRouteChange);
+    return () => {
+      window.removeEventListener('popstate', onRouteChange);
+      window.removeEventListener('hashchange', onRouteChange);
+    };
   }, []);
 
   const navigateToHome = () => setActiveView({ type: 'home' });

@@ -1,8 +1,8 @@
 User-agent: *
 Allow: /
 Disallow: /api/
-Disallow: /#admin
-Disallow: /#admin-login
-Disallow: /#search/
+Disallow: /admin
+Disallow: /admin-login
+Disallow: /search
 
 Sitemap: https://scheme-2u.webscheme.workers.dev/sitemap.xml

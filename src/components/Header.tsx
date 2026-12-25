@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Home,
   Search,
@@ -35,6 +35,15 @@ export const Header: React.FC = () => {
 
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const isHindi = language === 'hi';
+
+  useEffect(() => {
+    if (!isMenuOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setIsMenuOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isMenuOpen]);
 
   const logoSrc = isSafeHttpUrl(siteSettings.logoUrl) ? siteSettings.logoUrl : '';
   const youtubeUrl = isSafeHttpUrl(siteSettings.youtubeUrl) ? siteSettings.youtubeUrl : SOCIAL_LINKS.youtube.url;
@@ -112,7 +121,7 @@ export const Header: React.FC = () => {
   return (
     <header className="sticky top-0 z-40 bg-[#071535] text-white border-b border-blue-900/70 shadow-sm">
       <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8">
-        <div className="flex items-center justify-between gap-2 h-14 sm:h-15">
+        <div className="flex items-center justify-between gap-2 h-14 sm:h-16 min-w-0">
           {/* Logo */}
           <button
             id="brand-logo-btn"
@@ -121,26 +130,29 @@ export const Header: React.FC = () => {
               setIsMenuOpen(false);
               navigateToHome();
             }}
-            className="flex items-center gap-2 text-left cursor-pointer shrink-0 whitespace-nowrap focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-yellow-400 rounded-lg"
+            className="flex items-center gap-2.5 text-left cursor-pointer shrink-0 whitespace-nowrap focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-yellow-400 rounded-lg py-1 pr-1"
             aria-label="Scheme 2U Home"
           >
             {logoSrc ? (
               <img
                 src={logoSrc}
+                width={36}
+                height={36}
+                decoding="async"
                 alt={siteSettings.websiteName || 'SCHEME 2U'}
-                className="w-8 h-8 rounded-lg object-cover border border-yellow-400/70 bg-white"
+                className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg object-cover border border-yellow-400/70 bg-white shrink-0"
               />
             ) : (
-              <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-blue-500 to-blue-800 border border-yellow-400/80 flex items-center justify-center shadow-sm">
+              <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg bg-gradient-to-br from-blue-500 to-blue-800 border border-yellow-400/80 flex items-center justify-center shadow-sm shrink-0">
                 <span className="font-extrabold text-xs tracking-tighter text-yellow-300">S2U</span>
               </div>
             )}
-            <span className="font-extrabold text-base sm:text-lg tracking-tight text-white">
+            <span className="font-extrabold text-base sm:text-lg tracking-tight text-white leading-none">
               SCHEME <span className="text-yellow-400">2U</span>
             </span>
           </button>
 
-          {/* Compact Action Controls: Home, Search, Language, Theme, Bookmark, Hamburger */}
+          {/* Compact Action Controls: Home, Search, Language, Hamburger */}
           <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
             <button
               type="button"
@@ -148,26 +160,30 @@ export const Header: React.FC = () => {
                 setIsMenuOpen(false);
                 navigateToHome();
               }}
-              className={`hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+              className={`hidden sm:inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-yellow-400 ${
                 activeView.type === 'home'
                   ? 'bg-white/15 text-yellow-300'
                   : 'text-slate-100 hover:text-yellow-300 hover:bg-white/10'
               }`}
               aria-label="Home"
+              aria-current={activeView.type === 'home' ? 'page' : undefined}
             >
-              <Home className="w-4 h-4" />
+              <Home className="w-4 h-4 shrink-0" />
               <span>{isHindi ? 'होम' : 'Home'}</span>
             </button>
 
             <button
               id="header-search-trigger-btn"
               type="button"
-              onClick={() => setIsSearchModalOpen(true)}
-              className="inline-flex items-center gap-1.5 px-2 py-1.5 rounded-lg text-slate-200 hover:text-yellow-300 hover:bg-white/10 transition-colors cursor-pointer"
+              onClick={() => {
+                setIsMenuOpen(false);
+                setIsSearchModalOpen(true);
+              }}
+              className="inline-flex items-center justify-center gap-1.5 min-h-[36px] min-w-[36px] px-2.5 py-1.5 rounded-lg text-slate-100 hover:text-yellow-300 hover:bg-white/10 active:scale-95 transition-all cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-yellow-400"
               aria-label="Search updates"
               title="Search"
             >
-              <Search className="w-4 h-4" />
+              <Search className="w-4 h-4 shrink-0" />
               <span className="hidden md:inline text-xs font-semibold">{isHindi ? 'खोजें' : 'Search'}</span>
             </button>
 
@@ -175,10 +191,10 @@ export const Header: React.FC = () => {
               id="lang-toggle-btn"
               type="button"
               onClick={toggleLanguage}
-              className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-bold text-slate-100 hover:text-yellow-300 hover:bg-white/10 transition-colors cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center justify-center gap-1 min-h-[36px] px-2.5 py-1.5 rounded-lg text-xs font-bold text-slate-100 hover:text-yellow-300 hover:bg-white/10 active:scale-95 transition-all cursor-pointer whitespace-nowrap focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-yellow-400"
               title={isHindi ? 'Switch to English' : 'हिंदी में बदलें'}
             >
-              <Languages className="w-4 h-4 text-yellow-400" />
+              <Languages className="w-4 h-4 text-yellow-400 shrink-0" />
               <span>{language === 'hi' ? 'EN' : 'हिन्दी'}</span>
             </button>
 
@@ -186,7 +202,7 @@ export const Header: React.FC = () => {
               id="mobile-menu-toggle-btn"
               type="button"
               onClick={() => setIsMenuOpen((v) => !v)}
-              className="p-2 rounded-lg text-white hover:text-yellow-300 hover:bg-white/10 transition-colors cursor-pointer"
+              className="inline-flex items-center justify-center min-h-[36px] min-w-[36px] p-2 rounded-lg text-white hover:text-yellow-300 hover:bg-white/10 active:scale-95 transition-all cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-yellow-400"
               aria-label="Toggle navigation menu"
               aria-expanded={isMenuOpen}
             >
@@ -198,30 +214,39 @@ export const Header: React.FC = () => {
 
       {/* Simple Navigation Drawer (Desktop & Mobile) */}
       {isMenuOpen && (
-        <div className="bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 border-b border-slate-200 dark:border-slate-800 shadow-2xl max-h-[82vh] overflow-y-auto">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 space-y-5">
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-5">
-              {menuGroups.map((group) => (
-                <div key={group.heading} className="space-y-2">
-                  <p className="text-xs font-extrabold text-[#0B235B] dark:text-yellow-400 border-b border-slate-200 dark:border-slate-800 pb-1">
-                    {group.heading}
-                  </p>
-                  <ul className="space-y-1">
-                    {group.items.map((sub) => (
-                      <li key={sub.id}>
-                        <button
-                          type="button"
-                          onClick={() => handleMenuItem(sub.type, sub.id)}
-                          className="w-full text-left text-xs font-medium text-slate-700 dark:text-slate-300 hover:text-blue-700 dark:hover:text-yellow-300 py-1 cursor-pointer"
-                        >
-                          {sub.label}
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ))}
-            </div>
+        <>
+          <div
+            className="fixed inset-0 top-14 sm:top-16 bg-slate-950/35 z-30"
+            aria-hidden="true"
+            onClick={() => setIsMenuOpen(false)}
+          />
+          <nav
+            aria-label={isHindi ? 'मुख्य नेविगेशन' : 'Main navigation'}
+            className="relative z-40 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 border-b border-slate-200 dark:border-slate-800 shadow-2xl max-h-[82vh] overflow-y-auto"
+          >
+            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 space-y-5">
+              <div className="grid grid-cols-1 min-[380px]:grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-x-5 gap-y-4">
+                {menuGroups.map((group) => (
+                  <div key={group.heading} className="space-y-1.5 min-w-0">
+                    <p className="text-xs font-extrabold text-[#0B235B] dark:text-yellow-400 border-b border-slate-200 dark:border-slate-800 pb-1.5">
+                      {group.heading}
+                    </p>
+                    <ul className="space-y-0.5">
+                      {group.items.map((sub) => (
+                        <li key={sub.id}>
+                          <button
+                            type="button"
+                            onClick={() => handleMenuItem(sub.type, sub.id)}
+                            className="w-full text-left text-[13px] sm:text-xs font-medium text-slate-700 dark:text-slate-300 hover:text-[#0B235B] dark:hover:text-yellow-300 hover:bg-blue-50/70 dark:hover:bg-slate-800/70 rounded-lg px-2 py-2 sm:py-1.5 -mx-2 transition-colors cursor-pointer break-words focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-blue-700 dark:focus-visible:ring-yellow-400"
+                          >
+                            {sub.label}
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
+              </div>
 
             <div className="pt-4 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-2">
@@ -283,8 +308,9 @@ export const Header: React.FC = () => {
                 </button>
               </div>
             </div>
-          </div>
-        </div>
+            </div>
+          </nav>
+        </>
       )}
     </header>
   );

@@ -1,4 +1,5 @@
 import express from 'express';
+import fs from 'fs';
 import path from 'path';
 import dotenv from 'dotenv';
 import { createServer as createViteServer } from 'vite';
@@ -30,7 +31,12 @@ import {
   type ClassifiedGeminiError,
   type EditorAiAction
 } from './server/geminiService';
-import { buildDynamicSitemapXml, buildRobotsTxt } from './server/sitemapService';
+import {
+  buildDynamicSitemapXml,
+  buildRobotsTxt,
+  resolveServerSeoForPath,
+  injectSeoIntoHtml
+} from './server/sitemapService';
 import type { OfficialSourceRegistry } from './src/types';
 
 dotenv.config();
@@ -756,18 +762,59 @@ async function startServer() {
     return next(err);
   });
 
+  const isSeoHtmlRoute = (reqPath: string): boolean =>
+    reqPath === '/' ||
+    reqPath.startsWith('/post/') ||
+    reqPath.startsWith('/category/') ||
+    reqPath.startsWith('/page/') ||
+    reqPath === '/admin' ||
+    reqPath.startsWith('/admin/') ||
+    reqPath === '/admin-login' ||
+    reqPath === '/search' ||
+    reqPath.startsWith('/search/');
+
   // Vite middleware for development; static SPA build for production
   if (process.env.NODE_ENV !== 'production') {
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa'
     });
+
+    // Inject dynamic SEO/OG/Twitter/canonical/JSON-LD tags on HTML navigation routes
+    app.get('*', async (req, res, next) => {
+      if (!isSeoHtmlRoute(req.path)) return next();
+      try {
+        const templatePath = path.join(process.cwd(), 'index.html');
+        const rawTemplate = fs.readFileSync(templatePath, 'utf-8');
+        const seo = await resolveServerSeoForPath(req.path, getHost(req), getProto(req));
+        const transformed = await vite.transformIndexHtml(req.originalUrl, rawTemplate);
+        const finalHtml = injectSeoIntoHtml(transformed, seo);
+        if (seo.robots.includes('noindex')) {
+          res.setHeader('X-Robots-Tag', seo.robots);
+        }
+        res.status(seo.statusCode || 200).setHeader('Content-Type', 'text/html; charset=utf-8').send(finalHtml);
+      } catch (err) {
+        next(err);
+      }
+    });
+
     app.use(vite.middlewares);
   } else {
     const distPath = path.join(process.cwd(), 'dist');
-    app.use(express.static(distPath));
-    app.get('*', (_req, res) => {
-      res.sendFile(path.join(distPath, 'index.html'));
+    app.use(express.static(distPath, { index: false }));
+    app.get('*', async (req, res, next) => {
+      try {
+        const templatePath = path.join(distPath, 'index.html');
+        const rawTemplate = fs.readFileSync(templatePath, 'utf-8');
+        const seo = await resolveServerSeoForPath(req.path, getHost(req), getProto(req));
+        const finalHtml = injectSeoIntoHtml(rawTemplate, seo);
+        if (seo.robots.includes('noindex')) {
+          res.setHeader('X-Robots-Tag', seo.robots);
+        }
+        res.status(seo.statusCode || 200).setHeader('Content-Type', 'text/html; charset=utf-8').send(finalHtml);
+      } catch (err) {
+        next(err);
+      }
     });
   }
 

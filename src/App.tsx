@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, lazy, Suspense } from 'react';
 import { AppProvider, useApp } from './context/AppContext';
 import { Header } from './components/Header';
 import { BreakingTicker } from './components/BreakingTicker';
@@ -7,21 +7,39 @@ import { HomeSections } from './components/HomeSections';
 import { PostDetailPage } from './components/PostDetailPage';
 import { CategoryView } from './components/CategoryView';
 import { PolicyPageView } from './components/PolicyPageView';
-import { AdminLoginPage } from './components/AdminLoginPage';
-import { AdminDashboard } from './components/AdminDashboard';
 import { SearchResultsView } from './components/SearchResultsView';
 import { Footer } from './components/Footer';
-import { SearchModal } from './components/SearchModal';
-import { AgeCalculatorModal } from './components/AgeCalculatorModal';
-import { SchemeFinderModal } from './components/SchemeFinderModal';
-import { CheckCircle2 } from 'lucide-react';
+import { CheckCircle2, Loader2 } from 'lucide-react';
 import { getCategoryById } from './data/categories';
 import { getTopicPage } from './data/topicPages';
 import { getPolicyContent } from './data/policies';
+import { SOCIAL_LINKS } from './data/social';
 import { formatFirestoreDate, isSafeHttpUrl } from './types/cms';
+import { extractRealKeywords, formatSeoTitle, truncateMetaText } from './utils/seo';
+import { parseValidDateMs } from './utils/postDisplay';
 
-function setMetaTag(selector: string, attrs: Record<string, string>, content: string) {
+const AdminLoginPage = lazy(() =>
+  import('./components/AdminLoginPage').then((m) => ({ default: m.AdminLoginPage }))
+);
+const AdminDashboard = lazy(() =>
+  import('./components/AdminDashboard').then((m) => ({ default: m.AdminDashboard }))
+);
+const SearchModal = lazy(() =>
+  import('./components/SearchModal').then((m) => ({ default: m.SearchModal }))
+);
+const AgeCalculatorModal = lazy(() =>
+  import('./components/AgeCalculatorModal').then((m) => ({ default: m.AgeCalculatorModal }))
+);
+const SchemeFinderModal = lazy(() =>
+  import('./components/SchemeFinderModal').then((m) => ({ default: m.SchemeFinderModal }))
+);
+
+function setMetaTag(selector: string, attrs: Record<string, string>, content: string | null) {
   let el = document.querySelector(selector);
+  if (content === null || content === '') {
+    if (el) el.remove();
+    return;
+  }
   if (!el) {
     el = document.createElement('meta');
     for (const [k, v] of Object.entries(attrs)) {
@@ -59,50 +77,112 @@ function setDynamicJsonLd(payload: Record<string, unknown> | null) {
 const JOB_CATEGORIES = new Set(['jobs', 'latest-jobs', 'bihar-jobs', 'central-jobs']);
 
 const AppContent: React.FC = () => {
-  const { activeView, posts, publishedCmsPosts, toastMessage, siteSettings } = useApp();
+  const {
+    activeView,
+    posts,
+    publishedCmsPosts,
+    toastMessage,
+    siteSettings,
+    isSearchModalOpen,
+    isAgeCalcOpen,
+    isSchemeFinderOpen
+  } = useApp();
 
   useEffect(() => {
     const brandName = siteSettings.websiteName || 'Scheme 2U';
     const origin = window.location.origin;
-    const defaultTitle = `${brandName} - Latest Govt Jobs, Sarkari Schemes, Admit Card & Bihar Updates`;
+    const defaultTitle = `${brandName} – Govt Jobs, Sarkari Yojana & Bihar Updates`;
     const defaultDesc =
-      'Scheme 2 U is an independent portal providing verified Government Jobs, Sarkari Yojana, Admit Cards, Results, Scholarships, and Bihar & Central Govt Updates.';
+      'Verified Government Jobs, Sarkari Yojana, Admit Cards, Results, Scholarships & Bihar and Central education updates in Hindi and English on Scheme 2U.';
+    const defaultOgImage = `${origin}/images/scheme2u-founder.png`;
+
+    const baseGraph: Record<string, unknown>[] = [
+      {
+        '@type': 'Organization',
+        '@id': `${origin}/#organization`,
+        name: brandName,
+        alternateName: 'Scheme 2 U',
+        url: `${origin}/`,
+        logo: {
+          '@type': 'ImageObject',
+          url: defaultOgImage,
+          width: 1200,
+          height: 1440
+        },
+        email: siteSettings.contactEmail || 'schemeofficialinfo@gmail.com',
+        sameAs: [
+          isSafeHttpUrl(siteSettings.youtubeUrl) ? siteSettings.youtubeUrl : SOCIAL_LINKS.youtube.url,
+          isSafeHttpUrl(siteSettings.telegramUrl) ? siteSettings.telegramUrl : SOCIAL_LINKS.telegram.url,
+          isSafeHttpUrl(siteSettings.instagramUrl) ? siteSettings.instagramUrl : SOCIAL_LINKS.instagram.url,
+          isSafeHttpUrl(siteSettings.facebookUrl) ? siteSettings.facebookUrl : SOCIAL_LINKS.facebook.url,
+          isSafeHttpUrl(siteSettings.whatsappUrl) ? siteSettings.whatsappUrl : SOCIAL_LINKS.whatsapp.url
+        ]
+      },
+      {
+        '@type': 'WebSite',
+        '@id': `${origin}/#website`,
+        name: brandName,
+        url: `${origin}/`,
+        inLanguage: ['hi', 'en'],
+        description: defaultDesc,
+        publisher: { '@id': `${origin}/#organization` }
+      }
+    ];
 
     let title = defaultTitle;
     let desc = defaultDesc;
-    let keywords = 'Scheme 2U, Sarkari Yojana, Government Jobs, Bihar Jobs, Admit Card, Results, Scholarship';
+    let keywords: string | null = null;
     let robots = 'index, follow';
     let canonical = `${origin}/`;
-    let ogImage = `${origin}/images/scheme2u-founder.png`;
+    let ogImage = defaultOgImage;
+    let ogImageAlt = 'Scheme 2U – Government Schemes, Jobs & Education Updates';
+    let ogImageWidth: string | null = '1200';
+    let ogImageHeight: string | null = '1440';
+    let ogLocale = 'en_IN';
     let ogType = 'website';
-    let jsonLd: Record<string, unknown> | null = null;
+    let articlePublishedTime: string | null = null;
+    let articleModifiedTime: string | null = null;
+    let jsonLd: Record<string, unknown> | null = { '@context': 'https://schema.org', '@graph': baseGraph };
 
     if (activeView.type === 'detail' || activeView.type === 'post') {
       const cmsPost = publishedCmsPosts.find((p) => p.slug === activeView.slug);
       if (cmsPost) {
         const displayTitle = cmsPost.seoTitle || cmsPost.titleHi || cmsPost.titleEn;
-        title = `${displayTitle} | ${brandName}`;
-        desc = (cmsPost.seoDescription || cmsPost.shortSummaryHi || cmsPost.shortSummaryEn || defaultDesc).slice(0, 160);
-        keywords = cmsPost.focusKeywords || keywords;
-        canonical = `${origin}/#post/${encodeURIComponent(cmsPost.slug)}`;
+        title = formatSeoTitle(displayTitle, brandName, 70);
+        desc =
+          truncateMetaText(cmsPost.seoDescription || cmsPost.shortSummaryHi || cmsPost.shortSummaryEn, 158) ||
+          defaultDesc;
+        const realKw = extractRealKeywords(cmsPost.focusKeywords, cmsPost.tags);
+        keywords = realKw || null;
+        canonical = `${origin}/post/${encodeURIComponent(cmsPost.slug)}`;
         ogType = 'article';
+        ogLocale = cmsPost.titleHi ? 'hi_IN' : 'en_IN';
+        ogImageAlt = cmsPost.imageAltText?.trim() || cmsPost.titleHi || cmsPost.titleEn || brandName;
+
         if (isSafeHttpUrl(cmsPost.featuredImageUrl)) {
           ogImage = cmsPost.featuredImageUrl!;
+          ogImageWidth = null;
+          ogImageHeight = null;
         }
 
         const datePosted = formatFirestoreDate(cmsPost.publishedAt) || formatFirestoreDate(cmsPost.updatedAt);
         const dateModified = formatFirestoreDate(cmsPost.updatedAt) || datePosted;
+        articlePublishedTime = datePosted || null;
+        articleModifiedTime = dateModified || null;
+
         const graph: Record<string, unknown>[] = [
+          ...baseGraph,
           {
             '@type': 'Article',
             headline: (cmsPost.titleHi || cmsPost.titleEn).slice(0, 110),
             description: desc,
             image: ogImage,
+            inLanguage: cmsPost.titleHi ? 'hi' : 'en',
             datePublished: datePosted || undefined,
             dateModified: dateModified || undefined,
-            mainEntityOfPage: canonical,
-            author: { '@type': 'Organization', name: brandName },
-            publisher: { '@type': 'Organization', name: brandName }
+            mainEntityOfPage: { '@type': 'WebPage', '@id': canonical },
+            author: { '@id': `${origin}/#organization` },
+            publisher: { '@id': `${origin}/#organization` }
           },
           {
             '@type': 'BreadcrumbList',
@@ -112,7 +192,7 @@ const AppContent: React.FC = () => {
                 '@type': 'ListItem',
                 position: 2,
                 name: getCategoryById(cmsPost.category)?.labelEn || cmsPost.category,
-                item: `${origin}/#category/${encodeURIComponent(cmsPost.category)}`
+                item: `${origin}/category/${encodeURIComponent(cmsPost.category)}`
               },
               {
                 '@type': 'ListItem',
@@ -124,14 +204,13 @@ const AppContent: React.FC = () => {
           }
         ];
 
-        // Emit JobPosting ONLY when the post genuinely represents a verified job opening with required fields
-        const hasValidLastDate =
-          Boolean(cmsPost.applicationLastDate) && !Number.isNaN(Date.parse(cmsPost.applicationLastDate || ''));
+        // Emit JobPosting ONLY when the post genuinely represents a verified job opening with required valid fields
+        const validThroughMs = parseValidDateMs(cmsPost.applicationLastDate);
         if (
           JOB_CATEGORIES.has(cmsPost.category) &&
           cmsPost.organizationEn &&
           datePosted &&
-          hasValidLastDate &&
+          validThroughMs !== null &&
           (cmsPost.shortSummaryEn || cmsPost.shortSummaryHi || cmsPost.eligibility)
         ) {
           graph.push({
@@ -139,7 +218,7 @@ const AppContent: React.FC = () => {
             title: cmsPost.titleEn || cmsPost.titleHi,
             description: (cmsPost.shortSummaryEn || cmsPost.shortSummaryHi || cmsPost.eligibility || '').slice(0, 2000),
             datePosted,
-            validThrough: new Date(cmsPost.applicationLastDate!).toISOString(),
+            validThrough: new Date(validThroughMs).toISOString(),
             hiringOrganization: {
               '@type': 'Organization',
               name: cmsPost.organizationEn,
@@ -161,28 +240,61 @@ const AppContent: React.FC = () => {
         // Unpublished / missing posts must not be indexed
         robots = 'noindex, nofollow';
         title = `Post Not Found | ${brandName}`;
+        canonical = `${origin}/post/${encodeURIComponent(activeView.slug)}`;
+        jsonLd = null;
       }
     } else if (activeView.type === 'category') {
-      canonical = `${origin}/#category/${encodeURIComponent(activeView.category)}`;
+      canonical = `${origin}/category/${encodeURIComponent(activeView.category)}`;
       const topic = getTopicPage(activeView.category);
       const cat = getCategoryById(activeView.category);
-      if (topic) {
-        title = `${topic.titleEn} | ${brandName}`;
-        desc = topic.descriptionEn.slice(0, 160);
-      } else if (cat) {
-        title = `${cat.labelEn} | ${brandName}`;
-        desc = cat.descriptionEn.slice(0, 160);
-      }
+      const label = topic?.titleEn || cat?.labelEn || activeView.category;
+      title = formatSeoTitle(label, brandName, 65);
+      desc =
+        truncateMetaText(topic?.descriptionEn || cat?.descriptionEn, 158) ||
+        `Latest verified ${label} updates on ${brandName}.`;
+      jsonLd = {
+        '@context': 'https://schema.org',
+        '@graph': [
+          ...baseGraph,
+          {
+            '@type': 'BreadcrumbList',
+            itemListElement: [
+              { '@type': 'ListItem', position: 1, name: 'Home', item: `${origin}/` },
+              { '@type': 'ListItem', position: 2, name: label, item: canonical }
+            ]
+          }
+        ]
+      };
     } else if (activeView.type === 'policy') {
-      canonical = `${origin}/#page/${encodeURIComponent(activeView.slug)}`;
+      canonical = `${origin}/page/${encodeURIComponent(activeView.slug)}`;
       const pol = getPolicyContent(activeView.slug);
-      title = `${pol.titleEn} | ${brandName}`;
+      title = formatSeoTitle(pol.titleEn, brandName, 65);
+      desc =
+        truncateMetaText(pol.sections?.[0]?.bodyEn, 158) ||
+        `${pol.titleEn} – Official portal information for ${brandName}.`;
+      jsonLd = {
+        '@context': 'https://schema.org',
+        '@graph': [
+          ...baseGraph,
+          {
+            '@type': 'BreadcrumbList',
+            itemListElement: [
+              { '@type': 'ListItem', position: 1, name: 'Home', item: `${origin}/` },
+              { '@type': 'ListItem', position: 2, name: pol.titleEn, item: canonical }
+            ]
+          }
+        ]
+      };
     } else if (activeView.type === 'admin' || activeView.type === 'admin-login') {
       robots = 'noindex, nofollow';
+      canonical = `${origin}/${activeView.type}`;
       title = `Master Admin CMS | ${brandName}`;
+      jsonLd = null;
     } else if (activeView.type === 'search') {
       robots = 'noindex, follow';
+      canonical = `${origin}/`;
       title = `Search: ${activeView.query} | ${brandName}`;
+      jsonLd = null;
     }
 
     document.title = title;
@@ -194,21 +306,35 @@ const AppContent: React.FC = () => {
     setMetaTag('meta[property="og:description"]', { property: 'og:description' }, desc);
     setMetaTag('meta[property="og:type"]', { property: 'og:type' }, ogType);
     setMetaTag('meta[property="og:url"]', { property: 'og:url' }, canonical);
+    setMetaTag('meta[property="og:site_name"]', { property: 'og:site_name' }, brandName);
+    setMetaTag('meta[property="og:locale"]', { property: 'og:locale' }, ogLocale);
     setMetaTag('meta[property="og:image"]', { property: 'og:image' }, ogImage);
+    setMetaTag('meta[property="og:image:alt"]', { property: 'og:image:alt' }, ogImageAlt);
+    setMetaTag('meta[property="og:image:width"]', { property: 'og:image:width' }, ogImageWidth);
+    setMetaTag('meta[property="og:image:height"]', { property: 'og:image:height' }, ogImageHeight);
+    setMetaTag('meta[property="article:published_time"]', { property: 'article:published_time' }, articlePublishedTime);
+    setMetaTag('meta[property="article:modified_time"]', { property: 'article:modified_time' }, articleModifiedTime);
+    setMetaTag('meta[name="twitter:card"]', { name: 'twitter:card' }, 'summary_large_image');
     setMetaTag('meta[name="twitter:title"]', { name: 'twitter:title' }, title);
     setMetaTag('meta[name="twitter:description"]', { name: 'twitter:description' }, desc);
     setMetaTag('meta[name="twitter:image"]', { name: 'twitter:image' }, ogImage);
+    setMetaTag('meta[name="twitter:image:alt"]', { name: 'twitter:image:alt' }, ogImageAlt);
     setDynamicJsonLd(jsonLd);
-  }, [activeView, publishedCmsPosts, siteSettings.websiteName]);
+  }, [activeView, publishedCmsPosts, siteSettings]);
 
   const isAdminRoute = activeView.type === 'admin' || activeView.type === 'admin-login';
+  const adminFallback = (
+    <div className="min-h-[50vh] flex items-center justify-center p-8 text-slate-600">
+      <Loader2 className="w-6 h-6 animate-spin text-[#0B235B]" />
+    </div>
+  );
 
   return (
     <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900 overflow-x-clip">
       <Header />
       {!isAdminRoute && posts.length > 0 && <BreakingTicker />}
 
-      <main className="flex-1">
+      <main className="flex-1 w-full min-w-0">
         {activeView.type === 'home' && (
           <>
             <HeroBanner />
@@ -229,11 +355,15 @@ const AppContent: React.FC = () => {
         )}
 
         {activeView.type === 'admin-login' && (
-          <AdminLoginPage />
+          <Suspense fallback={adminFallback}>
+            <AdminLoginPage />
+          </Suspense>
         )}
 
         {activeView.type === 'admin' && (
-          <AdminDashboard />
+          <Suspense fallback={adminFallback}>
+            <AdminDashboard />
+          </Suspense>
         )}
 
         {activeView.type === 'search' && (
@@ -243,9 +373,21 @@ const AppContent: React.FC = () => {
 
       {!isAdminRoute && <Footer />}
 
-      <SearchModal />
-      <AgeCalculatorModal />
-      <SchemeFinderModal />
+      {isSearchModalOpen && (
+        <Suspense fallback={null}>
+          <SearchModal />
+        </Suspense>
+      )}
+      {isAgeCalcOpen && (
+        <Suspense fallback={null}>
+          <AgeCalculatorModal />
+        </Suspense>
+      )}
+      {isSchemeFinderOpen && (
+        <Suspense fallback={null}>
+          <SchemeFinderModal />
+        </Suspense>
+      )}
 
       {toastMessage && (
         <div
