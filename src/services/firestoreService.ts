@@ -11,7 +11,12 @@ import {
   where,
   orderBy,
   limit,
-  serverTimestamp
+  startAfter,
+  documentId,
+  writeBatch,
+  serverTimestamp,
+  type QueryDocumentSnapshot,
+  type DocumentData
 } from 'firebase/firestore';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { db, storage, auth, handleFirestoreError, OperationType, BOOTSTRAP_ADMIN_EMAIL } from '../firebase';
@@ -28,7 +33,17 @@ import {
   formatFirestoreDate,
   isPostDateExpired
 } from '../types/cms';
+import {
+  SmartReviewClassification,
+  SourceChecklistMap,
+  buildClassificationPatch,
+  classifyCmsPost,
+  extractChecklistFromPost,
+  getMissingVerificationChecks,
+  auditPostsForRetryVerification
+} from './smartVerifyService';
 import { SOCIAL_LINKS } from '../data/social';
+import { extractLifecycleStage } from '../utils/postStructure';
 
 export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   websiteName: 'SCHEME 2U',
@@ -282,45 +297,590 @@ export async function checkIsMasterAdmin(uid: string, email?: string | null, ema
   }
 }
 
-export async function fetchPublishedPosts(maxLimit = 90): Promise<CmsPost[]> {
+export interface PaginatedPostsResult {
+  posts: CmsPost[];
+  lastDoc: QueryDocumentSnapshot<DocumentData> | null;
+  hasMore: boolean;
+}
+
+export interface ExistingPostIndex {
+  ids: Set<string>;
+  publishedIds: Set<string>;
+  slugs: Set<string>;
+  legacySourceIds: Set<string>;
+  contentHashes: Set<string>;
+  /** Normalized officialSourceUrl|titleEn pairs for safe duplicate matching */
+  sourceTitleKeys: Set<string>;
+  /** Normalized advertisementNumber|category|lifecycleStage keys so genuine follow-up updates stay allowed */
+  noticeStageKeys?: Set<string>;
+  totalScanned: number;
+}
+
+export function normalizeDuplicateTitleKey(sourceUrl: string | undefined, title: string | undefined): string {
+  const cleanUrl = (sourceUrl || '').trim().toLowerCase().replace(/\/+$/, '');
+  const cleanTitle = (title || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9\u0900-\u097f]+/g, ' ')
+    .trim();
+  if (!cleanUrl || !cleanTitle) return '';
+  return `${cleanUrl}|${cleanTitle}`;
+}
+
+/**
+ * Produces a duplicate key combining notice/advertisement number, category family,
+ * and lifecycle stage. Two posts with the SAME notice number & SAME stage are duplicates;
+ * two posts with the SAME notice number but DIFFERENT stages (e.g., Notification vs Admit Card
+ * vs Result vs DV vs Payment vs Corrigendum) are allowed as genuine follow-up updates.
+ */
+export function normalizeNoticeStageKey(
+  advertisementNumber: string | undefined,
+  category: string | undefined,
+  titleOrStage: string | undefined
+): string {
+  const cleanNotice = (advertisementNumber || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9/]+/g, '')
+    .trim();
+  if (!cleanNotice || cleanNotice.length < 4) return '';
+  // Skip generic session-only strings like "2026", "2026-27", "session2026"
+  if (/^(?:session|year)?20\d{2}(?:20?\d{2})?$/.test(cleanNotice)) return '';
+  const cleanCat = (category || '').toLowerCase().trim() || 'general';
+  const stage = extractLifecycleStage(titleOrStage);
+  return `${cleanNotice}|${cleanCat}|${stage}`;
+}
+
+export async function fetchPublishedPostsPage(
+  pageSize = 36,
+  cursor?: QueryDocumentSnapshot<DocumentData> | null
+): Promise<PaginatedPostsResult> {
+  const safeSize = Math.max(1, Math.min(100, Math.floor(pageSize)));
   try {
-    const q = query(
-      collection(db, 'posts'),
+    const constraints = [
       where('publicationStatus', '==', 'published'),
       where('verificationStatus', '==', 'verified'),
       orderBy('updatedAt', 'desc'),
-      limit(maxLimit)
-    );
+      orderBy(documentId(), 'desc'),
+      ...(cursor ? [startAfter(cursor)] : []),
+      limit(safeSize + 1)
+    ];
+    const q = query(collection(db, 'posts'), ...constraints);
     const snap = await getDocs(q);
-    return snap.docs
+    const hasMore = snap.docs.length > safeSize;
+    const pageDocs = hasMore ? snap.docs.slice(0, safeSize) : snap.docs;
+    const posts = pageDocs
       .map((d) => ({ ...(d.data() as Omit<CmsPost, 'id'>), id: d.id }))
       .filter((p) => !isPostDateExpired(p.applicationLastDate));
+    return {
+      posts,
+      lastDoc: pageDocs.length > 0 ? pageDocs[pageDocs.length - 1] : null,
+      hasMore
+    };
   } catch {
+    // Fallback if updatedAt + __name__ composite index is not deployed yet
     try {
-      const qFallback = query(
-        collection(db, 'posts'),
+      const constraints = [
         where('publicationStatus', '==', 'published'),
         where('verificationStatus', '==', 'verified'),
-        limit(maxLimit)
-      );
+        orderBy('updatedAt', 'desc'),
+        ...(cursor ? [startAfter(cursor)] : []),
+        limit(safeSize + 1)
+      ];
+      const qFallback = query(collection(db, 'posts'), ...constraints);
       const snap = await getDocs(qFallback);
-      return snap.docs
+      const hasMore = snap.docs.length > safeSize;
+      const pageDocs = hasMore ? snap.docs.slice(0, safeSize) : snap.docs;
+      const posts = pageDocs
         .map((d) => ({ ...(d.data() as Omit<CmsPost, 'id'>), id: d.id }))
-        .filter((p) => !isPostDateExpired(p.applicationLastDate))
-        .sort((a, b) => formatFirestoreDate(b.updatedAt).localeCompare(formatFirestoreDate(a.updatedAt)));
-    } catch (fallbackErr) {
-      handleFirestoreError(fallbackErr, OperationType.LIST, 'posts');
+        .filter((p) => !isPostDateExpired(p.applicationLastDate));
+      return {
+        posts,
+        lastDoc: pageDocs.length > 0 ? pageDocs[pageDocs.length - 1] : null,
+        hasMore
+      };
+    } catch {
+      try {
+        const qSimple = query(
+          collection(db, 'posts'),
+          where('publicationStatus', '==', 'published'),
+          where('verificationStatus', '==', 'verified'),
+          limit(safeSize)
+        );
+        const snap = await getDocs(qSimple);
+        const posts = snap.docs
+          .map((d) => ({ ...(d.data() as Omit<CmsPost, 'id'>), id: d.id }))
+          .filter((p) => !isPostDateExpired(p.applicationLastDate))
+          .sort((a, b) => formatFirestoreDate(b.updatedAt).localeCompare(formatFirestoreDate(a.updatedAt)));
+        return { posts, lastDoc: null, hasMore: false };
+      } catch (fallbackErr) {
+        handleFirestoreError(fallbackErr, OperationType.LIST, 'posts');
+      }
     }
   }
 }
 
-export async function fetchAllAdminPosts(maxLimit = 200): Promise<CmsPost[]> {
+export async function fetchPublishedPosts(maxLimit = 36): Promise<CmsPost[]> {
+  const result = await fetchPublishedPostsPage(maxLimit, null);
+  return result.posts;
+}
+
+export async function fetchPublishedPostBySlug(slug: string): Promise<CmsPost | null> {
+  const cleanSlug = slug.trim();
+  if (!cleanSlug || cleanSlug.length > 160) return null;
   try {
-    const q = query(collection(db, 'posts'), orderBy('updatedAt', 'desc'), limit(maxLimit));
+    const q = query(
+      collection(db, 'posts'),
+      where('slug', '==', cleanSlug),
+      where('publicationStatus', '==', 'published'),
+      where('verificationStatus', '==', 'verified'),
+      limit(1)
+    );
     const snap = await getDocs(q);
-    return snap.docs.map((d) => ({ ...(d.data() as Omit<CmsPost, 'id'>), id: d.id }));
+    if (snap.empty) return null;
+    const d = snap.docs[0];
+    return { ...(d.data() as Omit<CmsPost, 'id'>), id: d.id };
   } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, 'posts');
+    console.warn('Direct post lookup by slug failed:', err);
+    return null;
+  }
+}
+
+export async function fetchAllAdminPostsPage(
+  pageSize = 50,
+  cursor?: QueryDocumentSnapshot<DocumentData> | null
+): Promise<PaginatedPostsResult> {
+  const safeSize = Math.max(1, Math.min(200, Math.floor(pageSize)));
+  try {
+    const constraints = [
+      orderBy('updatedAt', 'desc'),
+      orderBy(documentId(), 'desc'),
+      ...(cursor ? [startAfter(cursor)] : []),
+      limit(safeSize + 1)
+    ];
+    const q = query(collection(db, 'posts'), ...constraints);
+    const snap = await getDocs(q);
+    const hasMore = snap.docs.length > safeSize;
+    const pageDocs = hasMore ? snap.docs.slice(0, safeSize) : snap.docs;
+    const posts = pageDocs.map((d) => ({ ...(d.data() as Omit<CmsPost, 'id'>), id: d.id }));
+    return {
+      posts,
+      lastDoc: pageDocs.length > 0 ? pageDocs[pageDocs.length - 1] : null,
+      hasMore
+    };
+  } catch {
+    try {
+      const constraints = [
+        orderBy('updatedAt', 'desc'),
+        ...(cursor ? [startAfter(cursor)] : []),
+        limit(safeSize + 1)
+      ];
+      const qFallback = query(collection(db, 'posts'), ...constraints);
+      const snap = await getDocs(qFallback);
+      const hasMore = snap.docs.length > safeSize;
+      const pageDocs = hasMore ? snap.docs.slice(0, safeSize) : snap.docs;
+      const posts = pageDocs.map((d) => ({ ...(d.data() as Omit<CmsPost, 'id'>), id: d.id }));
+      return {
+        posts,
+        lastDoc: pageDocs.length > 0 ? pageDocs[pageDocs.length - 1] : null,
+        hasMore
+      };
+    } catch (err) {
+      handleFirestoreError(err, OperationType.LIST, 'posts');
+    }
+  }
+}
+
+export async function fetchAllAdminPosts(maxLimit = 100): Promise<CmsPost[]> {
+  const result = await fetchAllAdminPostsPage(maxLimit, null);
+  return result.posts;
+}
+
+export async function fetchExistingPostIndex(maxScan = 5000): Promise<ExistingPostIndex> {
+  if (!auth.currentUser) {
+    throw new Error('Master Admin sign-in required.');
+  }
+  const index: ExistingPostIndex = {
+    ids: new Set(),
+    publishedIds: new Set(),
+    slugs: new Set(),
+    legacySourceIds: new Set(),
+    contentHashes: new Set(),
+    sourceTitleKeys: new Set(),
+    noticeStageKeys: new Set(),
+    totalScanned: 0
+  };
+  const pageSize = 200;
+  let cursor: QueryDocumentSnapshot<DocumentData> | null = null;
+  const maxPages = Math.ceil(maxScan / pageSize);
+
+  for (let page = 0; page < maxPages; page++) {
+    const constraints = [
+      orderBy(documentId(), 'asc'),
+      ...(cursor ? [startAfter(cursor)] : []),
+      limit(pageSize)
+    ];
+    let snap;
+    try {
+      snap = await getDocs(query(collection(db, 'posts'), ...constraints));
+    } catch (err) {
+      handleFirestoreError(err, OperationType.LIST, 'posts');
+    }
+    if (snap.empty) break;
+
+    for (const d of snap.docs) {
+      const data = d.data() as Partial<CmsPost>;
+      index.ids.add(d.id);
+      if (data.publicationStatus === 'published') index.publishedIds.add(d.id);
+      if (typeof data.slug === 'string' && data.slug.trim()) index.slugs.add(data.slug.trim().toLowerCase());
+      if (typeof data.legacySourceId === 'string' && data.legacySourceId.trim()) {
+        index.legacySourceIds.add(data.legacySourceId.trim());
+      }
+      if (typeof data.contentHash === 'string' && data.contentHash.trim()) {
+        index.contentHashes.add(data.contentHash.trim().toLowerCase());
+      }
+      const key = normalizeDuplicateTitleKey(data.officialSourceUrl, data.titleEn || data.titleHi);
+      if (key) index.sourceTitleKeys.add(key);
+      const noticeKey = normalizeNoticeStageKey(
+        data.advertisementNumber,
+        data.category,
+        `${data.subcategory || ''} ${data.titleEn || ''} ${data.titleHi || ''}`
+      );
+      if (noticeKey) index.noticeStageKeys?.add(noticeKey);
+      index.totalScanned += 1;
+    }
+
+    cursor = snap.docs[snap.docs.length - 1];
+    if (snap.docs.length < pageSize || index.totalScanned >= maxScan) break;
+  }
+
+  return index;
+}
+
+export async function writeBulkDraftBatch(
+  items: { id: string; input: Partial<CmsPost> }[],
+  batchLabel: string
+): Promise<string[]> {
+  if (!auth.currentUser) {
+    throw new Error('Master Admin sign-in required.');
+  }
+  if (items.length === 0) return [];
+  if (items.length > 25) {
+    throw new Error('Bulk batch size cannot exceed 25 documents per commit.');
+  }
+
+  const batch = writeBatch(db);
+  const writtenIds: string[] = [];
+
+  for (const item of items) {
+    // STRICT DRAFT-ONLY SECURITY LOCK: always override status & verification
+    const lockedInput: Partial<CmsPost> = {
+      ...item.input,
+      id: item.id,
+      publicationStatus: 'draft',
+      verificationStatus: 'unverified',
+      verifiedBy: '',
+      verifiedByEmail: '',
+      lastVerifiedDate: '',
+      publishedAt: '',
+      sourceEvidence: Array.isArray(item.input.sourceEvidence)
+        ? item.input.sourceEvidence.map((ev) => ({
+            ...ev,
+            status: ev.status === 'verified' ? 'unverified' : ev.status
+          }))
+        : []
+    };
+    const payload = buildValidatedPostPayload(lockedInput);
+    payload.publicationStatus = 'draft';
+    payload.verificationStatus = 'unverified';
+    payload.verifiedBy = '';
+    payload.verifiedByEmail = '';
+    payload.lastVerifiedDate = '';
+    payload.publishedAt = '';
+
+    const docRef = doc(db, 'posts', item.id);
+    batch.set(docRef, { ...payload, id: item.id });
+    writtenIds.push(item.id);
+  }
+
+  try {
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `posts/bulk-batch-${batchLabel}`);
+  }
+
+  // Strictly 1 summary activity log entry per batch (prevents quota waste & duplicate logs)
+  await logAdminActivity(
+    'BULK_IMPORT_BATCH',
+    'post',
+    `Bulk imported ${writtenIds.length} draft post(s) [${batchLabel}]`
+  );
+
+  return writtenIds;
+}
+
+export async function updatePostSmartReview(
+  post: CmsPost,
+  target: SmartReviewClassification,
+  options: {
+    note?: string;
+    checklist?: SourceChecklistMap;
+    officialSourceUrl?: string;
+    officialPdfUrl?: string;
+  } = {}
+): Promise<CmsPost> {
+  const user = auth.currentUser;
+  if (!user) {
+    throw new Error('Master Admin sign-in required.');
+  }
+  const patch = buildClassificationPatch(post, target, {
+    actorUid: user.uid,
+    actorEmail: user.email || '',
+    note: options.note,
+    checklist: options.checklist,
+    officialSourceUrl: options.officialSourceUrl,
+    officialPdfUrl: options.officialPdfUrl
+  });
+  const payload = buildValidatedPostPayload(patch, post);
+  try {
+    await updateDoc(doc(db, 'posts', post.id), payload);
+    await logAdminActivity(
+      `SMART_REVIEW_${target.toUpperCase()}`,
+      'post',
+      `Marked "${String(payload.titleHi || payload.titleEn)}" as ${target.toUpperCase()}${options.note ? ` — ${options.note}` : ''}`,
+      post.id
+    );
+    return {
+      ...post,
+      ...patch,
+      updatedBy: user.uid
+    };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `posts/${post.id}`);
+  }
+}
+
+export async function movePostsToDraftBatch(
+  posts: CmsPost[],
+  targetClassification: 'hold' | 'incorrect' | 'unreviewed',
+  note?: string
+): Promise<{ updatedIds: string[]; skippedPublishedIds: string[] }> {
+  const user = auth.currentUser;
+  if (!user) {
+    throw new Error('Master Admin sign-in required.');
+  }
+
+  const eligible = posts.filter((p) => p.publicationStatus !== 'published');
+  const skippedPublishedIds = posts
+    .filter((p) => p.publicationStatus === 'published')
+    .map((p) => p.id);
+
+  if (eligible.length === 0) {
+    return { updatedIds: [], skippedPublishedIds };
+  }
+
+  const updatedIds: string[] = [];
+  const CHUNK_SIZE = 25;
+
+  for (let i = 0; i < eligible.length; i += CHUNK_SIZE) {
+    const chunk = eligible.slice(i, i + CHUNK_SIZE);
+    const batch = writeBatch(db);
+    for (const post of chunk) {
+      const patch = buildClassificationPatch(post, targetClassification, {
+        actorUid: user.uid,
+        actorEmail: user.email || '',
+        note
+      });
+      // Safety lock: never publish via move-to-draft batch
+      patch.publicationStatus = 'draft';
+      const payload = buildValidatedPostPayload(patch, post);
+      payload.publicationStatus = 'draft';
+      batch.update(doc(db, 'posts', post.id), payload);
+      updatedIds.push(post.id);
+    }
+
+    try {
+      await batch.commit();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, 'posts/smart-verify-draft-batch');
+    }
+  }
+
+  await logAdminActivity(
+    `SMART_BATCH_${targetClassification.toUpperCase()}`,
+    'post',
+    `Kept ${updatedIds.length} post(s) in Draft (${targetClassification.toUpperCase()})${skippedPublishedIds.length > 0 ? `; protected ${skippedPublishedIds.length} already-published` : ''}`
+  );
+
+  return { updatedIds, skippedPublishedIds };
+}
+
+export async function publishVerifiedPostsChunk(
+  chunk: CmsPost[],
+  chunkIndex: number,
+  totalChunks: number
+): Promise<string[]> {
+  const user = auth.currentUser;
+  if (!user) {
+    throw new Error('Master Admin sign-in required.');
+  }
+  if (chunk.length === 0) return [];
+  if (chunk.length > 25) {
+    throw new Error('Publish batch chunk cannot exceed 25 documents per commit.');
+  }
+
+  const batch = writeBatch(db);
+  const publishedIds: string[] = [];
+
+  for (const post of chunk) {
+    // Defense-in-depth strict gate before every single Firestore write
+    if (post.publicationStatus === 'published') continue;
+    if (classifyCmsPost(post) !== 'verified') {
+      throw new Error(`Post "${post.titleEn || post.id}" is not classified as VERIFIED.`);
+    }
+    if (post.verificationStatus !== 'verified') {
+      throw new Error(`Post "${post.titleEn || post.id}" verificationStatus must be "verified".`);
+    }
+    if (!isSafeHttpUrl(post.officialSourceUrl)) {
+      throw new Error(`Post "${post.titleEn || post.id}" is missing a valid official source URL.`);
+    }
+    if (post.sourceChangedFlag) {
+      throw new Error(`Post "${post.titleEn || post.id}" has an unresolved sourceChangedFlag.`);
+    }
+    const missingChecks = getMissingVerificationChecks(extractChecklistFromPost(post));
+    if (missingChecks.length > 0) {
+      throw new Error(
+        `Post "${post.titleEn || post.id}" has incomplete source verification checklist (${missingChecks.join(', ')}).`
+      );
+    }
+
+    const payload = buildValidatedPostPayload(
+      {
+        ...post,
+        publicationStatus: 'published',
+        verificationStatus: 'verified'
+      },
+      post
+    );
+    payload.publicationStatus = 'published';
+    payload.verificationStatus = 'verified';
+    batch.update(doc(db, 'posts', post.id), payload);
+    publishedIds.push(post.id);
+  }
+
+  if (publishedIds.length === 0) return [];
+
+  try {
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `posts/bulk-publish-${chunkIndex + 1}`);
+  }
+
+  await logAdminActivity(
+    'BULK_PUBLISH_VERIFIED',
+    'post',
+    `Bulk published ${publishedIds.length} verified post(s) [chunk ${chunkIndex + 1}/${totalChunks}]`
+  );
+
+  return publishedIds;
+}
+
+export async function syncRetryVerificationFlagsBatch(
+  posts: CmsPost[]
+): Promise<{ auditedCount: number; flaggedCount: number }> {
+  const user = auth.currentUser;
+  if (!user) {
+    throw new Error('Master Admin sign-in required.');
+  }
+  const draftsOnly = posts.filter((p) => p.publicationStatus !== 'published');
+  const results = auditPostsForRetryVerification(draftsOnly);
+  const changed: { post: CmsPost; suggestedFlags: string[] }[] = [];
+
+  for (let i = 0; i < draftsOnly.length; i++) {
+    const post = draftsOnly[i];
+    const audit = results[i];
+    const prevFlags = Array.isArray(post.reviewFlags) ? post.reviewFlags : [];
+    const same =
+      prevFlags.length === audit.suggestedFlags.length &&
+      prevFlags.every((f, idx) => f === audit.suggestedFlags[idx]);
+    if (!same) {
+      changed.push({ post, suggestedFlags: audit.suggestedFlags });
+    }
+  }
+
+  const CHUNK_SIZE = 25;
+  for (let i = 0; i < changed.length; i += CHUNK_SIZE) {
+    const chunk = changed.slice(i, i + CHUNK_SIZE);
+    const batch = writeBatch(db);
+    for (const item of chunk) {
+      // STRICT SAFETY: never change publicationStatus or verificationStatus during retry audit
+      const payload = buildValidatedPostPayload(
+        {
+          ...item.post,
+          reviewFlags: item.suggestedFlags,
+          lastSourceCheckAt: new Date().toISOString()
+        },
+        item.post
+      );
+      batch.update(doc(db, 'posts', item.post.id), payload);
+    }
+    try {
+      await batch.commit();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, 'posts/smart-verify-retry-audit');
+    }
+  }
+
+  if (changed.length > 0) {
+    await logAdminActivity(
+      'SMART_RETRY_VERIFICATION',
+      'post',
+      `Re-audited ${draftsOnly.length} draft post(s); updated flags on ${changed.length} post(s)`
+    );
+  }
+
+  return { auditedCount: draftsOnly.length, flaggedCount: changed.length };
+}
+
+export async function persistAutoReviewPostOutcome(
+  patched: CmsPost,
+  original: CmsPost,
+  willPublish: boolean
+): Promise<void> {
+  const user = auth.currentUser;
+  if (!user) {
+    throw new Error('Master Admin sign-in required.');
+  }
+  // Never overwrite an already-published post via AI Auto Review
+  if (original.publicationStatus === 'published') {
+    throw new Error('Protected: already-published post cannot be modified by AI Auto Review.');
+  }
+
+  if (willPublish) {
+    if (classifyCmsPost(patched) !== 'verified') {
+      throw new Error('Safety lock: only VERIFIED posts can be auto-published.');
+    }
+    if (patched.verificationStatus !== 'verified') {
+      throw new Error('Safety lock: verificationStatus must be "verified" before publishing.');
+    }
+    if (!isSafeHttpUrl(patched.officialSourceUrl)) {
+      throw new Error('Safety lock: valid officialSourceUrl required before publishing.');
+    }
+    const missingChecks = getMissingVerificationChecks(extractChecklistFromPost(patched));
+    if (missingChecks.length > 0) {
+      throw new Error(`Safety lock: incomplete checklist (${missingChecks.join(', ')}).`);
+    }
+  } else {
+    // Defense-in-depth lock: never publish unless explicitly approved by readiness gate
+    patched = { ...patched, publicationStatus: 'draft' };
+  }
+
+  const payload = buildValidatedPostPayload(patched, original);
+  if (!willPublish) {
+    payload.publicationStatus = 'draft';
+  }
+  try {
+    await updateDoc(doc(db, 'posts', original.id), payload);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `posts/${original.id}`);
   }
 }
 

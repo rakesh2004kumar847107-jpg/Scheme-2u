@@ -1,5 +1,6 @@
 import { auth } from '../firebase';
 import type { CmsPost, SourceEvidenceItem, PostFaqItem } from '../types/cms';
+import type { AutoVerifyApiResult } from './autoReviewBatchService';
 
 export interface AiGeneratedDraft {
   titleHi: string;
@@ -129,6 +130,9 @@ export interface AiEngineHealth {
   aiConfigMessage?: string;
   model?: string;
   googleSearchGroundingEnabled?: boolean;
+  directOfficialFetchEnabled?: boolean;
+  priorityOfficialDomainsCount?: number;
+  groundingLimitationNote?: string;
 }
 
 export interface ManualSourceExtractResponse {
@@ -306,13 +310,19 @@ export async function checkAiEngineHealth(): Promise<AiEngineHealth> {
       aiConfigMessage?: string;
       model?: string;
       googleSearchGroundingEnabled?: boolean;
+      directOfficialFetchEnabled?: boolean;
+      priorityOfficialDomainsCount?: number;
+      groundingLimitationNote?: string;
     };
     return {
       ok: resp.ok && data?.status === 'ok',
       aiEngineAvailable: Boolean(data?.aiEngineAvailable),
       aiConfigMessage: data?.aiConfigMessage,
       model: data?.model,
-      googleSearchGroundingEnabled: Boolean(data?.googleSearchGroundingEnabled)
+      googleSearchGroundingEnabled: Boolean(data?.googleSearchGroundingEnabled),
+      directOfficialFetchEnabled: Boolean(data?.directOfficialFetchEnabled),
+      priorityOfficialDomainsCount: data?.priorityOfficialDomainsCount,
+      groundingLimitationNote: data?.groundingLimitationNote
     };
   } catch {
     return {
@@ -515,3 +525,68 @@ export async function recheckOfficialSource(post: CmsPost): Promise<{
     60000
   );
 }
+
+export async function autoVerifyPostWithAi(
+  post: CmsPost,
+  options: { skipGrounding?: boolean } = {}
+): Promise<{
+  success: boolean;
+  result?: AutoVerifyApiResult;
+  quotaExhausted?: boolean;
+  retryable?: boolean;
+  retryAfterMs?: number;
+  error?: string;
+}> {
+  const headers = await getAdminAuthHeaders();
+  return safeFetchJson(
+    '/api/ai/auto-verify-post',
+    {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        skipGrounding: Boolean(options.skipGrounding),
+        post: {
+          id: post.id,
+          slug: post.slug,
+          titleEn: post.titleEn,
+          titleHi: post.titleHi,
+          shortSummaryEn: post.shortSummaryEn,
+          shortSummaryHi: post.shortSummaryHi,
+          fullContentEn: post.fullContentEn,
+          fullContentHi: post.fullContentHi,
+          category: post.category,
+          stateScope: post.stateScope,
+          year: post.year,
+          organizationEn: post.organizationEn,
+          organizationHi: post.organizationHi,
+          advertisementNumber: post.advertisementNumber,
+          totalVacancies: post.totalVacancies,
+          salaryPayScale: post.salaryPayScale,
+          applicationStartDate: post.applicationStartDate,
+          applicationLastDate: post.applicationLastDate,
+          examDate: post.examDate,
+          admitCardDate: post.admitCardDate,
+          resultDate: post.resultDate,
+          eligibility: post.eligibility,
+          ageLimit: post.ageLimit,
+          applicationFee: post.applicationFee,
+          requiredDocuments: post.requiredDocuments,
+          selectionProcess: post.selectionProcess,
+          howToApply: post.howToApply,
+          importantInstructions: post.importantInstructions,
+          officialApplicationUrl: post.officialApplicationUrl,
+          officialPdfUrl: post.officialPdfUrl,
+          officialWebsiteUrl: post.officialWebsiteUrl,
+          officialSourceUrl: post.officialSourceUrl,
+          officialSourceName: post.officialSourceName,
+          seoTitle: post.seoTitle,
+          seoDescription: post.seoDescription,
+          publicationStatus: post.publicationStatus,
+          sourceChangedFlag: post.sourceChangedFlag
+        }
+      })
+    },
+    95000
+  );
+}
+

@@ -151,12 +151,20 @@ function getFirestoreQueryEndpoint(): string | null {
   return `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/${encodeURIComponent(dbId)}/documents:runQuery`;
 }
 
-async function fetchPublicPublishedSlugs(): Promise<{ slug: string; lastmod?: string }[]> {
+async function fetchPublicPublishedSlugs(maxUrls = 10000): Promise<{ slug: string; lastmod?: string }[]> {
   const endpoint = getFirestoreQueryEndpoint();
   if (!endpoint) return [];
 
-  const body = {
-    structuredQuery: {
+  const projectId = firebaseConfig.projectId;
+  const dbId = firebaseConfig.firestoreDatabaseId;
+  const pageSize = 300;
+  const seen = new Set<string>();
+  const items: { slug: string; lastmod?: string }[] = [];
+  let lastDocName: string | null = null;
+  const maxPages = Math.ceil(maxUrls / pageSize);
+
+  for (let page = 0; page < maxPages; page++) {
+    const structuredQuery: Record<string, unknown> = {
       from: [{ collectionId: 'posts' }],
       where: {
         compositeFilter: {
@@ -179,43 +187,93 @@ async function fetchPublicPublishedSlugs(): Promise<{ slug: string; lastmod?: st
           ]
         }
       },
+      orderBy: [{ field: { fieldPath: '__name__' }, direction: 'ASCENDING' }],
       select: {
         fields: [{ fieldPath: 'slug' }, { fieldPath: 'updatedAt' }, { fieldPath: 'publishedAt' }]
       },
-      limit: 500
-    }
-  };
+      limit: pageSize
+    };
 
-  try {
-    const resp = await fetch(endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(6000)
-    });
-    if (!resp.ok) return [];
-    const rows = (await resp.json()) as FirestoreRunQueryRow[];
-    const seen = new Set<string>();
-    const items: { slug: string; lastmod?: string }[] = [];
-    for (const row of rows) {
-      const fields = row.document?.fields;
-      const slug = fields?.slug?.stringValue?.trim();
-      if (!slug || seen.has(slug)) continue;
-      seen.add(slug);
-      const ts =
-        fields?.updatedAt?.timestampValue ||
-        fields?.updatedAt?.stringValue ||
-        fields?.publishedAt?.stringValue ||
-        fields?.publishedAt?.timestampValue;
-      items.push({
-        slug,
-        lastmod: ts ? ts.split('T')[0] : undefined
-      });
+    if (lastDocName) {
+      structuredQuery.startAt = {
+        values: [{ referenceValue: lastDocName }],
+        before: false
+      };
     }
-    return items;
-  } catch {
-    return [];
+
+    try {
+      const resp = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ structuredQuery }),
+        signal: AbortSignal.timeout(6000)
+      });
+      if (!resp.ok) {
+        // Fallback once without orderBy(__name__) if index/ordering is rejected on page 0
+        if (page === 0) {
+          const fallbackResp = await fetch(endpoint, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              structuredQuery: {
+                from: [{ collectionId: 'posts' }],
+                where: structuredQuery.where,
+                select: structuredQuery.select,
+                limit: 500
+              }
+            }),
+            signal: AbortSignal.timeout(6000)
+          });
+          if (!fallbackResp.ok) break;
+          const fallbackRows = (await fallbackResp.json()) as FirestoreRunQueryRow[];
+          for (const row of fallbackRows) {
+            const fields = row.document?.fields;
+            const slug = fields?.slug?.stringValue?.trim();
+            if (!slug || seen.has(slug)) continue;
+            seen.add(slug);
+            const ts =
+              fields?.updatedAt?.timestampValue ||
+              fields?.updatedAt?.stringValue ||
+              fields?.publishedAt?.stringValue ||
+              fields?.publishedAt?.timestampValue;
+            items.push({ slug, lastmod: ts ? ts.split('T')[0] : undefined });
+          }
+        }
+        break;
+      }
+
+      const rows = (await resp.json()) as Array<FirestoreRunQueryRow & { document?: { name?: string } }>;
+      const docs = rows.filter((r) => r.document?.name);
+      if (docs.length === 0) break;
+
+      for (const row of docs) {
+        const fields = row.document?.fields;
+        const slug = fields?.slug?.stringValue?.trim();
+        if (!slug || seen.has(slug)) continue;
+        seen.add(slug);
+        const ts =
+          fields?.updatedAt?.timestampValue ||
+          fields?.updatedAt?.stringValue ||
+          fields?.publishedAt?.stringValue ||
+          fields?.publishedAt?.timestampValue;
+        items.push({
+          slug,
+          lastmod: ts ? ts.split('T')[0] : undefined
+        });
+      }
+
+      const lastRow = docs[docs.length - 1];
+      lastDocName =
+        lastRow.document?.name ||
+        (projectId && dbId ? null : null);
+
+      if (docs.length < pageSize || !lastDocName || items.length >= maxUrls) break;
+    } catch {
+      break;
+    }
   }
+
+  return items;
 }
 
 export interface PublicPostSeoRecord {

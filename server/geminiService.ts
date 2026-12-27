@@ -387,14 +387,31 @@ export const PRIORITY_OFFICIAL_DOMAINS = [
   'state.bihar.gov.in',
   'bpsc.bihar.gov.in',
   'bssc.bihar.gov.in',
+  'btsc.bihar.gov.in',
   'csbc.bihar.gov.in',
+  'biharpolice.bihar.gov.in',
+  'education.bihar.gov.in',
+  'biharboardonline.bihar.gov.in',
+  'medhasoft.bih.nic.in',
   'lnmu.ac.in',
+  'patnauniversity.ac.in',
+  'ppup.ac.in',
+  'brabu.ac.in',
+  'mungeruniversity.ac.in',
+  'tmbu.ac.in',
+  'vksu.ac.in',
+  'purneauniversity.ac.in',
+  'bnmu.ac.in',
   'scholarships.gov.in',
+  'myscheme.gov.in',
   'uidai.gov.in',
   'pmkisan.gov.in',
   'pib.gov.in',
+  'india.gov.in',
   'ssc.gov.in',
   'upsc.gov.in',
+  'indianrailways.gov.in',
+  'rrbcdg.gov.in',
   'nta.ac.in'
 ] as const;
 
@@ -803,13 +820,15 @@ NON-NEGOTIABLE ACCURACY RULES:
    - Educational Qualification & Eligibility (शैक्षणिक योग्यता एवं पात्रता)
    - Required Documents (आवश्यक दस्तावेज)
    - Selection Process (चयन प्रक्रिया)
-   - How to Apply Online – Step by Step (ऑनलाइन आवेदन प्रक्रिया)
+   - How to Apply Online – Step by Step (आवेदन कैसे करें — short numbered steps matching official process only; never invent steps)
+   - For Scholarships: include Scholarship Amount, Fresh/Renewal details, Income Limit, Academic Requirements, Institute Verification, Selection & Payment (DBT) process whenever present in the official source
    - Official Notification / Website / Direct Application Link info
    - Important Instructions (महत्वपूर्ण निर्देश)
    - Conclusion (निष्कर्ष)
 7. Retain exact supporting quotation text in sourceEvidence[].supportingText and PDF "[Page X]" reference in pageReference when available.
 8. Identify missing dates, conflicting dates, unsupported/unclear fees, unclear eligibility, missing application links, incomplete info, or outdated notification year in warnings[].
-9. Never copy third-party articles or use clickbait urgency.`;
+9. Official government portals and notification PDFs are primary proof. If Admin Notes mention supplementary community/news sites (such as Online Update STM or Umesh Talks), treat them strictly as discovery leads — NEVER as automatic proof of any date, fee, vacancy, or eligibility claim.
+10. Never copy third-party articles or use clickbait urgency. Use simple Hindi/Hinglish suited for Bihar students and job applicants.`;
 
   const sourceParts: string[] = [];
   sourceParts.push(`Target Category: ${params.category}`);
@@ -1289,7 +1308,7 @@ ${freeTierInstruction}
 RULES:
 1. NEVER invent dates, amounts, vacancy counts, fees, eligibility numbers, advertisement numbers, or URLs.
 2. For ANY unconfirmed official fact, write EXACTLY: "${OFFICIAL_UNCONFIRMED_HI}"
-3. Write fullContentHi in clean, simple Hindi (Devanagari) with Markdown headings "## " and bullets "- " (NO HTML tags), including: संक्षिप्त परिचय, पात्रता एवं योग्यता, महत्वपूर्ण तिथियां, आवेदन शुल्क, आवश्यक दस्तावेज, आवेदन प्रक्रिया, महत्वपूर्ण आधिकारिक लिंक (${OFFICIAL_UNCONFIRMED_HI}), और स्रोत एवं संदर्भ।
+3. Write fullContentHi in clean, simple Hindi/Hinglish (Devanagari) with Markdown headings "## " and bullets "- " (NO HTML tags), including only relevant sections: संक्षिप्त परिचय, ताज़ा अपडेट, पात्रता एवं योग्यता (छात्रवृत्ति के लिए आय सीमा व Fresh/Renewal), महत्वपूर्ण तिथियां, आवेदन शुल्क, आवश्यक दस्तावेज, चयन एवं भुगतान प्रक्रिया, संक्षिप्त आवेदन प्रक्रिया (आवेदन कैसे करें — कोई मनगढ़ंत चरण न लिखें), महत्वपूर्ण आधिकारिक लिंक (${OFFICIAL_UNCONFIRMED_HI}), और स्रोत एवं संदर्भ। Supplementary sources like Online Update STM or Umesh Talks are leads only, NEVER automatic proof.
 4. Generate concise English titleEn/shortSummaryEn/seoTitle/seoDescription/slug (lowercase hyphenated ASCII only), 5–8 tags[], imageAltText, featuredImageSuggestion (no fake dates/logos), 4–5 Hindi FAQs (no invented facts), and warnings[].`
         : `You are the senior Hindi editorial writer for Scheme 2U (Bihar First, All India Second).
 Convert the provided topic/research input into a complete, SEO-friendly, simple Hindi article draft and structured fact-verification report.

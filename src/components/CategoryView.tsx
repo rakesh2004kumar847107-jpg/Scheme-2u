@@ -18,7 +18,15 @@ interface CategoryViewProps {
 }
 
 export const CategoryView: React.FC<CategoryViewProps> = ({ category }) => {
-  const { language, posts, navigateToHome, navigateToCategory } = useApp();
+  const {
+    language,
+    posts,
+    hasMorePublicPosts,
+    isLoadingMorePublicPosts,
+    loadMorePublicPosts,
+    navigateToHome,
+    navigateToCategory
+  } = useApp();
   const isHindi = language === 'hi';
   const topicPage = getTopicPage(category);
   const categoryInfo = getCategoryById(category);
@@ -276,6 +284,22 @@ export const CategoryView: React.FC<CategoryViewProps> = ({ category }) => {
           <PostCard key={post.id} post={post} layout="standard" />
         ))}
       </div>
+
+      {/* Cursor-Based Load More */}
+      {hasMorePublicPosts && (
+        <div className="flex justify-center pt-2">
+          <button
+            type="button"
+            disabled={isLoadingMorePublicPosts}
+            onClick={() => loadMorePublicPosts()}
+            className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-white hover:bg-blue-50 border border-slate-300 text-xs font-extrabold text-[#0B235B] shadow-xs cursor-pointer disabled:opacity-60"
+          >
+            {isLoadingMorePublicPosts
+              ? (isHindi ? 'और अपडेट लोड हो रहे हैं...' : 'Loading more updates...')
+              : (isHindi ? 'और अपडेट देखें (Load More)' : 'Load More Updates')}
+          </button>
+        </div>
+      )}
 
       {/* Empty State */}
       {filteredPosts.length === 0 && (

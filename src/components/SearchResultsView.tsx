@@ -27,7 +27,14 @@ interface SearchResultsViewProps {
 }
 
 export const SearchResultsView: React.FC<SearchResultsViewProps> = ({ initialQuery = '' }) => {
-  const { language, posts, navigateToHome, setActiveView } = useApp();
+  const {
+    language,
+    posts,
+    hasMorePublicPosts,
+    isLoadingMorePublicPosts,
+    loadMorePublicPosts,
+    navigateToHome
+  } = useApp();
   const isHindi = language === 'hi';
 
   const [query, setQuery] = useState(initialQuery);
@@ -366,11 +373,27 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({ initialQue
 
       {/* Posts Cards Grid */}
       {filteredPosts.length > 0 ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
-          {filteredPosts.map(post => (
-            <PostCard key={post.id} post={post} layout="standard" />
-          ))}
-        </div>
+        <>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
+            {filteredPosts.map(post => (
+              <PostCard key={post.id} post={post} layout="standard" />
+            ))}
+          </div>
+          {hasMorePublicPosts && (
+            <div className="flex justify-center pt-2">
+              <button
+                type="button"
+                disabled={isLoadingMorePublicPosts}
+                onClick={() => loadMorePublicPosts()}
+                className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-white dark:bg-slate-900 hover:bg-blue-50 dark:hover:bg-slate-800 border border-slate-300 dark:border-slate-700 text-xs font-extrabold text-[#0B235B] dark:text-yellow-300 shadow-xs cursor-pointer disabled:opacity-60"
+              >
+                {isLoadingMorePublicPosts
+                  ? (isHindi ? 'और अपडेट लोड हो रहे हैं...' : 'Loading more updates...')
+                  : (isHindi ? 'और अपडेट देखें (Load More)' : 'Load More Updates')}
+              </button>
+            </div>
+          )}
+        </>
       ) : (
         /* Empty State */
         <div className="bg-white dark:bg-slate-900 border border-dashed border-slate-300 dark:border-slate-800 rounded-3xl p-10 sm:p-14 text-center space-y-4 shadow-xs">

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   ArrowLeft,
   Calendar,
@@ -19,13 +19,142 @@ import {
   HelpCircle,
   Info,
   Clock,
-  ChevronRight
+  ChevronRight,
+  Loader2
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { getCategoryById } from '../data/categories';
 import { SOCIAL_LINKS } from '../data/social';
-import { formatFirestoreDate, isSafeHttpUrl } from '../types/cms';
+import { CmsPost, formatFirestoreDate, isSafeHttpUrl } from '../types/cms';
+import { fetchPublishedPostBySlug } from '../services/firestoreService';
 import { getPostDateInfo, getRelatedCmsPosts } from '../utils/postDisplay';
+import {
+  getPostContentProfile,
+  isMissingConfirmationText,
+  parseHowToApplySteps
+} from '../utils/postStructure';
+
+const PRESENTER_PRIMARY_SRC = '/assets/aistudio/file_000000006908821183350f9a9c065704_734b3b7f.png';
+const PRESENTER_FALLBACK_SRC = '/images/scheme2u-founder.png';
+
+/**
+ * Reuses the exact original Scheme 2U presenter photograph & HeroBanner visual
+ * identity at the absolute top of every Post Detail Page (zero regeneration,
+ * zero cropping on its native 3:2 aspect ratio, responsive mobile to desktop).
+ */
+const PostPresenterBanner: React.FC<{
+  isHindi: boolean;
+  tagline?: string;
+  onBrandClick: () => void;
+}> = ({ isHindi, tagline, onBrandClick }) => {
+  const [imgSrc, setImgSrc] = useState(PRESENTER_PRIMARY_SRC);
+
+  return (
+    <section
+      aria-label="Scheme 2U Presenter Banner"
+      data-section="presenter-banner"
+      className="relative w-full overflow-hidden rounded-2xl bg-gradient-to-br from-[#061433] via-[#0B235B] to-[#1740A0] text-white border border-blue-900/60 shadow-sm"
+    >
+      <div
+        className="pointer-events-none absolute inset-0 opacity-[0.06]"
+        style={{
+          backgroundImage:
+            'linear-gradient(to right, #93C5FD 1px, transparent 1px), linear-gradient(to bottom, #93C5FD 1px, transparent 1px)',
+          backgroundSize: '36px 36px'
+        }}
+        aria-hidden="true"
+      />
+      <div
+        className="pointer-events-none absolute -top-16 -left-16 w-56 h-56 rounded-full bg-blue-400/20 blur-3xl"
+        aria-hidden="true"
+      />
+
+      <div className="relative px-4 py-4 sm:px-6 sm:py-5 lg:px-7 lg:py-5 flex flex-col sm:flex-row items-center gap-4 sm:gap-6">
+        <div className="shrink-0 w-full sm:w-[220px] md:w-[260px] lg:w-[290px] max-w-[320px] mx-auto sm:mx-0">
+          <div className="w-full aspect-[3/2] rounded-xl p-1 bg-gradient-to-br from-yellow-300 via-yellow-400 to-white/80 shadow-[0_10px_26px_-10px_rgba(2,8,23,0.65)]">
+            <div className="w-full h-full rounded-[9px] overflow-hidden border-2 border-[#0B235B] bg-[#0A1D47] flex items-center justify-center">
+              <img
+                src={imgSrc}
+                width={1536}
+                height={1024}
+                onError={() => {
+                  if (imgSrc !== PRESENTER_FALLBACK_SRC) {
+                    setImgSrc(PRESENTER_FALLBACK_SRC);
+                  }
+                }}
+                alt="Founder and Presenter of Scheme 2U"
+                referrerPolicy="no-referrer"
+                fetchPriority="high"
+                loading="eager"
+                className="w-full h-full object-contain object-center block"
+              />
+            </div>
+          </div>
+        </div>
+
+        <div className="flex-1 min-w-0 text-center sm:text-left space-y-1.5">
+          <button
+            type="button"
+            onClick={onBrandClick}
+            className="text-2xl sm:text-[26px] lg:text-3xl font-extrabold tracking-tight text-white leading-none cursor-pointer hover:opacity-95 transition-opacity"
+          >
+            SCHEME <span className="text-yellow-400">2U</span>
+          </button>
+          <p className="text-xs sm:text-[13px] font-semibold text-yellow-300 break-words">
+            Sarkari Yojana, Sarkari Update · {tagline || 'Bihar First - All India Second'}
+          </p>
+          <p className="text-xs sm:text-[13px] text-blue-100/95 leading-relaxed max-w-xl mx-auto sm:mx-0 break-words">
+            {isHindi
+              ? 'बिहार और भारत की सरकारी भर्तियों, छात्रवृत्ति, योजना, एडमिट कार्ड, रिजल्ट और ऑनलाइन सेवाओं की सटीक जानकारी।'
+              : 'Trusted updates for Bihar & All-India Government Jobs, Scholarships, Schemes, Admit Cards, Results & Online Services.'}
+          </p>
+          <p className="text-[11px] font-medium text-yellow-200/90 pt-0.5">
+            {isHindi ? 'संस्थापक एवं प्रस्तुतकर्ता · @Scheme2U' : 'Founder & Presenter · @Scheme2U'}
+          </p>
+        </div>
+      </div>
+    </section>
+  );
+};
+
+const RelatedPostThumbnail: React.FC<{
+  imageUrl?: string;
+  alt: string;
+  categoryLabel: string;
+}> = ({ imageUrl, alt, categoryLabel }) => {
+  const [imgFailed, setImgFailed] = useState(false);
+  const safeUrl = !imgFailed && isSafeHttpUrl(imageUrl) ? imageUrl! : '';
+
+  if (safeUrl) {
+    return (
+      <div className="w-24 sm:w-28 aspect-[16/10] rounded-lg overflow-hidden bg-slate-100 border border-slate-200 shrink-0 flex items-center justify-center">
+        <img
+          src={safeUrl}
+          alt={alt}
+          loading="lazy"
+          decoding="async"
+          referrerPolicy="no-referrer"
+          onError={() => setImgFailed(true)}
+          className="w-full h-full object-cover"
+        />
+      </div>
+    );
+  }
+
+  return (
+    <div
+      aria-hidden="true"
+      className="w-24 sm:w-28 aspect-[16/10] rounded-lg bg-[#0B235B] border border-[#0B235B] shrink-0 flex flex-col items-center justify-center px-2 text-center select-none"
+    >
+      <span className="text-[11px] font-black tracking-tight text-yellow-400 leading-none">
+        SCHEME 2U
+      </span>
+      <span className="text-[9px] font-bold text-white/90 mt-1 line-clamp-1 max-w-full">
+        {categoryLabel}
+      </span>
+    </div>
+  );
+};
 
 function renderInlineBold(text: string): React.ReactNode {
   const parts = text.split(/(\*\*[^*]+\*\*)/g);
@@ -180,6 +309,7 @@ export const PostDetailPage: React.FC = () => {
   const {
     activeView,
     publishedCmsPosts,
+    isLoadingPosts,
     navigateToHome,
     navigateToCategory,
     navigateToPost,
@@ -189,11 +319,82 @@ export const PostDetailPage: React.FC = () => {
   } = useApp();
   const isHindi = language === 'hi';
   const [copied, setCopied] = useState(false);
+  const [remotePost, setRemotePost] = useState<CmsPost | null>(null);
+  const [isFetchingRemote, setIsFetchingRemote] = useState(false);
+  const [checkedSlug, setCheckedSlug] = useState<string>('');
 
-  if (activeView.type !== 'detail' && activeView.type !== 'post') return null;
+  const isPostView = activeView.type === 'detail' || activeView.type === 'post';
+  const activeSlug = isPostView ? activeView.slug : '';
+  const localPost = isPostView
+    ? publishedCmsPosts.find((p) => p.slug === activeSlug) || null
+    : null;
+
+  useEffect(() => {
+    if (!isPostView || !activeSlug) {
+      setRemotePost(null);
+      setCheckedSlug('');
+      setIsFetchingRemote(false);
+      return;
+    }
+
+    if (localPost) {
+      setRemotePost(null);
+      setCheckedSlug(activeSlug);
+      setIsFetchingRemote(false);
+      return;
+    }
+
+    if (isLoadingPosts) return;
+
+    let cancelled = false;
+    setIsFetchingRemote(true);
+    setRemotePost(null);
+
+    fetchPublishedPostBySlug(activeSlug)
+      .then((found) => {
+        if (!cancelled) {
+          setRemotePost(found);
+          setCheckedSlug(activeSlug);
+          if (found) {
+            const nextTitle = (found.seoTitle || found.titleHi || found.titleEn || '').trim();
+            if (nextTitle) {
+              document.title = `${nextTitle} | SCHEME 2U`;
+            }
+          }
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setRemotePost(null);
+          setCheckedSlug(activeSlug);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setIsFetchingRemote(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isPostView, activeSlug, localPost, isLoadingPosts]);
+
+  if (!isPostView) return null;
 
   // Strictly only verified & published posts are ever accessible publicly
-  const post = publishedCmsPosts.find((p) => p.slug === activeView.slug);
+  const post = localPost || (remotePost && remotePost.slug === activeSlug ? remotePost : null);
+
+  if (!post && (isLoadingPosts || isFetchingRemote || (activeSlug && checkedSlug !== activeSlug))) {
+    return (
+      <div className="max-w-3xl mx-auto px-4 py-20 text-center space-y-3">
+        <Loader2 className="w-8 h-8 text-[#0B235B] animate-spin mx-auto" />
+        <p className="text-sm font-semibold text-slate-600">
+          {isHindi ? 'अपडेट लोड हो रहा है...' : 'Loading update...'}
+        </p>
+      </div>
+    );
+  }
 
   if (!post) {
     return (
@@ -245,13 +446,63 @@ export const PostDetailPage: React.FC = () => {
   const telegramUrl = isSafeHttpUrl(siteSettings.telegramUrl) ? siteSettings.telegramUrl : SOCIAL_LINKS.telegram.url;
   const whatsappUrl = isSafeHttpUrl(siteSettings.whatsappUrl) ? siteSettings.whatsappUrl : SOCIAL_LINKS.whatsapp.url;
 
+  const profile = getPostContentProfile(post.category);
   const dateRows = [
-    { label: isHindi ? 'आवेदन शुरू तिथि' : 'Application Start Date', value: post.applicationStartDate },
-    { label: isHindi ? 'अंतिम तिथि' : 'Application Last Date', value: post.applicationLastDate, highlight: true },
-    { label: isHindi ? 'परीक्षा तिथि' : 'Exam Date', value: post.examDate },
-    { label: isHindi ? 'एडमिट कार्ड तिथि' : 'Admit Card Date', value: post.admitCardDate },
-    { label: isHindi ? 'रिजल्ट तिथि' : 'Result Date', value: post.resultDate }
+    {
+      label: isHindi ? profile.fields.applicationStartDate.labelHi : profile.fields.applicationStartDate.labelEn,
+      value: post.applicationStartDate
+    },
+    {
+      label: isHindi ? profile.fields.applicationLastDate.labelHi : profile.fields.applicationLastDate.labelEn,
+      value: post.applicationLastDate,
+      highlight: true
+    },
+    {
+      label: isHindi ? profile.fields.examDate.labelHi : profile.fields.examDate.labelEn,
+      value: post.examDate
+    },
+    {
+      label: isHindi ? profile.fields.admitCardDate.labelHi : profile.fields.admitCardDate.labelEn,
+      value: post.admitCardDate
+    },
+    {
+      label: isHindi ? profile.fields.resultDate.labelHi : profile.fields.resultDate.labelEn,
+      value: post.resultDate
+    }
   ].filter((r) => Boolean(r.value && r.value.trim()));
+
+  const isScholarshipOrScheme = profile.type === 'scholarship' || profile.type === 'scheme';
+  const isExamUpdate = profile.type === 'exam_update';
+  const howToApplySteps = parseHowToApplySteps(post.howToApply);
+  const hasHowToApplyContent = Boolean(post.howToApply && post.howToApply.trim() && !isMissingConfirmationText(post.howToApply));
+  const postSubject = (isHindi ? post.postNameHi : post.postNameEn) || post.postNameHi || post.postNameEn || '';
+  const isVerifiedPost = post.verificationStatus === 'verified';
+
+  const applyButtonLabel =
+    post.category === 'admit-card'
+      ? (isHindi ? 'एडमिट कार्ड डाउनलोड करें' : 'Admit Card')
+      : post.category === 'results'
+      ? (isHindi ? 'रिजल्ट / मेरिट लिस्ट देखें' : 'Result / Merit List')
+      : post.category === 'answer-key'
+      ? (isHindi ? 'उत्तर कुंजी डाउनलोड लिंक' : 'Download Link')
+      : profile.type === 'service'
+      ? (isHindi ? 'ऑनलाइन आवेदन / सेवा लिंक' : 'Apply Online')
+      : (isHindi ? 'ऑनलाइन आवेदन करें' : 'Apply Online');
+
+  const pdfButtonLabel = isExamUpdate
+    ? (isHindi ? 'आधिकारिक सूचना PDF' : 'Notification PDF')
+    : (isHindi ? 'आधिकारिक नोटिफिकेशन PDF' : 'Notification PDF');
+
+  const validFaqs = Array.isArray(post.faqs)
+    ? post.faqs.filter((f) => Boolean(f && f.q?.trim() && f.a?.trim()))
+    : [];
+
+  const hasEligibility = Boolean(post.eligibility?.trim());
+  const hasAgeLimit = Boolean(post.ageLimit?.trim());
+  const hasApplicationFee = Boolean(post.applicationFee?.trim());
+  const hasSelectionProcess = Boolean(post.selectionProcess?.trim());
+  const hasRequiredDocuments = Boolean(post.requiredDocuments?.trim());
+  const hasImportantInstructions = Boolean(post.importantInstructions?.trim());
 
   const relatedPosts = getRelatedCmsPosts(post, publishedCmsPosts, 4);
 
@@ -269,58 +520,53 @@ export const PostDetailPage: React.FC = () => {
 
   return (
     <article className="w-full min-w-0 max-w-4xl mx-auto px-4 sm:px-6 py-5 sm:py-8 space-y-6 overflow-x-clip">
-      {/* Breadcrumb Navigation */}
-      <nav
-        aria-label="Breadcrumb"
-        className="flex items-center justify-between gap-3 flex-wrap bg-white border border-slate-200 rounded-2xl px-4 py-2.5 text-xs min-w-0"
-      >
-        <div className="flex items-center gap-1.5 flex-wrap text-slate-500 min-w-0 flex-1">
-          <button
-            type="button"
-            onClick={navigateToHome}
-            className="inline-flex items-center gap-1 min-h-[32px] font-bold text-slate-700 hover:text-blue-700 cursor-pointer shrink-0"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            <span>{isHindi ? 'होम' : 'Home'}</span>
-          </button>
-          <span aria-hidden="true">/</span>
-          <button
-            type="button"
-            onClick={() => navigateToCategory(post.category)}
-            className="min-h-[32px] hover:text-blue-700 font-medium cursor-pointer break-words text-left"
-          >
-            {categoryInfo ? (isHindi ? categoryInfo.labelHi : categoryInfo.labelEn) : post.category}
-          </button>
-          <span aria-hidden="true" className="hidden sm:inline">/</span>
-          <span className="hidden sm:inline text-slate-700 font-semibold truncate max-w-xs">{title}</span>
-        </div>
-        <button
-          type="button"
-          onClick={handleShare}
-          className="inline-flex items-center gap-1.5 px-3 min-h-[36px] rounded-lg border border-slate-200 hover:bg-slate-100 font-semibold text-slate-700 cursor-pointer shrink-0"
-        >
-          {copied ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Share2 className="w-3.5 h-3.5" />}
-          <span>{isHindi ? 'शेयर' : 'Share'}</span>
-        </button>
-      </nav>
+      {/* 1. EXISTING PRESENTER IMAGE BANNER (absolute top of every post) */}
+      <PostPresenterBanner
+        isHindi={isHindi}
+        tagline={siteSettings.tagline}
+        onBrandClick={navigateToHome}
+      />
 
       {/* Main Article Card */}
       <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs min-w-0">
-        {featuredImg && (
-          <figure className="w-full bg-slate-50 border-b border-slate-100 flex items-center justify-center overflow-hidden">
-            <img
-              src={featuredImg}
-              alt={imgAlt}
-              loading="lazy"
-              decoding="async"
-              className="block w-auto max-w-full h-auto max-h-[600px] object-contain mx-auto"
-              referrerPolicy="no-referrer"
-            />
-          </figure>
-        )}
+        {/* Compact Breadcrumb & Share Strip */}
+        <nav
+          aria-label="Breadcrumb"
+          className="flex items-center justify-between gap-3 flex-wrap bg-slate-50 border-b border-slate-200 px-4 sm:px-6 py-2.5 text-xs min-w-0"
+        >
+          <div className="flex items-center gap-1.5 flex-wrap text-slate-500 min-w-0 flex-1">
+            <button
+              type="button"
+              onClick={navigateToHome}
+              className="inline-flex items-center gap-1 min-h-[32px] font-bold text-slate-700 hover:text-blue-700 cursor-pointer shrink-0"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>{isHindi ? 'होम' : 'Home'}</span>
+            </button>
+            <span aria-hidden="true">/</span>
+            <button
+              type="button"
+              onClick={() => navigateToCategory(post.category)}
+              className="min-h-[32px] hover:text-blue-700 font-medium cursor-pointer break-words text-left"
+            >
+              {categoryInfo ? (isHindi ? categoryInfo.labelHi : categoryInfo.labelEn) : post.category}
+            </button>
+            <span aria-hidden="true" className="hidden sm:inline">/</span>
+            <span className="hidden sm:inline text-slate-700 font-semibold truncate max-w-xs">{title}</span>
+          </div>
+          <button
+            type="button"
+            onClick={handleShare}
+            className="inline-flex items-center gap-1.5 px-3 min-h-[36px] rounded-lg bg-white border border-slate-200 hover:bg-slate-100 font-semibold text-slate-700 cursor-pointer shrink-0"
+          >
+            {copied ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Share2 className="w-3.5 h-3.5" />}
+            <span>{isHindi ? 'शेयर' : 'Share'}</span>
+          </button>
+        </nav>
 
         <div className="p-4 sm:p-8 space-y-6 min-w-0">
-          <header className="space-y-3.5 border-b border-slate-200 pb-5 min-w-0">
+          {/* 2. POST TITLE AND DATE */}
+          <header data-section="title-and-date" className="space-y-3.5 border-b border-slate-200 pb-5 min-w-0">
             <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
               <span className="px-2.5 py-1 rounded-md bg-blue-50 text-blue-700 border border-blue-100 break-words">
                 {categoryInfo ? (isHindi ? categoryInfo.labelHi : categoryInfo.labelEn) : post.category}
@@ -340,10 +586,17 @@ export const PostDetailPage: React.FC = () => {
                   {post.stateScope}
                 </span>
               )}
-              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-emerald-50 text-emerald-700">
-                <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-                <span>{isHindi ? 'आधिकारिक स्रोत सत्यापित' : 'Source Verified'}</span>
-              </span>
+              {isVerifiedPost ? (
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-emerald-50 text-emerald-700">
+                  <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                  <span>{isHindi ? 'आधिकारिक स्रोत सत्यापित' : 'Source Verified'}</span>
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-amber-50 text-amber-800 border border-amber-200">
+                  <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                  <span>{isHindi ? 'सत्यापन लंबित' : 'Verification Pending'}</span>
+                </span>
+              )}
             </div>
 
             <h1 className="text-[22px] sm:text-2xl md:text-3xl font-extrabold text-slate-900 leading-[1.3] tracking-tight break-words">
@@ -366,7 +619,7 @@ export const PostDetailPage: React.FC = () => {
               {dateInfo.hasDistinctUpdatedDate && (
                 <span className="inline-flex items-center gap-1 font-medium text-slate-700">
                   <Calendar className="w-3.5 h-3.5 shrink-0 text-slate-500" />
-                  <span>{isHindi ? `अपडेट: ${dateInfo.updatedDate}` : `Updated: ${dateInfo.updatedDate}`}</span>
+                  <span>{isHindi ? `अंतिम अपडेट: ${dateInfo.updatedDate}` : `Last Updated: ${dateInfo.updatedDate}`}</span>
                 </span>
               )}
               {verifiedDate && (
@@ -388,158 +641,208 @@ export const PostDetailPage: React.FC = () => {
             )}
           </header>
 
-          {shortIntro && (
-            <p className="text-[15px] sm:text-base font-medium text-slate-800 bg-slate-50 border-l-4 border-[#0B235B] p-4 rounded-r-xl leading-[1.75] break-words">
-              {shortIntro}
-            </p>
+          {/* Post-specific uploaded featured image (preserves full aspect ratio via object-contain) */}
+          {featuredImg && (
+            <figure className="w-full bg-slate-50 border border-slate-200 rounded-xl flex items-center justify-center overflow-hidden">
+              <img
+                src={featuredImg}
+                alt={imgAlt}
+                loading="lazy"
+                decoding="async"
+                className="block w-auto max-w-full h-auto max-h-[600px] object-contain mx-auto"
+                referrerPolicy="no-referrer"
+              />
+            </figure>
           )}
 
-          {(post.totalVacancies || post.salaryPayScale || post.advertisementNumber) && (
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              {post.totalVacancies && (
-                <div className="p-3.5 rounded-xl bg-blue-50/70 border border-blue-100 min-w-0">
-                  <p className="text-[11px] font-bold text-blue-700 flex items-center gap-1">
-                    <Users className="w-3.5 h-3.5 shrink-0" />
-                    <span>{isHindi ? 'कुल पद / लाभ' : 'Total Vacancies / Benefit'}</span>
-                  </p>
-                  <p className="text-sm sm:text-base font-extrabold text-slate-900 mt-1 break-words">{post.totalVacancies}</p>
+          {/* 3. IMPORTANT UPDATE / INTRODUCTION */}
+          {shortIntro.trim() && (
+            <section data-section="introduction" className="min-w-0">
+              <p className="text-[15px] sm:text-base font-medium text-slate-800 bg-slate-50 border-l-4 border-[#0B235B] p-4 rounded-r-xl leading-[1.75] break-words">
+                {shortIntro.trim()}
+              </p>
+            </section>
+          )}
+
+          {/* 4. COMPLETE POST INFORMATION */}
+          {(post.totalVacancies?.trim() || post.salaryPayScale?.trim() || post.advertisementNumber?.trim() || postSubject.trim() || fullContent.trim()) && (
+            <section data-section="complete-information" className="space-y-5 min-w-0">
+              {(post.totalVacancies?.trim() || post.salaryPayScale?.trim() || post.advertisementNumber?.trim() || postSubject.trim()) && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {post.totalVacancies?.trim() && (
+                    <div className="p-3.5 rounded-xl bg-blue-50/70 border border-blue-100 min-w-0">
+                      <p className="text-[11px] font-bold text-blue-700 flex items-center gap-1">
+                        <Users className="w-3.5 h-3.5 shrink-0" />
+                        <span>{isHindi ? profile.fields.totalVacancies.labelHi : profile.fields.totalVacancies.labelEn}</span>
+                      </p>
+                      <p className="text-sm sm:text-base font-extrabold text-slate-900 mt-1 break-words">{post.totalVacancies.trim()}</p>
+                    </div>
+                  )}
+                  {post.salaryPayScale?.trim() && (
+                    <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 min-w-0">
+                      <p className="text-[11px] font-bold text-slate-600">
+                        {isHindi ? profile.fields.salaryPayScale.labelHi : profile.fields.salaryPayScale.labelEn}
+                      </p>
+                      <p className="text-sm font-bold text-slate-900 mt-1 break-words">{post.salaryPayScale.trim()}</p>
+                    </div>
+                  )}
+                  {post.advertisementNumber?.trim() && (
+                    <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 min-w-0">
+                      <p className="text-[11px] font-bold text-slate-600">
+                        {isHindi ? profile.fields.advertisementNumber.labelHi : profile.fields.advertisementNumber.labelEn}
+                      </p>
+                      <p className="text-sm font-bold text-slate-900 mt-1 break-words">{post.advertisementNumber.trim()}</p>
+                    </div>
+                  )}
+                  {!post.totalVacancies?.trim() && !post.salaryPayScale?.trim() && !post.advertisementNumber?.trim() && postSubject.trim() && (
+                    <div className="p-3.5 rounded-xl bg-blue-50/60 border border-blue-100 min-w-0 sm:col-span-2 lg:col-span-3">
+                      <p className="text-[11px] font-bold text-blue-700">
+                        {isHindi ? profile.fields.postName.labelHi : profile.fields.postName.labelEn}
+                      </p>
+                      <p className="text-sm font-bold text-slate-900 mt-1 break-words">{postSubject.trim()}</p>
+                    </div>
+                  )}
                 </div>
               )}
-              {post.salaryPayScale && (
-                <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 min-w-0">
-                  <p className="text-[11px] font-bold text-slate-600">
-                    {isHindi ? 'वेतनमान / राशि' : 'Salary / Amount'}
-                  </p>
-                  <p className="text-sm font-bold text-slate-900 mt-1 break-words">{post.salaryPayScale}</p>
-                </div>
+
+              {fullContent.trim() && (
+                <div className="space-y-3 min-w-0">{renderSafeParagraphs(fullContent)}</div>
               )}
-              {post.advertisementNumber && (
-                <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 min-w-0">
-                  <p className="text-[11px] font-bold text-slate-600">
-                    {isHindi ? 'विज्ञापन संख्या' : 'Advt. / Notice No.'}
-                  </p>
-                  <p className="text-sm font-bold text-slate-900 mt-1 break-words">{post.advertisementNumber}</p>
-                </div>
+            </section>
+          )}
+
+          {/* 5. CATEGORY-SPECIFIC INFORMATION */}
+          {(hasEligibility || hasAgeLimit || dateRows.length > 0 || hasApplicationFee || hasSelectionProcess) && (
+            <div data-section="category-specific-information" className="space-y-6 min-w-0">
+              {(hasEligibility || hasAgeLimit) && (
+                <section className="space-y-3 min-w-0">
+                  <h2 className="text-lg font-extrabold text-[#0B235B] flex items-center gap-2">
+                    <GraduationCap className="w-5 h-5 shrink-0" />
+                    <span>
+                      {isScholarshipOrScheme
+                        ? (isHindi ? 'पात्रता, आय सीमा एवं योग्यता' : 'Eligibility, Income Limit & Criteria')
+                        : (isHindi ? 'पात्रता एवं आयु सीमा' : 'Eligibility & Age Limit')}
+                    </span>
+                  </h2>
+                  <div className={hasEligibility && hasAgeLimit ? 'grid grid-cols-1 md:grid-cols-2 gap-4' : 'grid grid-cols-1 gap-4'}>
+                    {hasEligibility && (
+                      <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2 min-w-0">
+                        <h3 className="text-sm font-bold text-slate-900">
+                          {isHindi ? profile.fields.eligibility.labelHi : profile.fields.eligibility.labelEn}
+                        </h3>
+                        <div className="space-y-1.5 min-w-0">{renderSafeParagraphs(post.eligibility!)}</div>
+                      </div>
+                    )}
+                    {hasAgeLimit && (
+                      <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2 min-w-0">
+                        <h3 className="text-sm font-bold text-slate-900">
+                          {isHindi ? profile.fields.ageLimit.labelHi : profile.fields.ageLimit.labelEn}
+                        </h3>
+                        <div className="space-y-1.5 min-w-0">{renderSafeParagraphs(post.ageLimit!)}</div>
+                      </div>
+                    )}
+                  </div>
+                </section>
+              )}
+
+              {dateRows.length > 0 && (
+                <section className="space-y-3 min-w-0">
+                  <h2 className="text-lg font-extrabold text-[#0B235B] flex items-center gap-2">
+                    <Calendar className="w-5 h-5 shrink-0" />
+                    <span>{isHindi ? 'महत्वपूर्ण तिथियां' : 'Important Dates'}</span>
+                  </h2>
+                  <div className="w-full overflow-x-auto border border-slate-200 rounded-xl">
+                    <table className="w-full min-w-[280px] text-sm text-left">
+                      <tbody className="divide-y divide-slate-200">
+                        {dateRows.map((row) => (
+                          <tr key={row.label} className="bg-white">
+                            <td className="px-4 py-3 font-semibold text-slate-700 w-1/2 break-words">{row.label}</td>
+                            <td className={`px-4 py-3 font-bold tabular-nums break-words ${row.highlight ? 'text-red-600' : 'text-slate-900'}`}>
+                              {row.value}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </section>
+              )}
+
+              {hasApplicationFee && (
+                <section className="space-y-2.5 min-w-0">
+                  <h2 className="text-lg font-extrabold text-[#0B235B] flex items-center gap-2">
+                    <CreditCard className="w-5 h-5 shrink-0" />
+                    <span>{isHindi ? profile.fields.applicationFee.labelHi : profile.fields.applicationFee.labelEn}</span>
+                  </h2>
+                  <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5 min-w-0">
+                    {renderSafeParagraphs(post.applicationFee!)}
+                  </div>
+                </section>
+              )}
+
+              {hasSelectionProcess && (
+                <section className="space-y-2.5 min-w-0">
+                  <h2 className="text-lg font-extrabold text-[#0B235B]">
+                    {isHindi ? profile.fields.selectionProcess.labelHi : profile.fields.selectionProcess.labelEn}
+                  </h2>
+                  <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5 min-w-0">
+                    {renderSafeParagraphs(post.selectionProcess!)}
+                  </div>
+                </section>
               )}
             </div>
           )}
 
-          {/* Full Article Body (renders safe React H2/H3/bold/list/table elements) */}
-          {fullContent && (
-            <section className="space-y-3 min-w-0">{renderSafeParagraphs(fullContent)}</section>
-          )}
-
-          {dateRows.length > 0 && (
-            <section className="space-y-3 min-w-0">
-              <h2 className="text-lg font-extrabold text-[#0B235B] flex items-center gap-2">
-                <Calendar className="w-5 h-5 shrink-0" />
-                <span>{isHindi ? 'महत्वपूर्ण आवेदन तिथियां' : 'Important Application Dates'}</span>
-              </h2>
-              <div className="w-full overflow-x-auto border border-slate-200 rounded-xl">
-                <table className="w-full min-w-[280px] text-sm text-left">
-                  <tbody className="divide-y divide-slate-200">
-                    {dateRows.map((row) => (
-                      <tr key={row.label} className="bg-white">
-                        <td className="px-4 py-3 font-semibold text-slate-700 w-1/2 break-words">{row.label}</td>
-                        <td className={`px-4 py-3 font-bold tabular-nums break-words ${row.highlight ? 'text-red-600' : 'text-slate-900'}`}>
-                          {row.value}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </section>
-          )}
-
-          {(post.eligibility || post.ageLimit) && (
-            <section className="space-y-3 min-w-0">
-              <h2 className="text-lg font-extrabold text-[#0B235B] flex items-center gap-2">
-                <GraduationCap className="w-5 h-5 shrink-0" />
-                <span>{isHindi ? 'पात्रता एवं आयु सीमा' : 'Eligibility & Age Limit'}</span>
-              </h2>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {post.eligibility && (
-                  <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2 min-w-0">
-                    <h3 className="text-sm font-bold text-slate-900">
-                      {isHindi ? 'शैक्षणिक योग्यता (Eligibility)' : 'Eligibility Criteria'}
-                    </h3>
-                    <div className="space-y-1.5 min-w-0">{renderSafeParagraphs(post.eligibility)}</div>
-                  </div>
-                )}
-                {post.ageLimit && (
-                  <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2 min-w-0">
-                    <h3 className="text-sm font-bold text-slate-900">
-                      {isHindi ? 'आयु सीमा (Age Limit)' : 'Age Limit'}
-                    </h3>
-                    <div className="space-y-1.5 min-w-0">{renderSafeParagraphs(post.ageLimit)}</div>
-                  </div>
-                )}
-              </div>
-            </section>
-          )}
-
-          {post.applicationFee && (
-            <section className="space-y-2.5 min-w-0">
-              <h2 className="text-lg font-extrabold text-[#0B235B] flex items-center gap-2">
-                <CreditCard className="w-5 h-5 shrink-0" />
-                <span>{isHindi ? 'आवेदन शुल्क' : 'Application Fee'}</span>
-              </h2>
-              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5 min-w-0">
-                {renderSafeParagraphs(post.applicationFee)}
-              </div>
-            </section>
-          )}
-
-          {post.requiredDocuments && (
-            <section className="space-y-2.5 min-w-0">
+          {/* 6. REQUIRED DOCUMENTS */}
+          {hasRequiredDocuments && (
+            <section data-section="required-documents" className="space-y-2.5 min-w-0">
               <h2 className="text-lg font-extrabold text-[#0B235B] flex items-center gap-2">
                 <FileText className="w-5 h-5 shrink-0" />
-                <span>{isHindi ? 'आवश्यक दस्तावेज' : 'Required Documents'}</span>
+                <span>{isHindi ? profile.fields.requiredDocuments.labelHi : profile.fields.requiredDocuments.labelEn}</span>
               </h2>
               <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5 min-w-0">
-                {renderSafeParagraphs(post.requiredDocuments)}
+                {renderSafeParagraphs(post.requiredDocuments!)}
               </div>
             </section>
           )}
 
-          {post.selectionProcess && (
-            <section className="space-y-2.5 min-w-0">
-              <h2 className="text-lg font-extrabold text-[#0B235B]">
-                {isHindi ? 'चयन प्रक्रिया' : 'Selection Process'}
-              </h2>
-              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5 min-w-0">
-                {renderSafeParagraphs(post.selectionProcess)}
-              </div>
-            </section>
-          )}
-
-          {post.howToApply && (
-            <section className="space-y-2.5 min-w-0">
+          {/* 7. HOW TO APPLY / DOWNLOAD PROCESS */}
+          {hasHowToApplyContent && (
+            <section data-section="how-to-apply" className="space-y-3 min-w-0">
               <h2 className="text-lg font-extrabold text-[#0B235B] flex items-center gap-2">
                 <ListChecks className="w-5 h-5 shrink-0" />
-                <span>{isHindi ? 'आवेदन कैसे करें' : 'How to Apply'}</span>
+                <span>
+                  {isExamUpdate
+                    ? (isHindi ? 'डाउनलोड / चेक कैसे करें' : 'How to Download / Check')
+                    : (isHindi ? 'आवेदन कैसे करें / How to Apply' : 'How to Apply')}
+                </span>
               </h2>
-              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5 min-w-0">
-                {renderSafeParagraphs(post.howToApply)}
-              </div>
+              {howToApplySteps.length > 0 ? (
+                <ol className="p-4 sm:p-5 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+                  {howToApplySteps.map((step, idx) => (
+                    <li key={idx} className="flex items-start gap-3 min-w-0">
+                      <span className="w-6 h-6 rounded-full bg-[#0B235B] text-yellow-400 text-xs font-extrabold flex items-center justify-center shrink-0 mt-0.5 tabular-nums">
+                        {idx + 1}
+                      </span>
+                      <p className="text-[14.5px] sm:text-[15px] text-slate-800 leading-relaxed break-words flex-1">
+                        {renderInlineBold(step)}
+                      </p>
+                    </li>
+                  ))}
+                </ol>
+              ) : (
+                <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5 min-w-0">
+                  {renderSafeParagraphs(post.howToApply || '')}
+                </div>
+              )}
             </section>
           )}
 
-          {post.importantInstructions && (
-            <section className="p-4 rounded-xl bg-amber-50 border border-amber-200 space-y-2 min-w-0">
-              <h2 className="text-sm sm:text-base font-extrabold text-amber-900">
-                {isHindi ? 'महत्वपूर्ण निर्देश' : 'Important Instructions'}
-              </h2>
-              {renderSafeParagraphs(post.importantInstructions)}
-            </section>
-          )}
-
-          {/* Official Links */}
+          {/* 8. IMPORTANT LINKS (strictly after How to Apply, before Instructions, FAQ & Related Posts) */}
           {(applyUrl || pdfUrl || websiteUrl || sourceUrl) && (
-            <section className="space-y-3 pt-2 min-w-0">
+            <section data-section="important-links" className="space-y-3 pt-2 min-w-0">
               <h2 className="text-lg font-extrabold text-[#0B235B]">
-                {isHindi ? 'महत्वपूर्ण आधिकारिक लिंक' : 'Important Official Links'}
+                {isHindi ? 'महत्वपूर्ण लिंक (Important Links)' : 'Important Links'}
               </h2>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                 {applyUrl && (
@@ -549,8 +852,8 @@ export const PostDetailPage: React.FC = () => {
                     rel="noopener noreferrer"
                     className="inline-flex items-center justify-center gap-2 px-4 py-3 min-h-[44px] rounded-xl bg-[#0B235B] hover:bg-blue-800 text-white text-sm font-extrabold text-center transition-colors break-words"
                   >
-                    <span>{isHindi ? 'ऑनलाइन आवेदन करें' : 'Apply Online'}</span>
-                    <ExternalLink className="w-4 h-4 shrink-0" />
+                    <span>{applyButtonLabel}</span>
+                    <ExternalLink className="w-4 h-4 shrink-0 text-yellow-400" />
                   </a>
                 )}
                 {pdfUrl && (
@@ -561,7 +864,7 @@ export const PostDetailPage: React.FC = () => {
                     className="inline-flex items-center justify-center gap-2 px-4 py-3 min-h-[44px] rounded-xl bg-red-600 hover:bg-red-700 text-white text-sm font-extrabold text-center transition-colors break-words"
                   >
                     <FileDown className="w-4 h-4 shrink-0" />
-                    <span>{isHindi ? 'आधिकारिक PDF डाउनलोड' : 'Notification PDF'}</span>
+                    <span>{pdfButtonLabel}</span>
                   </a>
                 )}
                 {websiteUrl && (
@@ -587,21 +890,13 @@ export const PostDetailPage: React.FC = () => {
             </section>
           )}
 
-          {/* FAQs */}
-          {Array.isArray(post.faqs) && post.faqs.length > 0 && (
-            <section className="space-y-3 pt-2 min-w-0">
-              <h2 className="text-lg font-extrabold text-[#0B235B] flex items-center gap-2">
-                <HelpCircle className="w-5 h-5 shrink-0" />
-                <span>{isHindi ? 'अक्सर पूछे जाने वाले प्रश्न (FAQ)' : 'Frequently Asked Questions'}</span>
+          {/* 9. IMPORTANT INSTRUCTIONS / NOTES */}
+          {hasImportantInstructions && (
+            <section data-section="important-instructions" className="p-4 rounded-xl bg-amber-50 border border-amber-200 space-y-2 min-w-0">
+              <h2 className="text-sm sm:text-base font-extrabold text-amber-900">
+                {isHindi ? 'महत्वपूर्ण निर्देश एवं नोट्स' : 'Important Instructions & Notes'}
               </h2>
-              <div className="space-y-2.5">
-                {post.faqs.map((faq, idx) => (
-                  <div key={idx} className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5 min-w-0">
-                    <h3 className="text-[15px] font-bold text-slate-900 leading-snug break-words">{faq.q}</h3>
-                    <p className="text-[14.5px] sm:text-[15px] text-slate-700 leading-[1.75] break-words">{faq.a}</p>
-                  </div>
-                ))}
-              </div>
+              {renderSafeParagraphs(post.importantInstructions!)}
             </section>
           )}
 
@@ -614,6 +909,24 @@ export const PostDetailPage: React.FC = () => {
                 : 'Disclaimer: Scheme 2U is an independent informational portal and is not affiliated with any government ministry or department. Always confirm final details directly from the official source / notification PDF above before applying.'}
             </p>
           </section>
+
+          {/* 10. FAQ */}
+          {validFaqs.length > 0 && (
+            <section data-section="faq" className="space-y-3 pt-2 min-w-0">
+              <h2 className="text-lg font-extrabold text-[#0B235B] flex items-center gap-2">
+                <HelpCircle className="w-5 h-5 shrink-0" />
+                <span>{isHindi ? 'अक्सर पूछे जाने वाले प्रश्न (FAQ)' : 'Frequently Asked Questions'}</span>
+              </h2>
+              <div className="space-y-2.5">
+                {validFaqs.map((faq, idx) => (
+                  <div key={idx} className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5 min-w-0">
+                    <h3 className="text-[15px] font-bold text-slate-900 leading-snug break-words">{faq.q}</h3>
+                    <p className="text-[14.5px] sm:text-[15px] text-slate-700 leading-[1.75] break-words">{faq.a}</p>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
 
           {/* Community & Share */}
           <section className="pt-4 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
@@ -635,16 +948,20 @@ export const PostDetailPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Related Posts (strictly matched by category or tags; hidden if none match) */}
+      {/* 11. RELATED POSTS (absolute LAST section; strictly published & verified; hidden if none match) */}
       {relatedPosts.length > 0 && (
-        <section className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-6 space-y-4 min-w-0">
+        <section
+          aria-labelledby="related-posts-heading"
+          data-section="related-posts"
+          className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-6 space-y-4 min-w-0"
+        >
           <div className="flex items-center gap-2.5 border-b border-slate-100 pb-3">
             <div className="w-1 h-6 rounded-full bg-[#0B235B] shrink-0" aria-hidden="true" />
-            <h2 className="text-base sm:text-lg font-extrabold text-slate-900">
+            <h2 id="related-posts-heading" className="text-base sm:text-lg font-extrabold text-slate-900">
               {isHindi ? 'संबंधित अपडेट्स' : 'Related Posts'}
             </h2>
           </div>
-          <div className={relatedPosts.length === 1 ? 'grid grid-cols-1 gap-3' : 'grid grid-cols-1 sm:grid-cols-2 gap-3 items-stretch'}>
+          <div className={relatedPosts.length === 1 ? 'grid grid-cols-1 gap-3' : 'grid grid-cols-1 sm:grid-cols-2 gap-3.5 items-stretch'}>
             {relatedPosts.map((rel) => {
               const relCat = getCategoryById(rel.category);
               const relCatLabel = relCat ? (isHindi ? relCat.labelHi.split(' (')[0] : relCat.labelEn) : rel.category;
@@ -656,26 +973,39 @@ export const PostDetailPage: React.FC = () => {
               const relDisplayDate = relDateInfo.hasDistinctUpdatedDate
                 ? relDateInfo.updatedDate
                 : relDateInfo.publishedDate;
+              const relHref = `/post/${encodeURIComponent(rel.slug)}`;
               return (
-                <button
+                <a
                   key={rel.id}
-                  type="button"
-                  onClick={() => navigateToPost(rel.slug)}
-                  className="group w-full min-w-0 h-full min-h-[96px] p-4 rounded-xl bg-slate-50 border border-slate-200 hover:border-[#0B235B] hover:bg-white text-left transition-all cursor-pointer flex flex-col justify-between gap-2.5"
+                  href={relHref}
+                  onClick={(e) => {
+                    if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.button === 0) {
+                      e.preventDefault();
+                      navigateToPost(rel.slug);
+                    }
+                  }}
+                  className="group w-full min-w-0 h-full p-3.5 rounded-xl bg-slate-50 border border-slate-200 hover:border-[#0B235B] hover:bg-white text-left transition-all flex flex-col justify-between gap-2.5"
                 >
-                  <div className="space-y-1.5 min-w-0">
-                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] font-bold">
-                      <span className="text-blue-700 break-words">{relCatLabel}</span>
-                      {relDisplayDate && (
-                        <span className="text-slate-500 font-medium tabular-nums">
-                          {relDateInfo.hasDistinctUpdatedDate ? (isHindi ? 'अपडेट: ' : 'Updated: ') : ''}
-                          {relDisplayDate}
-                        </span>
-                      )}
+                  <div className="flex items-start gap-3 min-w-0">
+                    <RelatedPostThumbnail
+                      imageUrl={rel.featuredImageUrl}
+                      alt={rel.imageAltText?.trim() || relTitle}
+                      categoryLabel={relCatLabel}
+                    />
+                    <div className="space-y-1 min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-bold">
+                        <span className="text-[#0B235B] break-words">{relCatLabel}</span>
+                        {relDisplayDate && (
+                          <span className="text-slate-500 font-medium tabular-nums">
+                            {relDateInfo.hasDistinctUpdatedDate ? (isHindi ? 'अपडेट: ' : 'Updated: ') : ''}
+                            {relDisplayDate}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[13.5px] sm:text-sm font-bold text-slate-900 group-hover:text-[#0B235B] line-clamp-2 leading-snug break-words">
+                        {relTitle}
+                      </p>
                     </div>
-                    <p className="text-sm sm:text-[15px] font-bold text-slate-900 group-hover:text-[#0B235B] line-clamp-2 leading-snug break-words">
-                      {relTitle}
-                    </p>
                   </div>
                   <div className="mt-auto flex items-center justify-between gap-2 text-xs pt-2 border-t border-slate-200/70">
                     {rel.applicationLastDate?.trim() ? (
@@ -692,7 +1022,7 @@ export const PostDetailPage: React.FC = () => {
                       <ChevronRight className="w-3.5 h-3.5" />
                     </span>
                   </div>
-                </button>
+                </a>
               );
             })}
           </div>

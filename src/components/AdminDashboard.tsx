@@ -21,7 +21,9 @@ import {
   ExternalLink,
   AlertTriangle,
   Search,
-  Import
+  Import,
+  UploadCloud,
+  ClipboardCheck
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import {
@@ -42,10 +44,14 @@ import {
 import { auditLegacyPosts, legacyPostToCmsDraft } from '../services/legacyReviewService';
 import { AdminPostEditor } from './AdminPostEditor';
 import { AiPostGenerator } from './AiPostGenerator';
+import { AdminBulkImportPanel } from './AdminBulkImportPanel';
+import { AdminSmartVerifyPanel } from './AdminSmartVerifyPanel';
 
 type AdminTab =
   | 'dashboard'
   | 'ai-generator'
+  | 'bulk-import'
+  | 'smart-verify'
   | 'all'
   | 'draft'
   | 'published'
@@ -71,6 +77,9 @@ export const AdminDashboard: React.FC = () => {
     isAdminAuthenticated,
     isAuthLoading,
     adminCmsPosts,
+    hasMoreAdminPosts,
+    isLoadingMoreAdminPosts,
+    loadMoreAdminPosts,
     refreshAdminPosts,
     refreshPublicPosts,
     siteSettings,
@@ -282,6 +291,8 @@ export const AdminDashboard: React.FC = () => {
   }[] = [
     { id: 'dashboard', label: 'Dashboard Overview', icon: LayoutDashboard },
     { id: 'ai-generator', label: 'AI Post Generator', icon: Sparkles },
+    { id: 'bulk-import', label: 'Bulk Import', icon: UploadCloud },
+    { id: 'smart-verify', label: 'Smart Verify & Publish', icon: ClipboardCheck, badge: counts.draft },
     { id: 'all', label: 'All Posts', icon: Files, badge: counts.total },
     { id: 'draft', label: 'Draft Posts', icon: FileEdit, badge: counts.draft },
     { id: 'published', label: 'Published Posts', icon: CheckCircle2, badge: counts.published },
@@ -493,6 +504,22 @@ export const AdminDashboard: React.FC = () => {
             }}
             onCancel={() => selectTab('dashboard')}
           />
+        ) : activeTab === 'bulk-import' ? (
+          <AdminBulkImportPanel
+            onImportCompleted={async () => {
+              await refreshAdminPosts();
+            }}
+          />
+        ) : activeTab === 'smart-verify' ? (
+          <AdminSmartVerifyPanel
+            posts={adminCmsPosts}
+            hasMoreAdminPosts={hasMoreAdminPosts}
+            isLoadingMoreAdminPosts={isLoadingMoreAdminPosts}
+            onLoadMore={loadMoreAdminPosts}
+            onEditPost={(post) => setEditingPost(post)}
+            onRefreshAll={handleRefreshAll}
+            showToast={showToast}
+          />
         ) : activeTab === 'dashboard' ? (
           <div className="space-y-6">
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -681,7 +708,7 @@ export const AdminDashboard: React.FC = () => {
                         <tr key={post.id}>
                           <td className="px-4 py-3">
                             <p className="font-bold text-slate-900 line-clamp-1">{post.titleHi || post.titleEn}</p>
-                            <p className="text-[11px] text-slate-500">/#post/{post.slug}</p>
+                            <p className="text-[11px] text-slate-500">/post/{post.slug}</p>
                           </td>
                           <td className="px-4 py-3">
                             {issues.length === 0 ? (
@@ -852,6 +879,26 @@ export const AdminDashboard: React.FC = () => {
             </div>
 
             {renderPostTable(filteredPosts)}
+
+            {hasMoreAdminPosts && (
+              <div className="flex justify-center pt-1">
+                <button
+                  type="button"
+                  disabled={isLoadingMoreAdminPosts}
+                  onClick={() => loadMoreAdminPosts()}
+                  className="inline-flex items-center gap-2 px-5 py-2 rounded-xl bg-white hover:bg-blue-50 border border-slate-300 text-xs font-extrabold text-[#0B235B] shadow-xs cursor-pointer disabled:opacity-60"
+                >
+                  {isLoadingMoreAdminPosts ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <span>Loading more posts...</span>
+                    </>
+                  ) : (
+                    <span>Load More Posts</span>
+                  )}
+                </button>
+              </div>
+            )}
 
             {/* Legacy Queue inside All Posts */}
             {activeTab === 'all' && unimportedLegacy.length > 0 && (

@@ -32,6 +32,10 @@ import {
   type EditorAiAction
 } from './server/geminiService';
 import {
+  autoVerifySinglePost,
+  type AutoVerifyPostInput
+} from './server/autoVerifyService';
+import {
   buildDynamicSitemapXml,
   buildRobotsTxt,
   resolveServerSeoForPath,
@@ -119,6 +123,11 @@ async function startServer() {
         : 'सर्वर पर GEMINI_API_KEY कॉन्फ़िगर नहीं है। कृपया Settings → Secrets में GEMINI_API_KEY जोड़ें और सर्वर रीस्टार्ट करें।',
       model: GEMINI_MODEL,
       googleSearchGroundingEnabled: GEMINI_FREE_TIER_GROUNDING_ENABLED,
+      directOfficialFetchEnabled: true,
+      priorityOfficialDomainsCount: PRIORITY_OFFICIAL_DOMAINS.length,
+      groundingLimitationNote: GEMINI_FREE_TIER_GROUNDING_ENABLED
+        ? 'Google Search grounding is enabled for discovering official notices when direct links are missing.'
+        : 'Google Search grounding is disabled on this Free Tier Gemini key (returns HTTP 429). Live verification uses direct SSRF-protected official URL / PDF retrieval only; homepage-only posts without a matching PDF are safely held in Draft.',
       retryPolicy: {
         retryOn429: false,
         maxTransientServerRetries: 1
@@ -655,6 +664,99 @@ async function startServer() {
         success: false,
         errorCode: e.errorCode || 'UNKNOWN',
         error: e.message || 'Could not compare source changes.'
+      });
+    }
+  });
+
+  // --- AI AUTO REVIEW SINGLE POST (Admin Only): Live Official Fetch + Optional Grounding + Claim Check ---
+  app.post('/api/ai/auto-verify-post', requireMasterAdmin, async (req: AuthenticatedRequest, res) => {
+    const { post, skipGrounding = false } = req.body || {};
+    if (!post || typeof post !== 'object' || !post.id || !post.category) {
+      return res.status(400).json({
+        success: false,
+        error: 'Valid post data (id, category, title, slug) is required for AI auto-verification.'
+      });
+    }
+
+    if (post.publicationStatus === 'published') {
+      return res.status(409).json({
+        success: false,
+        errorCode: 'ALREADY_PUBLISHED',
+        error: 'Published posts are protected and skipped by AI auto-verification.'
+      });
+    }
+
+    if (!getGeminiClient()) {
+      return res.status(503).json({
+        success: false,
+        errorCode: 'MISSING_API_KEY',
+        quotaExhausted: false,
+        error: 'Gemini API Key is not configured on the server.'
+      });
+    }
+
+    try {
+      const sanitizedInput: AutoVerifyPostInput = {
+        id: String(post.id).slice(0, 128),
+        slug: String(post.slug || '').slice(0, 160),
+        titleEn: typeof post.titleEn === 'string' ? post.titleEn.slice(0, 240) : '',
+        titleHi: typeof post.titleHi === 'string' ? post.titleHi.slice(0, 300) : '',
+        shortSummaryEn: typeof post.shortSummaryEn === 'string' ? post.shortSummaryEn.slice(0, 1000) : '',
+        shortSummaryHi: typeof post.shortSummaryHi === 'string' ? post.shortSummaryHi.slice(0, 1200) : '',
+        fullContentEn: typeof post.fullContentEn === 'string' ? post.fullContentEn.slice(0, 30000) : '',
+        fullContentHi: typeof post.fullContentHi === 'string' ? post.fullContentHi.slice(0, 30000) : '',
+        category: String(post.category).slice(0, 60),
+        stateScope: typeof post.stateScope === 'string' ? post.stateScope.slice(0, 40) : 'Bihar',
+        year: typeof post.year === 'number' ? post.year : undefined,
+        organizationEn: typeof post.organizationEn === 'string' ? post.organizationEn.slice(0, 240) : '',
+        organizationHi: typeof post.organizationHi === 'string' ? post.organizationHi.slice(0, 300) : '',
+        advertisementNumber: typeof post.advertisementNumber === 'string' ? post.advertisementNumber.slice(0, 120) : '',
+        totalVacancies: typeof post.totalVacancies === 'string' ? post.totalVacancies.slice(0, 120) : '',
+        salaryPayScale: typeof post.salaryPayScale === 'string' ? post.salaryPayScale.slice(0, 200) : '',
+        applicationStartDate: typeof post.applicationStartDate === 'string' ? post.applicationStartDate.slice(0, 120) : '',
+        applicationLastDate: typeof post.applicationLastDate === 'string' ? post.applicationLastDate.slice(0, 120) : '',
+        examDate: typeof post.examDate === 'string' ? post.examDate.slice(0, 120) : '',
+        admitCardDate: typeof post.admitCardDate === 'string' ? post.admitCardDate.slice(0, 120) : '',
+        resultDate: typeof post.resultDate === 'string' ? post.resultDate.slice(0, 120) : '',
+        eligibility: typeof post.eligibility === 'string' ? post.eligibility.slice(0, 6000) : '',
+        ageLimit: typeof post.ageLimit === 'string' ? post.ageLimit.slice(0, 1000) : '',
+        applicationFee: typeof post.applicationFee === 'string' ? post.applicationFee.slice(0, 2000) : '',
+        requiredDocuments: typeof post.requiredDocuments === 'string' ? post.requiredDocuments.slice(0, 4000) : '',
+        selectionProcess: typeof post.selectionProcess === 'string' ? post.selectionProcess.slice(0, 3000) : '',
+        howToApply: typeof post.howToApply === 'string' ? post.howToApply.slice(0, 5000) : '',
+        importantInstructions: typeof post.importantInstructions === 'string' ? post.importantInstructions.slice(0, 4000) : '',
+        officialApplicationUrl: typeof post.officialApplicationUrl === 'string' ? post.officialApplicationUrl.slice(0, 1000) : '',
+        officialPdfUrl: typeof post.officialPdfUrl === 'string' ? post.officialPdfUrl.slice(0, 1000) : '',
+        officialWebsiteUrl: typeof post.officialWebsiteUrl === 'string' ? post.officialWebsiteUrl.slice(0, 1000) : '',
+        officialSourceUrl: typeof post.officialSourceUrl === 'string' ? post.officialSourceUrl.slice(0, 1000) : '',
+        officialSourceName: typeof post.officialSourceName === 'string' ? post.officialSourceName.slice(0, 240) : '',
+        seoTitle: typeof post.seoTitle === 'string' ? post.seoTitle.slice(0, 200) : '',
+        seoDescription: typeof post.seoDescription === 'string' ? post.seoDescription.slice(0, 400) : '',
+        publicationStatus: typeof post.publicationStatus === 'string' ? post.publicationStatus : 'draft',
+        sourceChangedFlag: Boolean(post.sourceChangedFlag)
+      };
+
+      const result = await autoVerifySinglePost(sanitizedInput, {
+        skipGrounding: Boolean(skipGrounding)
+      });
+
+      return res.json({
+        success: true,
+        result
+      });
+    } catch (err: unknown) {
+      const e = formatGeminiError(err, 'auto-verify-post') as ClassifiedGeminiError;
+      const status =
+        typeof e?.statusCode === 'number' && e.statusCode >= 400 && e.statusCode <= 599
+          ? e.statusCode
+          : 500;
+      return res.status(status).json({
+        success: false,
+        errorCode: e.errorCode || 'UNKNOWN',
+        quotaExhausted: Boolean(e.quotaExhausted || status === 429),
+        retryable: status === 500 || status === 502 || status === 503 || status === 504,
+        retryAfterMs: status === 429 ? 30000 : 4000,
+        error: e.message || 'AI auto-verification failed for this post.'
       });
     }
   });

@@ -24,11 +24,12 @@ import {
 } from '../types/cms';
 import { OFFICIAL_SOURCES } from '../data/sources';
 import { auth, googleProvider, testConnection, BOOTSTRAP_ADMIN_EMAIL } from '../firebase';
+import type { DocumentData, QueryDocumentSnapshot } from 'firebase/firestore';
 import {
   DEFAULT_SITE_SETTINGS,
   checkIsMasterAdmin,
-  fetchPublishedPosts,
-  fetchAllAdminPosts,
+  fetchPublishedPostsPage,
+  fetchAllAdminPostsPage,
   fetchSiteSettings
 } from '../services/firestoreService';
 
@@ -88,9 +89,15 @@ interface AppContextType {
   publishedCmsPosts: CmsPost[];
   adminCmsPosts: CmsPost[];
   isLoadingPosts: boolean;
+  isLoadingMorePublicPosts: boolean;
+  hasMorePublicPosts: boolean;
   postsLoadError: string | null;
   refreshPublicPosts: () => Promise<void>;
+  loadMorePublicPosts: () => Promise<void>;
+  isLoadingMoreAdminPosts: boolean;
+  hasMoreAdminPosts: boolean;
   refreshAdminPosts: () => Promise<void>;
+  loadMoreAdminPosts: () => Promise<void>;
   siteSettings: SiteSettings;
   refreshSiteSettings: () => Promise<void>;
 
@@ -261,21 +268,38 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [adminCmsPosts, setAdminCmsPosts] = useState<CmsPost[]>([]);
   const [posts, setPosts] = useState<PostItem[]>([]);
   const [isLoadingPosts, setIsLoadingPosts] = useState(true);
+  const [isLoadingMorePublicPosts, setIsLoadingMorePublicPosts] = useState(false);
+  const [hasMorePublicPosts, setHasMorePublicPosts] = useState(false);
+  const [isLoadingMoreAdminPosts, setIsLoadingMoreAdminPosts] = useState(false);
+  const [hasMoreAdminPosts, setHasMoreAdminPosts] = useState(false);
   const [postsLoadError, setPostsLoadError] = useState<string | null>(null);
   const [siteSettings, setSiteSettings] = useState<SiteSettings>(DEFAULT_SITE_SETTINGS);
+  const publicCursorRef = useRef<QueryDocumentSnapshot<DocumentData> | null>(null);
+  const adminCursorRef = useRef<QueryDocumentSnapshot<DocumentData> | null>(null);
+
+  const mergeUniqueById = (existing: CmsPost[], incoming: CmsPost[]): CmsPost[] => {
+    const map = new Map<string, CmsPost>();
+    for (const p of existing) map.set(p.id, p);
+    for (const p of incoming) map.set(p.id, p);
+    return Array.from(map.values());
+  };
 
   const refreshPublicPosts = useCallback(async () => {
     setIsLoadingPosts(true);
     setPostsLoadError(null);
     try {
-      const list = await fetchPublishedPosts(90);
-      setPublishedCmsPosts(list);
-      setPosts(list.map(cmsPostToPostItem));
+      const page = await fetchPublishedPostsPage(36, null);
+      publicCursorRef.current = page.lastDoc;
+      setHasMorePublicPosts(page.hasMore);
+      setPublishedCmsPosts(page.posts);
+      setPosts(page.posts.map(cmsPostToPostItem));
     } catch (err) {
       console.warn('Could not load published Firestore posts:', err);
       setPostsLoadError(
         'Could not load live updates right now. Please refresh or check connection.'
       );
+      publicCursorRef.current = null;
+      setHasMorePublicPosts(false);
       setPublishedCmsPosts([]);
       setPosts([]);
     } finally {
@@ -283,15 +307,51 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, []);
 
+  const loadMorePublicPosts = useCallback(async () => {
+    if (isLoadingMorePublicPosts || !hasMorePublicPosts || !publicCursorRef.current) return;
+    setIsLoadingMorePublicPosts(true);
+    try {
+      const page = await fetchPublishedPostsPage(36, publicCursorRef.current);
+      publicCursorRef.current = page.lastDoc;
+      setHasMorePublicPosts(page.hasMore);
+      setPublishedCmsPosts((prev) => {
+        const merged = mergeUniqueById(prev, page.posts);
+        setPosts(merged.map(cmsPostToPostItem));
+        return merged;
+      });
+    } catch (err) {
+      console.warn('Could not load more published posts:', err);
+    } finally {
+      setIsLoadingMorePublicPosts(false);
+    }
+  }, [hasMorePublicPosts, isLoadingMorePublicPosts]);
+
   const refreshAdminPosts = useCallback(async () => {
     if (!auth.currentUser) return;
     try {
-      const list = await fetchAllAdminPosts(200);
-      setAdminCmsPosts(list);
+      const page = await fetchAllAdminPostsPage(50, null);
+      adminCursorRef.current = page.lastDoc;
+      setHasMoreAdminPosts(page.hasMore);
+      setAdminCmsPosts(page.posts);
     } catch (err) {
       console.warn('Could not load admin posts:', err);
     }
   }, []);
+
+  const loadMoreAdminPosts = useCallback(async () => {
+    if (!auth.currentUser || isLoadingMoreAdminPosts || !hasMoreAdminPosts || !adminCursorRef.current) return;
+    setIsLoadingMoreAdminPosts(true);
+    try {
+      const page = await fetchAllAdminPostsPage(50, adminCursorRef.current);
+      adminCursorRef.current = page.lastDoc;
+      setHasMoreAdminPosts(page.hasMore);
+      setAdminCmsPosts((prev) => mergeUniqueById(prev, page.posts));
+    } catch (err) {
+      console.warn('Could not load more admin posts:', err);
+    } finally {
+      setIsLoadingMoreAdminPosts(false);
+    }
+  }, [hasMoreAdminPosts, isLoadingMoreAdminPosts]);
 
   const refreshSiteSettings = useCallback(async () => {
     const s = await fetchSiteSettings();
@@ -699,9 +759,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         publishedCmsPosts,
         adminCmsPosts,
         isLoadingPosts,
+        isLoadingMorePublicPosts,
+        hasMorePublicPosts,
         postsLoadError,
         refreshPublicPosts,
+        loadMorePublicPosts,
+        isLoadingMoreAdminPosts,
+        hasMoreAdminPosts,
         refreshAdminPosts,
+        loadMoreAdminPosts,
         siteSettings,
         refreshSiteSettings,
         addPost,

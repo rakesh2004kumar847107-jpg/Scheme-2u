@@ -12,8 +12,11 @@ service firebase.storage {
 
     function isMasterAdmin() {
       return isSignedIn() && (
-        (request.auth.token.email_verified == true && request.auth.token.email == 'rahulkumarhanumanji@gmail.com')
-        || firestore.exists(/databases/ai-studio-scheme2u-356e404e-937b-45ab-87ff-b31f67a4fe99/documents/adminUsers/$(request.auth.uid))
+        (request.auth.token.email_verified == true
+          && request.auth.token.email is string
+          && request.auth.token.email.lower() == 'rahulkumarhanumanji@gmail.com')
+        || (firestore.exists(/databases/ai-studio-scheme2u-356e404e-937b-45ab-87ff-b31f67a4fe99/documents/adminUsers/$(request.auth.uid))
+          && firestore.get(/databases/ai-studio-scheme2u-356e404e-937b-45ab-87ff-b31f67a4fe99/documents/adminUsers/$(request.auth.uid)).data.role == 'master_admin')
       );
     }
 

@@ -1,0 +1,551 @@
+import { CmsPost } from '../types/cms';
+
+export const MISSING_CONFIRMATION_HI = 'अभी आधिकारिक पुष्टि उपलब्ध नहीं है।';
+export const MISSING_CONFIRMATION_EN = 'Official confirmation not available';
+
+export type PostProfileType =
+  | 'scholarship'
+  | 'job'
+  | 'exam_update'
+  | 'scheme'
+  | 'admission'
+  | 'service'
+  | 'general';
+
+export interface FieldConfig {
+  showByDefault: boolean;
+  important: boolean;
+  labelEn: string;
+  labelHi: string;
+  placeholderEn?: string;
+  placeholderHi?: string;
+}
+
+export interface PostContentProfile {
+  type: PostProfileType;
+  badgeEn: string;
+  badgeHi: string;
+  descriptionEn: string;
+  descriptionHi: string;
+  fields: {
+    postName: FieldConfig;
+    advertisementNumber: FieldConfig;
+    totalVacancies: FieldConfig;
+    salaryPayScale: FieldConfig;
+    applicationStartDate: FieldConfig;
+    applicationLastDate: FieldConfig;
+    examDate: FieldConfig;
+    admitCardDate: FieldConfig;
+    resultDate: FieldConfig;
+    eligibility: FieldConfig;
+    ageLimit: FieldConfig;
+    applicationFee: FieldConfig;
+    requiredDocuments: FieldConfig;
+    selectionProcess: FieldConfig;
+    howToApply: FieldConfig;
+    officialApplicationUrl: FieldConfig;
+    officialPdfUrl: FieldConfig;
+    officialWebsiteUrl: FieldConfig;
+  };
+}
+
+const SCHOLARSHIP_CATEGORIES = new Set([
+  'scholarships',
+  'pms-scholarship',
+  'nsp-scholarship',
+  'kanya-utthan'
+]);
+
+const JOB_CATEGORIES = new Set([
+  'jobs',
+  'latest-jobs',
+  'bihar-jobs',
+  'central-jobs'
+]);
+
+const EXAM_UPDATE_CATEGORIES = new Set([
+  'admit-card',
+  'results',
+  'answer-key'
+]);
+
+const SCHEME_CATEGORIES = new Set([
+  'schemes',
+  'bihar-yojana',
+  'agriculture',
+  'farmer-schemes'
+]);
+
+const ADMISSION_CATEGORIES = new Set([
+  'admission',
+  'education',
+  'bihar-board',
+  'university',
+  'lnmu',
+  'deled'
+]);
+
+const SERVICE_CATEGORIES = new Set([
+  'services',
+  'aadhaar',
+  'pan-card',
+  'voter-id',
+  'ration-card',
+  'ayushman-bharat',
+  'rtps',
+  'e-shram'
+]);
+
+export function getPostProfileType(category?: string): PostProfileType {
+  const cat = (category || '').toLowerCase().trim();
+  if (SCHOLARSHIP_CATEGORIES.has(cat)) return 'scholarship';
+  if (JOB_CATEGORIES.has(cat)) return 'job';
+  if (EXAM_UPDATE_CATEGORIES.has(cat)) return 'exam_update';
+  if (SCHEME_CATEGORIES.has(cat)) return 'scheme';
+  if (ADMISSION_CATEGORIES.has(cat)) return 'admission';
+  if (SERVICE_CATEGORIES.has(cat)) return 'service';
+  return 'general';
+}
+
+export function getPostContentProfile(category?: string): PostContentProfile {
+  const type = getPostProfileType(category);
+
+  switch (type) {
+    case 'scholarship':
+      return {
+        type: 'scholarship',
+        badgeEn: 'Scholarship Guide',
+        badgeHi: 'छात्रवृत्ति गाइड',
+        descriptionEn: 'Covers amount, Fresh/Renewal details, income limit, academic requirements, institute verification, documents, payment process, and official links.',
+        descriptionHi: 'राशि, Fresh/Renewal, आय सीमा, शैक्षणिक योग्यता, संस्थान सत्यापन, दस्तावेज, भुगतान प्रक्रिया और आधिकारिक लिंक।',
+        fields: {
+          postName: { showByDefault: true, important: false, labelEn: 'Scholarship Scheme / Type (EN)', labelHi: 'छात्रवृत्ति योजना / प्रकार (Fresh / Renewal)', placeholderEn: 'e.g., Fresh & Renewal Post Matric Scholarship' },
+          advertisementNumber: { showByDefault: true, important: false, labelEn: 'Session / Notice Number', labelHi: 'सत्र / सूचना संख्या', placeholderEn: 'e.g., Session 2026-27' },
+          totalVacancies: { showByDefault: true, important: true, labelEn: 'Scholarship Amount / Benefit', labelHi: 'छात्रवृत्ति राशि / लाभ', placeholderEn: 'Only verified amount (leave blank if unconfirmed)' },
+          salaryPayScale: { showByDefault: true, important: false, labelEn: 'Payment Mode / DBT / Installments', labelHi: 'भुगतान का तरीका / DBT विवरण', placeholderEn: 'e.g., Direct Benefit Transfer (DBT)' },
+          applicationStartDate: { showByDefault: true, important: true, labelEn: 'Application Start Date', labelHi: 'आवेदन शुरू तिथि' },
+          applicationLastDate: { showByDefault: true, important: true, labelEn: 'Application Last Date', labelHi: 'आवेदन की अंतिम तिथि' },
+          examDate: { showByDefault: false, important: false, labelEn: 'Institute Verification Date (if any)', labelHi: 'संस्थान सत्यापन तिथि (यदि हो)' },
+          admitCardDate: { showByDefault: false, important: false, labelEn: 'Correction Window Date (if any)', labelHi: 'सुधार (Correction) तिथि (यदि हो)' },
+          resultDate: { showByDefault: false, important: false, labelEn: 'Payment / Merit Release Date', labelHi: 'भुगतान / मेरिट सूची तिथि' },
+          eligibility: { showByDefault: true, important: true, labelEn: 'Eligibility, Income Limit & Academic Criteria', labelHi: 'पात्रता, आय सीमा एवं शैक्षणिक योग्यता', placeholderEn: 'Category, domicile, annual income limit, passing marks, Fresh/Renewal rules' },
+          ageLimit: { showByDefault: false, important: false, labelEn: 'Age Limit (if officially stated)', labelHi: 'आयु सीमा (यदि आधिकारिक हो)' },
+          applicationFee: { showByDefault: true, important: false, labelEn: 'Application Fee / Income Limit Summary', labelHi: 'आवेदन शुल्क / आय सीमा सारांश', placeholderEn: 'e.g., Rs. 0 / No official fee announced' },
+          requiredDocuments: { showByDefault: true, important: true, labelEn: 'Required Documents', labelHi: 'आवश्यक दस्तावेज', placeholderEn: 'One document per line (Aadhaar, Income, Caste, Bonafide, Passbook...)' },
+          selectionProcess: { showByDefault: true, important: true, labelEn: 'Institute Verification, Selection & Payment Process', labelHi: 'संस्थान सत्यापन, चयन एवं भुगतान प्रक्रिया', placeholderEn: 'Include OTR/institute verification, nodal officer approval, DBT payment' },
+          howToApply: { showByDefault: true, important: true, labelEn: 'How to Apply (Short Numbered Steps)', labelHi: 'आवेदन कैसे करें (संक्षिप्त क्रमबद्ध चरण)' },
+          officialApplicationUrl: { showByDefault: true, important: true, labelEn: 'Official Scholarship Apply / OTR Link', labelHi: 'आधिकारिक आवेदन / OTR लिंक' },
+          officialPdfUrl: { showByDefault: true, important: false, labelEn: 'Official Guidelines / Notice PDF', labelHi: 'आधिकारिक गाइडलाइन / सूचना PDF' },
+          officialWebsiteUrl: { showByDefault: true, important: true, labelEn: 'Official Scholarship Portal', labelHi: 'आधिकारिक छात्रवृत्ति पोर्टल' }
+        }
+      };
+
+    case 'job':
+      return {
+        type: 'job',
+        badgeEn: 'Government Job',
+        badgeHi: 'सरकारी नौकरी',
+        descriptionEn: 'Covers vacancies, pay scale, eligibility, age limit, fee, dates, documents, selection process, short How to Apply steps, and official links.',
+        descriptionHi: 'कुल पद, वेतनमान, योग्यता, आयु सीमा, शुल्क, तिथियां, दस्तावेज, चयन प्रक्रिया, आवेदन चरण और आधिकारिक लिंक।',
+        fields: {
+          postName: { showByDefault: true, important: false, labelEn: 'Post Name (EN)', labelHi: 'पद का नाम (EN)', placeholderEn: 'e.g., Constable / Teacher / Officer' },
+          advertisementNumber: { showByDefault: true, important: true, labelEn: 'Advt. / Notification Number', labelHi: 'विज्ञापन / नोटिफिकेशन संख्या', placeholderEn: 'e.g., Advt. No. 01/2026' },
+          totalVacancies: { showByDefault: true, important: true, labelEn: 'Total Vacancies', labelHi: 'कुल रिक्तियां / पद', placeholderEn: 'Verified count only' },
+          salaryPayScale: { showByDefault: true, important: false, labelEn: 'Salary / Pay Scale', labelHi: 'वेतनमान / पे स्केल' },
+          applicationStartDate: { showByDefault: true, important: true, labelEn: 'Application Start Date', labelHi: 'आवेदन शुरू तिथि' },
+          applicationLastDate: { showByDefault: true, important: true, labelEn: 'Application Last Date', labelHi: 'आवेदन की अंतिम तिथि' },
+          examDate: { showByDefault: true, important: false, labelEn: 'Exam Date', labelHi: 'परीक्षा तिथि' },
+          admitCardDate: { showByDefault: true, important: false, labelEn: 'Admit Card Date', labelHi: 'एडमिट कार्ड तिथि' },
+          resultDate: { showByDefault: true, important: false, labelEn: 'Result Date', labelHi: 'रिजल्ट तिथि' },
+          eligibility: { showByDefault: true, important: true, labelEn: 'Qualification & Eligibility', labelHi: 'शैक्षणिक योग्यता एवं पात्रता' },
+          ageLimit: { showByDefault: true, important: true, labelEn: 'Age Limit & Relaxation', labelHi: 'आयु सीमा एवं छूट' },
+          applicationFee: { showByDefault: true, important: true, labelEn: 'Application Fee', labelHi: 'आवेदन शुल्क' },
+          requiredDocuments: { showByDefault: true, important: true, labelEn: 'Required Documents', labelHi: 'आवश्यक दस्तावेज' },
+          selectionProcess: { showByDefault: true, important: true, labelEn: 'Selection Process', labelHi: 'चयन प्रक्रिया' },
+          howToApply: { showByDefault: true, important: true, labelEn: 'How to Apply (Short Numbered Steps)', labelHi: 'आवेदन कैसे करें (संक्षिप्त क्रमबद्ध चरण)' },
+          officialApplicationUrl: { showByDefault: true, important: true, labelEn: 'Official Apply Online Link', labelHi: 'ऑनलाइन आवेदन लिंक' },
+          officialPdfUrl: { showByDefault: true, important: true, labelEn: 'Official Notification PDF', labelHi: 'आधिकारिक नोटिफिकेशन PDF' },
+          officialWebsiteUrl: { showByDefault: true, important: true, labelEn: 'Official Commission / Dept. Website', labelHi: 'आधिकारिक वेबसाइट' }
+        }
+      };
+
+    case 'exam_update':
+      return {
+        type: 'exam_update',
+        badgeEn: 'Admit Card / Result / Answer Key',
+        badgeHi: 'एडमिट कार्ड / रिजल्ट / उत्तर कुंजी',
+        descriptionEn: 'Focused on release dates, notice number, exam schedule, and direct official download/check steps. Job vacancy fields are optional.',
+        descriptionHi: 'तिथियां, सूचना संख्या, परीक्षा विवरण और आधिकारिक डाउनलोड/चेक करने के सरल चरण।',
+        fields: {
+          postName: { showByDefault: true, important: false, labelEn: 'Exam / Post Name', labelHi: 'परीक्षा / पद का नाम' },
+          advertisementNumber: { showByDefault: true, important: true, labelEn: 'Advt. / Notice Number', labelHi: 'विज्ञापन / सूचना संख्या' },
+          totalVacancies: { showByDefault: false, important: false, labelEn: 'Total Posts (if relevant)', labelHi: 'कुल पद (यदि लागू हो)' },
+          salaryPayScale: { showByDefault: false, important: false, labelEn: 'Pay Scale (optional)', labelHi: 'वेतनमान (वैकल्पिक)' },
+          applicationStartDate: { showByDefault: false, important: false, labelEn: 'Original Form Date / Objection Start', labelHi: 'आपत्ति शुरू तिथि (यदि हो)' },
+          applicationLastDate: { showByDefault: false, important: false, labelEn: 'Objection / Download Last Date', labelHi: 'आपत्ति / डाउनलोड अंतिम तिथि' },
+          examDate: { showByDefault: true, important: true, labelEn: 'Exam Date', labelHi: 'परीक्षा तिथि' },
+          admitCardDate: { showByDefault: true, important: false, labelEn: 'Admit Card Release Date', labelHi: 'एडमिट कार्ड जारी तिथि' },
+          resultDate: { showByDefault: true, important: false, labelEn: 'Result / Answer Key Release Date', labelHi: 'रिजल्ट / उत्तर कुंजी जारी तिथि' },
+          eligibility: { showByDefault: false, important: false, labelEn: 'Who Can Download / Check (optional)', labelHi: 'कौन डाउनलोड / चेक कर सकते हैं' },
+          ageLimit: { showByDefault: false, important: false, labelEn: 'Age Limit (optional)', labelHi: 'आयु सीमा (वैकल्पिक)' },
+          applicationFee: { showByDefault: false, important: false, labelEn: 'Objection Fee (if any)', labelHi: 'आपत्ति शुल्क (यदि लागू हो)' },
+          requiredDocuments: { showByDefault: true, important: false, labelEn: 'Details / Documents Needed to Download', labelHi: 'डाउनलोड / DV के लिए आवश्यक विवरण व दस्तावेज' },
+          selectionProcess: { showByDefault: true, important: false, labelEn: 'Next Stage (PET / DV / Interview / Merit)', labelHi: 'आगे की प्रक्रिया (DV / PET / इंटरव्यू)' },
+          howToApply: { showByDefault: true, important: true, labelEn: 'How to Download / Check (Short Steps)', labelHi: 'डाउनलोड / चेक कैसे करें (संक्षिप्त चरण)' },
+          officialApplicationUrl: { showByDefault: true, important: true, labelEn: 'Direct Official Download / Result Link', labelHi: 'सीधा आधिकारिक डाउनलोड / रिजल्ट लिंक' },
+          officialPdfUrl: { showByDefault: true, important: true, labelEn: 'Official Notice / Result PDF', labelHi: 'आधिकारिक सूचना / रिजल्ट PDF' },
+          officialWebsiteUrl: { showByDefault: true, important: true, labelEn: 'Official Board / Commission Website', labelHi: 'आधिकारिक वेबसाइट' }
+        }
+      };
+
+    case 'scheme':
+      return {
+        type: 'scheme',
+        badgeEn: 'Government Scheme',
+        badgeHi: 'सरकारी योजना',
+        descriptionEn: 'Covers benefits/subsidy amount, eligibility, required documents, payment/DBT process, dates, and official portal links.',
+        descriptionHi: 'लाभ / अनुदान राशि, पात्रता, आवश्यक दस्तावेज, DBT भुगतान प्रक्रिया, तिथियां और आधिकारिक लिंक।',
+        fields: {
+          postName: { showByDefault: true, important: false, labelEn: 'Scheme / Component Name', labelHi: 'योजना / घटक का नाम' },
+          advertisementNumber: { showByDefault: true, important: false, labelEn: 'Notification / Order / Memo No.', labelHi: 'अधिसूचना / आदेश संख्या' },
+          totalVacancies: { showByDefault: true, important: true, labelEn: 'Financial Benefit / Subsidy Amount', labelHi: 'लाभ / अनुदान राशि' },
+          salaryPayScale: { showByDefault: true, important: false, labelEn: 'Installment / DBT Schedule', labelHi: 'किस्त / DBT भुगतान विवरण' },
+          applicationStartDate: { showByDefault: true, important: false, labelEn: 'Application Start Date', labelHi: 'आवेदन शुरू तिथि' },
+          applicationLastDate: { showByDefault: true, important: false, labelEn: 'Application Last Date', labelHi: 'आवेदन की अंतिम तिथि' },
+          examDate: { showByDefault: false, important: false, labelEn: 'Verification / Camp Date (if any)', labelHi: 'सत्यापन तिथि (यदि हो)' },
+          admitCardDate: { showByDefault: false, important: false, labelEn: 'Correction Date (if any)', labelHi: 'सुधार तिथि (यदि हो)' },
+          resultDate: { showByDefault: false, important: false, labelEn: 'Beneficiary List / Payment Date', labelHi: 'लाभार्थी सूची / भुगतान तिथि' },
+          eligibility: { showByDefault: true, important: true, labelEn: 'Eligibility & Income / Category Rules', labelHi: 'पात्रता एवं आय / वर्ग नियम' },
+          ageLimit: { showByDefault: false, important: false, labelEn: 'Age Limit (if officially stated)', labelHi: 'आयु सीमा (यदि आधिकारिक हो)' },
+          applicationFee: { showByDefault: true, important: false, labelEn: 'Application Fee (if any)', labelHi: 'आवेदन शुल्क (यदि हो)' },
+          requiredDocuments: { showByDefault: true, important: true, labelEn: 'Required Documents', labelHi: 'आवश्यक दस्तावेज' },
+          selectionProcess: { showByDefault: true, important: false, labelEn: 'Verification & Payment Process', labelHi: 'सत्यापन एवं भुगतान प्रक्रिया' },
+          howToApply: { showByDefault: true, important: true, labelEn: 'How to Apply (Short Numbered Steps)', labelHi: 'आवेदन कैसे करें (संक्षिप्त क्रमबद्ध चरण)' },
+          officialApplicationUrl: { showByDefault: true, important: true, labelEn: 'Official Scheme Apply Link', labelHi: 'आधिकारिक योजना आवेदन लिंक' },
+          officialPdfUrl: { showByDefault: true, important: false, labelEn: 'Official Scheme Notice / Guidelines PDF', labelHi: 'आधिकारिक आदेश / गाइडलाइन PDF' },
+          officialWebsiteUrl: { showByDefault: true, important: true, labelEn: 'Official Department Portal', labelHi: 'आधिकारिक विभाग पोर्टल' }
+        }
+      };
+
+    case 'admission':
+      return {
+        type: 'admission',
+        badgeEn: 'Admission / Education',
+        badgeHi: 'एडमिशन / शिक्षा अपडेट',
+        descriptionEn: 'Covers seats/courses, session details, eligibility, fee, documents, admission dates, and official portal links.',
+        descriptionHi: 'सीट / कोर्स, सत्र, पात्रता, शुल्क, दस्तावेज, महत्वपूर्ण तिथियां और आधिकारिक लिंक।',
+        fields: {
+          postName: { showByDefault: true, important: false, labelEn: 'Course / Program / Session', labelHi: 'कोर्स / कार्यक्रम / सत्र' },
+          advertisementNumber: { showByDefault: true, important: false, labelEn: 'Notice / Advertisement Number', labelHi: 'सूचना / विज्ञापन संख्या' },
+          totalVacancies: { showByDefault: true, important: false, labelEn: 'Total Seats / Intake', labelHi: 'कुल सीटें' },
+          salaryPayScale: { showByDefault: false, important: false, labelEn: 'Duration / Mode (optional)', labelHi: 'अवधि / माध्यम (वैकल्पिक)' },
+          applicationStartDate: { showByDefault: true, important: true, labelEn: 'Application / Registration Start', labelHi: 'आवेदन / रजिस्ट्रेशन शुरू' },
+          applicationLastDate: { showByDefault: true, important: true, labelEn: 'Last Date to Apply', labelHi: 'आवेदन की अंतिम तिथि' },
+          examDate: { showByDefault: true, important: false, labelEn: 'Entrance Exam Date', labelHi: 'प्रवेश परीक्षा तिथि' },
+          admitCardDate: { showByDefault: true, important: false, labelEn: 'Admit Card Date', labelHi: 'एडमिट कार्ड तिथि' },
+          resultDate: { showByDefault: true, important: false, labelEn: 'Merit List / Result Date', labelHi: 'मेरिट लिस्ट / रिजल्ट तिथि' },
+          eligibility: { showByDefault: true, important: true, labelEn: 'Academic Qualification & Eligibility', labelHi: 'शैक्षणिक योग्यता एवं पात्रता' },
+          ageLimit: { showByDefault: false, important: false, labelEn: 'Age Limit (if applicable)', labelHi: 'आयु सीमा (यदि लागू हो)' },
+          applicationFee: { showByDefault: true, important: false, labelEn: 'Application / Counselling Fee', labelHi: 'आवेदन / काउंसलिंग शुल्क' },
+          requiredDocuments: { showByDefault: true, important: true, labelEn: 'Required Documents', labelHi: 'आवश्यक दस्तावेज' },
+          selectionProcess: { showByDefault: true, important: false, labelEn: 'Admission / Counselling Process', labelHi: 'प्रवेश / काउंसलिंग प्रक्रिया' },
+          howToApply: { showByDefault: true, important: true, labelEn: 'How to Apply (Short Numbered Steps)', labelHi: 'आवेदन कैसे करें (संक्षिप्त क्रमबद्ध चरण)' },
+          officialApplicationUrl: { showByDefault: true, important: true, labelEn: 'Official Admission Apply Link', labelHi: 'आधिकारिक एडमिशन लिंक' },
+          officialPdfUrl: { showByDefault: true, important: false, labelEn: 'Official Prospectus / Notice PDF', labelHi: 'आधिकारिक प्रॉस्पेक्टस / सूचना PDF' },
+          officialWebsiteUrl: { showByDefault: true, important: true, labelEn: 'Official Board / University Portal', labelHi: 'आधिकारिक बोर्ड / विश्वविद्यालय पोर्टल' }
+        }
+      };
+
+    case 'service':
+      return {
+        type: 'service',
+        badgeEn: 'Online Service',
+        badgeHi: 'ऑनलाइन सेवा',
+        descriptionEn: 'Covers who can apply, required documents, official fee (if any), verification/processing time, and concise official portal steps.',
+        descriptionHi: 'पात्रता, आवश्यक दस्तावेज, आधिकारिक शुल्क (यदि हो), सत्यापन प्रक्रिया और ऑनलाइन आवेदन चरण।',
+        fields: {
+          postName: { showByDefault: true, important: false, labelEn: 'Service Name', labelHi: 'सेवा का नाम' },
+          advertisementNumber: { showByDefault: false, important: false, labelEn: 'Order / Reference No. (optional)', labelHi: 'आदेश / संदर्भ संख्या (वैकल्पिक)' },
+          totalVacancies: { showByDefault: false, important: false, labelEn: 'Benefit / Validity (optional)', labelHi: 'लाभ / वैधता (वैकल्पिक)' },
+          salaryPayScale: { showByDefault: false, important: false, labelEn: 'Processing Time (if officially stated)', labelHi: 'प्रोसेसिंग समय (यदि आधिकारिक हो)' },
+          applicationStartDate: { showByDefault: false, important: false, labelEn: 'Effective From Date (optional)', labelHi: 'लागू तिथि (वैकल्पिक)' },
+          applicationLastDate: { showByDefault: false, important: false, labelEn: 'Deadline (if any)', labelHi: 'अंतिम तिथि (यदि हो)' },
+          examDate: { showByDefault: false, important: false, labelEn: 'Schedule Date (optional)', labelHi: 'निर्धारित तिथि (वैकल्पिक)' },
+          admitCardDate: { showByDefault: false, important: false, labelEn: 'Update Date (optional)', labelHi: 'अपडेट तिथि (वैकल्पिक)' },
+          resultDate: { showByDefault: false, important: false, labelEn: 'Delivery / Status Info (optional)', labelHi: 'डिलीवरी / स्टेटस जानकारी (वैकल्पिक)' },
+          eligibility: { showByDefault: true, important: false, labelEn: 'Who Can Use This Service', labelHi: 'कौन इस सेवा के पात्र हैं' },
+          ageLimit: { showByDefault: false, important: false, labelEn: 'Age Criteria (if any)', labelHi: 'आयु नियम (यदि हो)' },
+          applicationFee: { showByDefault: true, important: false, labelEn: 'Official Service Fee', labelHi: 'आधिकारिक सेवा शुल्क' },
+          requiredDocuments: { showByDefault: true, important: true, labelEn: 'Required Documents', labelHi: 'आवश्यक दस्तावेज' },
+          selectionProcess: { showByDefault: true, important: false, labelEn: 'Verification & Delivery Process', labelHi: 'सत्यापन एवं वितरण प्रक्रिया' },
+          howToApply: { showByDefault: true, important: true, labelEn: 'How to Apply / Update Online (Short Steps)', labelHi: 'ऑनलाइन आवेदन / सुधार कैसे करें (संक्षिप्त चरण)' },
+          officialApplicationUrl: { showByDefault: true, important: true, labelEn: 'Direct Official Service Link', labelHi: 'सीधा आधिकारिक सेवा लिंक' },
+          officialPdfUrl: { showByDefault: true, important: false, labelEn: 'Official Guideline / Form PDF', labelHi: 'आधिकारिक गाइडलाइन / फॉर्म PDF' },
+          officialWebsiteUrl: { showByDefault: true, important: true, labelEn: 'Official Portal Website', labelHi: 'आधिकारिक पोर्टल वेबसाइट' }
+        }
+      };
+
+    default:
+      return {
+        type: 'general',
+        badgeEn: 'Government Update',
+        badgeHi: 'सरकारी अपडेट',
+        descriptionEn: 'General government update format. Fill only verified, relevant fields — empty optional sections stay hidden for readers.',
+        descriptionHi: 'सामान्य सरकारी अपडेट। केवल सत्यापित व आवश्यक जानकारी भरें — खाली वैकल्पिक भाग पाठकों को नहीं दिखेंगे।',
+        fields: {
+          postName: { showByDefault: true, important: false, labelEn: 'Subject / Scheme / Post Name', labelHi: 'विषय / योजना / पद का नाम' },
+          advertisementNumber: { showByDefault: true, important: false, labelEn: 'Advt. / Notice Number', labelHi: 'विज्ञापन / सूचना संख्या' },
+          totalVacancies: { showByDefault: true, important: false, labelEn: 'Total Vacancies / Benefit Amount', labelHi: 'कुल पद / लाभ राशि' },
+          salaryPayScale: { showByDefault: true, important: false, labelEn: 'Salary / Amount / Payment Mode', labelHi: 'वेतनमान / राशि / भुगतान विवरण' },
+          applicationStartDate: { showByDefault: true, important: false, labelEn: 'Application Start Date', labelHi: 'आवेदन शुरू तिथि' },
+          applicationLastDate: { showByDefault: true, important: false, labelEn: 'Application Last Date', labelHi: 'आवेदन की अंतिम तिथि' },
+          examDate: { showByDefault: true, important: false, labelEn: 'Exam Date', labelHi: 'परीक्षा तिथि' },
+          admitCardDate: { showByDefault: true, important: false, labelEn: 'Admit Card Date', labelHi: 'एडमिट कार्ड तिथि' },
+          resultDate: { showByDefault: true, important: false, labelEn: 'Result Date', labelHi: 'रिजल्ट तिथि' },
+          eligibility: { showByDefault: true, important: false, labelEn: 'Eligibility Criteria', labelHi: 'पात्रता एवं योग्यता' },
+          ageLimit: { showByDefault: true, important: false, labelEn: 'Age Limit', labelHi: 'आयु सीमा' },
+          applicationFee: { showByDefault: true, important: false, labelEn: 'Application Fee', labelHi: 'आवेदन शुल्क' },
+          requiredDocuments: { showByDefault: true, important: false, labelEn: 'Required Documents', labelHi: 'आवश्यक दस्तावेज' },
+          selectionProcess: { showByDefault: true, important: false, labelEn: 'Selection / Payment Process', labelHi: 'चयन एवं भुगतान प्रक्रिया' },
+          howToApply: { showByDefault: true, important: false, labelEn: 'How to Apply (Short Numbered Steps)', labelHi: 'आवेदन कैसे करें (संक्षिप्त क्रमबद्ध चरण)' },
+          officialApplicationUrl: { showByDefault: true, important: false, labelEn: 'Official Application Link', labelHi: 'आधिकारिक आवेदन लिंक' },
+          officialPdfUrl: { showByDefault: true, important: false, labelEn: 'Official Notification PDF', labelHi: 'आधिकारिक नोटिफिकेशन PDF' },
+          officialWebsiteUrl: { showByDefault: true, important: false, labelEn: 'Official Website Link', labelHi: 'आधिकारिक वेबसाइट' }
+        }
+      };
+  }
+}
+
+export function isMissingConfirmationText(raw?: string | null): boolean {
+  if (!raw || typeof raw !== 'string') return false;
+  const normalized = raw.trim().toLowerCase();
+  if (!normalized) return false;
+  return (
+    normalized === MISSING_CONFIRMATION_HI.toLowerCase() ||
+    normalized === MISSING_CONFIRMATION_EN.toLowerCase() ||
+    normalized.includes('अभी आधिकारिक पुष्टि उपलब्ध नहीं') ||
+    normalized.includes('official confirmation not available') ||
+    normalized.includes('आधिकारिक पुष्टि उपलब्ध नहीं है')
+  );
+}
+
+/**
+ * Parses `howToApply` into clean, concise numbered step strings without inventing any steps.
+ * Returns [] if the input is empty or contains only a missing-confirmation placeholder.
+ */
+export function parseHowToApplySteps(raw?: string | null): string[] {
+  if (!raw || typeof raw !== 'string') return [];
+  const trimmed = raw.trim();
+  if (!trimmed || isMissingConfirmationText(trimmed)) return [];
+
+  const rawLines = trimmed
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line && !/^#{1,4}\s+/.test(line));
+
+  const cleaned: string[] = [];
+  for (const line of rawLines) {
+    // Strip leading numbering ("1.", "1)", "Step 1:", "चरण 1:") or bullet markers ("- ", "• ", "* ")
+    const step = line
+      .replace(/^(?:step\s*\d+\s*[:.)-]\s*|चरण\s*\d+\s*[:.)-]\s*|\d+\s*[.)]\s*|[-•*]\s+)/i, '')
+      .trim();
+    if (step) {
+      cleaned.push(step);
+    }
+  }
+
+  // Only treat as structured step cards when there is at least one step
+  return cleaned;
+}
+
+export interface PostMissingInfoAudit {
+  profile: PostContentProfile;
+  missingImportant: { key: string; labelEn: string; labelHi: string }[];
+  missingOptional: { key: string; labelEn: string; labelHi: string }[];
+  placeholderFieldLabels: string[];
+  readinessPercent: number;
+}
+
+function isEffectivelyPresent(val?: string | null): boolean {
+  if (!val || typeof val !== 'string') return false;
+  const t = val.trim();
+  if (!t) return false;
+  return !isMissingConfirmationText(t);
+}
+
+/**
+ * Audits a post draft for missing category-relevant facts without auto-filling or inventing values.
+ */
+export function auditPostMissingInfo(post: Partial<CmsPost>): PostMissingInfoAudit {
+  const profile = getPostContentProfile(post.category);
+  const missingImportant: { key: string; labelEn: string; labelHi: string }[] = [];
+  const missingOptional: { key: string; labelEn: string; labelHi: string }[] = [];
+  const placeholderFieldLabels: string[] = [];
+
+  const checks: { key: keyof CmsPost; cfg: FieldConfig }[] = [
+    { key: 'postNameEn', cfg: profile.fields.postName },
+    { key: 'advertisementNumber', cfg: profile.fields.advertisementNumber },
+    { key: 'totalVacancies', cfg: profile.fields.totalVacancies },
+    { key: 'salaryPayScale', cfg: profile.fields.salaryPayScale },
+    { key: 'applicationStartDate', cfg: profile.fields.applicationStartDate },
+    { key: 'applicationLastDate', cfg: profile.fields.applicationLastDate },
+    { key: 'examDate', cfg: profile.fields.examDate },
+    { key: 'admitCardDate', cfg: profile.fields.admitCardDate },
+    { key: 'resultDate', cfg: profile.fields.resultDate },
+    { key: 'eligibility', cfg: profile.fields.eligibility },
+    { key: 'ageLimit', cfg: profile.fields.ageLimit },
+    { key: 'applicationFee', cfg: profile.fields.applicationFee },
+    { key: 'requiredDocuments', cfg: profile.fields.requiredDocuments },
+    { key: 'selectionProcess', cfg: profile.fields.selectionProcess },
+    { key: 'howToApply', cfg: profile.fields.howToApply },
+    { key: 'officialApplicationUrl', cfg: profile.fields.officialApplicationUrl },
+    { key: 'officialPdfUrl', cfg: profile.fields.officialPdfUrl },
+    { key: 'officialWebsiteUrl', cfg: profile.fields.officialWebsiteUrl }
+  ];
+
+  // Always check core editorial fields
+  let importantTotal = 3; // title + summary/content + officialSourceUrl
+  let importantFilled = 0;
+
+  if (isEffectivelyPresent(post.titleHi) || isEffectivelyPresent(post.titleEn)) {
+    importantFilled += 1;
+  } else {
+    missingImportant.push({ key: 'title', labelEn: 'Headline / Title', labelHi: 'शीर्षक' });
+  }
+
+  if (isEffectivelyPresent(post.shortSummaryHi) || isEffectivelyPresent(post.fullContentHi) || isEffectivelyPresent(post.fullContentEn)) {
+    importantFilled += 1;
+  } else {
+    missingImportant.push({ key: 'content', labelEn: 'Summary / Article Content', labelHi: 'सारांश / मुख्य लेख' });
+  }
+
+  if (isEffectivelyPresent(post.officialSourceUrl)) {
+    importantFilled += 1;
+  } else {
+    missingImportant.push({ key: 'officialSourceUrl', labelEn: 'Official Source URL', labelHi: 'आधिकारिक स्रोत URL' });
+  }
+
+  for (const item of checks) {
+    const rawVal = item.key === 'postNameEn'
+      ? (post.postNameHi || post.postNameEn || '')
+      : String(post[item.key] || '');
+
+    if (rawVal.trim() && isMissingConfirmationText(rawVal)) {
+      placeholderFieldLabels.push(item.cfg.labelEn);
+    }
+
+    const filled = isEffectivelyPresent(rawVal);
+    if (item.cfg.important) {
+      importantTotal += 1;
+      if (filled) {
+        importantFilled += 1;
+      } else {
+        missingImportant.push({
+          key: String(item.key),
+          labelEn: item.cfg.labelEn,
+          labelHi: item.cfg.labelHi
+        });
+      }
+    } else if (item.cfg.showByDefault && !filled) {
+      missingOptional.push({
+        key: String(item.key),
+        labelEn: item.cfg.labelEn,
+        labelHi: item.cfg.labelHi
+      });
+    }
+  }
+
+  const readinessPercent = importantTotal > 0 ? Math.round((importantFilled / importantTotal) * 100) : 100;
+
+  return {
+    profile,
+    missingImportant,
+    missingOptional,
+    placeholderFieldLabels,
+    readinessPercent
+  };
+}
+
+/**
+ * Extracts a normalized update lifecycle stage from title/slug/subcategory
+ * so genuine follow-up updates (admit card, exam date, result, DV, payment, renewal, corrigendum)
+ * are distinguished from true duplicate posts.
+ */
+export function extractLifecycleStage(text?: string | null): string {
+  const s = (text || '').toLowerCase();
+  if (!s) return 'general';
+  if (/\b(corrigendum|amendment|revised notice|संशोधन|शुद्धिपत्र)\b/.test(s)) return 'corrigendum';
+  if (/\b(date extended|extension|last date extended|तिथि बढ़ी|अंतिम तिथि बढ़ी)\b/.test(s)) return 'extended_date';
+  if (/\b(correction window|edit option|form correction|त्रुटि सुधार|सुधार)\b/.test(s)) return 'correction';
+  if (/\b(answer key|provisional key|final key|objection|उत्तर कुंजी|आपत्ति)\b/.test(s)) return 'answer_key';
+  if (/\b(admit card|hall ticket|call letter|प्रवेश पत्र|एडमिट कार्ड)\b/.test(s)) return 'admit_card';
+  if (/\b(exam date|exam schedule|exam city|परीक्षा तिथि|परीक्षा कार्यक्रम)\b/.test(s)) return 'exam_date';
+  if (/\b(document verification|\bdv\b|counseling|counselling|दस्तावेज सत्यापन|काउंसलिंग)\b/.test(s)) return 'dv';
+  if (/\b(pet|pst|physical test|physical exam|interview|शारीरिक परीक्षा|साक्षात्कार)\b/.test(s)) return 'pet_interview';
+  if (/\b(result|merit list|cut off|cutoff|scorecard|score card|रिजल्ट|परिणाम|मेरिट सूची)\b/.test(s)) return 'result';
+  if (/\b(payment status|payment release|dbt status|installment|भुगतान|किस्त|राशि जारी)\b/.test(s)) return 'payment';
+  if (/\b(renewal|renew|नवीनीकरण)\b/.test(s)) return 'renewal';
+  if (/\b(otr|one time registration|वन टाइम रजिस्ट्रेशन)\b/.test(s)) return 'otr';
+  if (/\b(institute verification|institution verification|संस्थान सत्यापन)\b/.test(s)) return 'institute_verification';
+  if (/\b(notification|recruitment|vacancy|apply online|भर्ती|अधिसूचना|विज्ञापन)\b/.test(s)) return 'notification';
+  return 'general';
+}
+
+export function getScholarshipArticleTemplate(): string {
+  return [
+    '## संक्षिप्त परिचय',
+    MISSING_CONFIRMATION_HI,
+    '',
+    '## ताज़ा अपडेट और महत्वपूर्ण जानकारी',
+    `- **छात्रवृत्ति योजना / प्रकार (Fresh / Renewal):** ${MISSING_CONFIRMATION_HI}`,
+    `- **छात्रवृत्ति राशि / लाभ:** ${MISSING_CONFIRMATION_HI}`,
+    `- **सत्र / शैक्षणिक वर्ष:** ${MISSING_CONFIRMATION_HI}`,
+    '',
+    '## पात्रता, आय सीमा एवं शैक्षणिक योग्यता',
+    `- **निवास एवं वर्ग:** ${MISSING_CONFIRMATION_HI}`,
+    `- **वार्षिक आय सीमा:** ${MISSING_CONFIRMATION_HI}`,
+    `- **शैक्षणिक योग्यता / अंक सीमा:** ${MISSING_CONFIRMATION_HI}`,
+    '',
+    '## संस्थान सत्यापन, चयन एवं भुगतान प्रक्रिया',
+    `- **संस्थान सत्यापन (Institute Verification):** ${MISSING_CONFIRMATION_HI}`,
+    `- **चयन एवं DBT भुगतान प्रक्रिया:** ${MISSING_CONFIRMATION_HI}`,
+    '',
+    '## महत्वपूर्ण निर्देश',
+    `- आवेदन से पहले आधिकारिक पोर्टल पर नवीनतम दिशा-निर्देश अवश्य जांचें।`
+  ].join('\n');
+}
+
+export function getHowToApplyTemplate(profileType: PostProfileType): string {
+  if (profileType === 'exam_update') {
+    return [
+      `1. आधिकारिक वेबसाइट पर जाएं (${MISSING_CONFIRMATION_HI})।`,
+      `2. संबंधित एडमिट कार्ड / रिजल्ट / उत्तर कुंजी लिंक खोलें।`,
+      `3. आवश्यक पंजीकरण विवरण दर्ज कर PDF डाउनलोड या सुरक्षित रखें।`
+    ].join('\n');
+  }
+  if (profileType === 'scholarship') {
+    return [
+      `1. आधिकारिक छात्रवृत्ति पोर्टल पर जाएं (${MISSING_CONFIRMATION_HI})।`,
+      `2. केवल आधिकारिक प्रक्रिया के अनुसार OTR / Fresh / Renewal पंजीकरण करें।`,
+      `3. सभी सत्यापित विवरण व आवश्यक दस्तावेज अपलोड कर संस्थान सत्यापन हेतु सबमिट करें।`
+    ].join('\n');
+  }
+  return [
+    `1. आधिकारिक पोर्टल पर जाएं (${MISSING_CONFIRMATION_HI})।`,
+    `2. आधिकारिक नोटिफिकेशन ध्यानपूर्वक पढ़कर ऑनलाइन पंजीकरण पूरा करें।`,
+    `3. आवेदन फॉर्म जांचकर अंतिम सबमिट करें और प्रिंट/रसीद सुरक्षित रखें।`
+  ].join('\n');
+}
+
+export function getFollowUpUpdateTemplate(): string {
+  return [
+    '## ताज़ा अपडेट (Follow-Up Update)',
+    `- **अपडेट का प्रकार (Exam Date / Admit Card / Result / Correction / Payment):** ${MISSING_CONFIRMATION_HI}`,
+    `- **नई सूचना / मेमो संख्या:** ${MISSING_CONFIRMATION_HI}`,
+    `- **जारी होने की तिथि:** ${MISSING_CONFIRMATION_HI}`,
+    `- **क्या नया बदला है:** ${MISSING_CONFIRMATION_HI}`,
+    '',
+    '## महत्वपूर्ण निर्देश',
+    '- पिछली मुख्य भर्ती / योजना सूचना से अलग, इस अपडेट की पुष्टि केवल नए आधिकारिक नोटिस / PDF से करें।'
+  ].join('\n');
+}

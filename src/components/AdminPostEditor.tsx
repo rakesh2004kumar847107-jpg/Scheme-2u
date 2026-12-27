@@ -45,6 +45,15 @@ import {
   recheckOfficialSource,
   type EditorAiAction
 } from '../services/aiCmsService';
+import {
+  getPostContentProfile,
+  auditPostMissingInfo,
+  getScholarshipArticleTemplate,
+  getHowToApplyTemplate,
+  getFollowUpUpdateTemplate,
+  parseHowToApplySteps,
+  isMissingConfirmationText
+} from '../utils/postStructure';
 
 interface AdminPostEditorProps {
   existingPost?: CmsPost | null;
@@ -54,6 +63,7 @@ interface AdminPostEditorProps {
 
 const CATEGORY_OPTIONS: { value: CategoryType; label: string }[] = [
   { value: 'jobs', label: 'Government Jobs' },
+  { value: 'latest-jobs', label: 'Latest Jobs' },
   { value: 'bihar-jobs', label: 'Bihar Jobs' },
   { value: 'central-jobs', label: 'Central Jobs' },
   { value: 'admit-card', label: 'Admit Card' },
@@ -61,6 +71,7 @@ const CATEGORY_OPTIONS: { value: CategoryType; label: string }[] = [
   { value: 'answer-key', label: 'Answer Key' },
   { value: 'schemes', label: 'Government Schemes' },
   { value: 'bihar-yojana', label: 'Bihar Yojana' },
+  { value: 'agriculture', label: 'Agriculture' },
   { value: 'farmer-schemes', label: 'Farmer Schemes' },
   { value: 'scholarships', label: 'Scholarship' },
   { value: 'pms-scholarship', label: 'PMS Scholarship' },
@@ -68,12 +79,19 @@ const CATEGORY_OPTIONS: { value: CategoryType; label: string }[] = [
   { value: 'kanya-utthan', label: 'Kanya Utthan' },
   { value: 'admission', label: 'Admission' },
   { value: 'services', label: 'Online Services' },
+  { value: 'rtps', label: 'RTPS Services' },
+  { value: 'aadhaar', label: 'Aadhaar Services' },
+  { value: 'pan-card', label: 'PAN Card' },
+  { value: 'voter-id', label: 'Voter ID' },
+  { value: 'ration-card', label: 'Ration Card' },
+  { value: 'ayushman-bharat', label: 'Ayushman Bharat' },
+  { value: 'e-shram', label: 'E-Shram / Labour' },
   { value: 'education', label: 'Educational Updates' },
   { value: 'bihar-board', label: 'Bihar Board (BSEB)' },
   { value: 'university', label: 'University Updates' },
   { value: 'lnmu', label: 'LNMU' },
   { value: 'deled', label: 'DElEd' },
-  { value: 'bihar', label: 'Other Government Updates' },
+  { value: 'bihar', label: 'Other Bihar Updates' },
   { value: 'central', label: 'Central Govt' }
 ];
 
@@ -95,12 +113,15 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
   const [fullContentHi, setFullContentHi] = useState(existingPost?.fullContentHi || '');
   const [fullContentEn, setFullContentEn] = useState(existingPost?.fullContentEn || '');
   const [category, setCategory] = useState<CategoryType>(existingPost?.category || 'jobs');
+  const [subcategory, setSubcategory] = useState(existingPost?.subcategory || '');
   const [stateScope, setStateScope] = useState<StateScope>(existingPost?.stateScope || 'Bihar');
   const [featuredImageUrl, setFeaturedImageUrl] = useState(existingPost?.featuredImageUrl || '');
   const [imageAltText, setImageAltText] = useState(existingPost?.imageAltText || '');
 
   const [organizationEn, setOrganizationEn] = useState(existingPost?.organizationEn || '');
   const [organizationHi, setOrganizationHi] = useState(existingPost?.organizationHi || '');
+  const [postNameEn, setPostNameEn] = useState(existingPost?.postNameEn || '');
+  const [postNameHi, setPostNameHi] = useState(existingPost?.postNameHi || '');
   const [advertisementNumber, setAdvertisementNumber] = useState(existingPost?.advertisementNumber || '');
   const [totalVacancies, setTotalVacancies] = useState(existingPost?.totalVacancies || '');
   const [salaryPayScale, setSalaryPayScale] = useState(existingPost?.salaryPayScale || '');
@@ -133,6 +154,9 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
   const [seoTitle, setSeoTitle] = useState(existingPost?.seoTitle || '');
   const [seoDescription, setSeoDescription] = useState(existingPost?.seoDescription || '');
   const [focusKeywords, setFocusKeywords] = useState(existingPost?.focusKeywords || '');
+  const [tagsInput, setTagsInput] = useState(
+    Array.isArray(existingPost?.tags) ? existingPost!.tags!.join(', ') : ''
+  );
   const [slug, setSlug] = useState(existingPost?.slug || '');
   const [faqs, setFaqs] = useState<PostFaqItem[]>(existingPost?.faqs || []);
 
@@ -277,59 +301,72 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
     }
   };
 
-  const buildPayload = (targetStatus: PublicationStatus): Partial<CmsPost> => ({
-    slug: slugify(slug || titleEn || titleHi),
-    titleEn: (titleEn || titleHi).trim(),
-    titleHi: titleHi.trim(),
-    shortSummaryEn: shortSummaryEn.trim(),
-    shortSummaryHi: shortSummaryHi.trim(),
-    fullContentEn: fullContentEn.trim(),
-    fullContentHi: fullContentHi.trim(),
-    category,
-    stateScope,
-    year: new Date().getFullYear(),
-    featuredImageUrl: featuredImageUrl.trim(),
-    imageAltText: imageAltText.trim(),
-    organizationEn: organizationEn.trim(),
-    organizationHi: organizationHi.trim(),
-    advertisementNumber: advertisementNumber.trim(),
-    totalVacancies: totalVacancies.trim(),
-    salaryPayScale: salaryPayScale.trim(),
-    applicationStartDate: applicationStartDate.trim(),
-    applicationLastDate: applicationLastDate.trim(),
-    examDate: examDate.trim(),
-    admitCardDate: admitCardDate.trim(),
-    resultDate: resultDate.trim(),
-    eligibility: eligibility.trim(),
-    ageLimit: ageLimit.trim(),
-    applicationFee: applicationFee.trim(),
-    requiredDocuments: requiredDocuments.trim(),
-    selectionProcess: selectionProcess.trim(),
-    howToApply: howToApply.trim(),
-    officialApplicationUrl: officialApplicationUrl.trim(),
-    officialWebsiteUrl: officialWebsiteUrl.trim(),
-    officialPdfUrl: officialPdfUrl.trim(),
-    importantInstructions: importantInstructions.trim(),
-    officialSourceName: officialSourceName.trim(),
-    officialSourceUrl: officialSourceUrl.trim(),
-    lastVerifiedDate: lastVerifiedDate.trim(),
-    seoTitle: seoTitle.trim(),
-    seoDescription: seoDescription.trim(),
-    focusKeywords: focusKeywords.trim(),
-    tags: focusKeywords
+  const buildPayload = (targetStatus: PublicationStatus): Partial<CmsPost> => {
+    const explicitTags = tagsInput
+      .split(',')
+      .map((t) => t.trim())
+      .filter(Boolean);
+    const keywordTags = focusKeywords
       .split(',')
       .map((k) => k.trim())
-      .filter(Boolean)
-      .slice(0, 15),
-    faqs: faqs.filter((f) => f.q.trim() && f.a.trim()),
-    sourceEvidence: existingPost?.sourceEvidence || [],
-    aiWarnings: existingPost?.aiWarnings || [],
-    aiGenerated: existingPost?.aiGenerated || false,
-    lastSourceCheckAt: recheckResult?.checkedAt || existingPost?.lastSourceCheckAt || '',
-    sourceChangedFlag: recheckResult ? recheckResult.sourceChanged : existingPost?.sourceChangedFlag || false,
-    sourceChangeSummary: recheckResult?.summary || existingPost?.sourceChangeSummary || '',
-    publicationStatus: targetStatus
-  });
+      .filter(Boolean);
+    const mergedTags = Array.from(new Set([...explicitTags, ...keywordTags]))
+      .map((t) => t.slice(0, 40))
+      .slice(0, 20);
+
+    return {
+      slug: slugify(slug || titleEn || titleHi),
+      titleEn: (titleEn || titleHi).trim(),
+      titleHi: titleHi.trim(),
+      shortSummaryEn: shortSummaryEn.trim(),
+      shortSummaryHi: shortSummaryHi.trim(),
+      fullContentEn: fullContentEn.trim(),
+      fullContentHi: fullContentHi.trim(),
+      category,
+      subcategory: subcategory.trim().slice(0, 80),
+      stateScope,
+      year: existingPost?.year || new Date().getFullYear(),
+      featuredImageUrl: featuredImageUrl.trim(),
+      imageAltText: imageAltText.trim(),
+      organizationEn: organizationEn.trim(),
+      organizationHi: organizationHi.trim(),
+      postNameEn: postNameEn.trim().slice(0, 240),
+      postNameHi: postNameHi.trim().slice(0, 300),
+      advertisementNumber: advertisementNumber.trim(),
+      totalVacancies: totalVacancies.trim(),
+      salaryPayScale: salaryPayScale.trim(),
+      applicationStartDate: applicationStartDate.trim(),
+      applicationLastDate: applicationLastDate.trim(),
+      examDate: examDate.trim(),
+      admitCardDate: admitCardDate.trim(),
+      resultDate: resultDate.trim(),
+      eligibility: eligibility.trim(),
+      ageLimit: ageLimit.trim(),
+      applicationFee: applicationFee.trim(),
+      requiredDocuments: requiredDocuments.trim(),
+      selectionProcess: selectionProcess.trim(),
+      howToApply: howToApply.trim(),
+      officialApplicationUrl: officialApplicationUrl.trim(),
+      officialWebsiteUrl: officialWebsiteUrl.trim(),
+      officialPdfUrl: officialPdfUrl.trim(),
+      importantInstructions: importantInstructions.trim(),
+      officialSourceName: officialSourceName.trim(),
+      officialSourceUrl: officialSourceUrl.trim(),
+      lastVerifiedDate: lastVerifiedDate.trim(),
+      seoTitle: seoTitle.trim(),
+      seoDescription: seoDescription.trim(),
+      focusKeywords: focusKeywords.trim(),
+      tags: mergedTags,
+      faqs: faqs.filter((f) => f.q.trim() && f.a.trim()),
+      sourceEvidence: existingPost?.sourceEvidence || [],
+      aiWarnings: existingPost?.aiWarnings || [],
+      aiGenerated: existingPost?.aiGenerated || false,
+      lastSourceCheckAt: recheckResult?.checkedAt || existingPost?.lastSourceCheckAt || '',
+      sourceChangedFlag: recheckResult ? recheckResult.sourceChanged : existingPost?.sourceChangedFlag || false,
+      sourceChangeSummary: recheckResult?.summary || existingPost?.sourceChangeSummary || '',
+      publicationStatus: targetStatus
+    };
+  };
 
   const handleSubmit = async (targetStatus: PublicationStatus) => {
     setErrorMsg(null);
@@ -404,6 +441,36 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
   const warnings = existingPost?.aiWarnings || [];
   const evidence = existingPost?.sourceEvidence || [];
   const editHistory = existingPost?.editHistory || [];
+  const profile = getPostContentProfile(category);
+  const missingAudit = auditPostMissingInfo({
+    category,
+    titleHi,
+    titleEn,
+    shortSummaryHi,
+    fullContentHi,
+    fullContentEn,
+    postNameEn,
+    postNameHi,
+    advertisementNumber,
+    totalVacancies,
+    salaryPayScale,
+    applicationStartDate,
+    applicationLastDate,
+    examDate,
+    admitCardDate,
+    resultDate,
+    eligibility,
+    ageLimit,
+    applicationFee,
+    requiredDocuments,
+    selectionProcess,
+    howToApply,
+    officialApplicationUrl,
+    officialPdfUrl,
+    officialWebsiteUrl,
+    officialSourceUrl
+  });
+  const previewSteps = parseHowToApplySteps(howToApply);
 
   return (
     <div className="space-y-5">
@@ -558,6 +625,40 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
         </div>
       </section>
 
+      {/* Missing Information & Category Readiness Audit */}
+      <section className="bg-slate-50 border border-slate-200 rounded-2xl p-4 space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="px-2.5 py-1 rounded-lg bg-[#0B235B] text-yellow-400 text-[11px] font-extrabold uppercase tracking-wide">
+              {profile.badgeEn}
+            </span>
+            <span className="text-xs font-bold text-slate-700">
+              Structure Completeness: {missingAudit.readinessPercent}%
+            </span>
+          </div>
+          <span className="text-[11px] text-slate-500">
+            Diagnostic only — never auto-fills or invents missing official facts.
+          </span>
+        </div>
+        <p className="text-xs text-slate-600">{profile.descriptionEn}</p>
+        {missingAudit.missingImportant.length > 0 ? (
+          <div className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-xl p-2.5">
+            <strong className="font-bold">Missing Key Fields ({missingAudit.missingImportant.length}): </strong>
+            <span>{missingAudit.missingImportant.map((m) => m.labelEn).join(', ')}</span>
+          </div>
+        ) : (
+          <div className="text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl p-2.5 font-semibold">
+            All key fields for {profile.badgeEn} have content. Still verify every fact against the official source before publishing.
+          </div>
+        )}
+        {missingAudit.placeholderFieldLabels.length > 0 && (
+          <div className="text-[11px] text-slate-700 bg-white border border-slate-200 rounded-lg px-2.5 py-1.5">
+            <strong>Marked &ldquo;Official confirmation not available&rdquo;:</strong>{' '}
+            {missingAudit.placeholderFieldLabels.join(', ')}
+          </div>
+        )}
+      </section>
+
       {/* 1. Basic & Article Editor */}
       <section className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4">
         <h3 className="text-sm font-extrabold text-[#0B235B] uppercase tracking-wide">
@@ -596,6 +697,16 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
             </select>
           </div>
           <div>
+            <label className={labelCls}>Subcategory / Update Stage (optional)</label>
+            <input
+              type="text"
+              value={subcategory}
+              onChange={(e) => setSubcategory(e.target.value)}
+              placeholder="e.g., OTR / Renewal / Admit Card / Result / DV"
+              className={inputCls}
+            />
+          </div>
+          <div>
             <label className={labelCls}>Coverage Scope</label>
             <select value={stateScope} onChange={(e) => setStateScope(e.target.value as StateScope)} className={inputCls}>
               <option value="Bihar">Bihar</option>
@@ -603,6 +714,16 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
               <option value="All India">All India</option>
               <option value="State Specific">State Specific</option>
             </select>
+          </div>
+          <div>
+            <label className={labelCls}>Related Topic Tags (comma separated, max 20)</label>
+            <input
+              type="text"
+              value={tagsInput}
+              onChange={(e) => setTagsInput(e.target.value)}
+              placeholder="e.g., nsp, otr, renewal, bihar-police, admit-card"
+              className={inputCls}
+            />
           </div>
           <div>
             <label className={labelCls}>Short Description (Hindi)</label>
@@ -622,7 +743,9 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
                   { label: 'H3', snippet: '\n### उप-शीर्षक\n' },
                   { label: 'Bold', snippet: '**महत्वपूर्ण**' },
                   { label: 'Bullet', snippet: '\n- बिंदु ' },
-                  { label: 'Steps', snippet: '\n1. चरण ' }
+                  { label: 'Steps', snippet: '\n1. चरण ' },
+                  { label: 'Scholarship Template', snippet: `\n\n${getScholarshipArticleTemplate()}\n` },
+                  { label: 'Follow-Up Template', snippet: `\n\n${getFollowUpUpdateTemplate()}\n` }
                 ].map((tool) => (
                   <button
                     key={tool.label}
@@ -690,11 +813,16 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
         </div>
       </section>
 
-      {/* 2. Key Facts & Dates */}
+      {/* 2. Key Facts & Dates (labels adapt by category; all existing legacy values stay visible) */}
       <section className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4">
-        <h3 className="text-sm font-extrabold text-[#0B235B] uppercase tracking-wide">
-          2. Important Details, Dates &amp; Eligibility
-        </h3>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-sm font-extrabold text-[#0B235B] uppercase tracking-wide">
+            2. {profile.badgeEn} Details, Dates &amp; Eligibility
+          </h3>
+          <span className="text-[11px] text-slate-500">
+            Leave unconfirmed fields empty — do not guess values.
+          </span>
+        </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
           <div>
             <label className={labelCls}>Organization / Board (EN)</label>
@@ -705,82 +833,160 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
             <input type="text" value={organizationHi} onChange={(e) => setOrganizationHi(e.target.value)} className={inputCls} />
           </div>
           <div>
-            <label className={labelCls}>Advt. / Notice Number</label>
-            <input type="text" value={advertisementNumber} onChange={(e) => setAdvertisementNumber(e.target.value)} className={inputCls} />
+            <label className={labelCls}>{profile.fields.advertisementNumber.labelEn}</label>
+            <input
+              type="text"
+              value={advertisementNumber}
+              onChange={(e) => setAdvertisementNumber(e.target.value)}
+              placeholder={profile.fields.advertisementNumber.placeholderEn || ''}
+              className={inputCls}
+            />
           </div>
           <div>
-            <label className={labelCls}>Total Vacancies / Benefit Amount</label>
-            <input type="text" value={totalVacancies} onChange={(e) => setTotalVacancies(e.target.value)} className={inputCls} />
+            <label className={labelCls}>{profile.fields.postName.labelEn}</label>
+            <input
+              type="text"
+              value={postNameEn}
+              onChange={(e) => setPostNameEn(e.target.value)}
+              placeholder={profile.fields.postName.placeholderEn || ''}
+              className={inputCls}
+            />
           </div>
           <div>
-            <label className={labelCls}>Salary / Pay Scale</label>
-            <input type="text" value={salaryPayScale} onChange={(e) => setSalaryPayScale(e.target.value)} className={inputCls} />
+            <label className={labelCls}>{profile.fields.postName.labelHi}</label>
+            <input type="text" value={postNameHi} onChange={(e) => setPostNameHi(e.target.value)} className={inputCls} />
           </div>
           <div>
-            <label className={labelCls}>Application Start Date</label>
+            <label className={labelCls}>{profile.fields.totalVacancies.labelEn}</label>
+            <input
+              type="text"
+              value={totalVacancies}
+              onChange={(e) => setTotalVacancies(e.target.value)}
+              placeholder={profile.fields.totalVacancies.placeholderEn || ''}
+              className={inputCls}
+            />
+          </div>
+          <div>
+            <label className={labelCls}>{profile.fields.salaryPayScale.labelEn}</label>
+            <input
+              type="text"
+              value={salaryPayScale}
+              onChange={(e) => setSalaryPayScale(e.target.value)}
+              placeholder={profile.fields.salaryPayScale.placeholderEn || ''}
+              className={inputCls}
+            />
+          </div>
+          <div>
+            <label className={labelCls}>{profile.fields.applicationStartDate.labelEn}</label>
             <input type="text" value={applicationStartDate} onChange={(e) => setApplicationStartDate(e.target.value)} className={inputCls} />
           </div>
           <div>
-            <label className={labelCls}>Application Last Date</label>
+            <label className={labelCls}>{profile.fields.applicationLastDate.labelEn}</label>
             <input type="text" value={applicationLastDate} onChange={(e) => setApplicationLastDate(e.target.value)} className={inputCls} />
           </div>
           <div>
-            <label className={labelCls}>Exam Date</label>
+            <label className={labelCls}>{profile.fields.examDate.labelEn}</label>
             <input type="text" value={examDate} onChange={(e) => setExamDate(e.target.value)} className={inputCls} />
           </div>
           <div>
-            <label className={labelCls}>Admit Card Date</label>
+            <label className={labelCls}>{profile.fields.admitCardDate.labelEn}</label>
             <input type="text" value={admitCardDate} onChange={(e) => setAdmitCardDate(e.target.value)} className={inputCls} />
           </div>
           <div>
-            <label className={labelCls}>Result Date</label>
+            <label className={labelCls}>{profile.fields.resultDate.labelEn}</label>
             <input type="text" value={resultDate} onChange={(e) => setResultDate(e.target.value)} className={inputCls} />
           </div>
-          <div className="sm:col-span-2">
-            <label className={labelCls}>Age Limit</label>
-            <input type="text" value={ageLimit} onChange={(e) => setAgeLimit(e.target.value)} className={inputCls} />
-          </div>
+          {(profile.fields.ageLimit.showByDefault || ageLimit.trim()) && (
+            <div className="sm:col-span-2 lg:col-span-3">
+              <label className={labelCls}>{profile.fields.ageLimit.labelEn}</label>
+              <input type="text" value={ageLimit} onChange={(e) => setAgeLimit(e.target.value)} className={inputCls} />
+            </div>
+          )}
           <div className="sm:col-span-2 lg:col-span-3 grid grid-cols-1 md:grid-cols-3 gap-4">
             <div>
-              <label className={labelCls}>Eligibility Criteria</label>
-              <textarea rows={3} value={eligibility} onChange={(e) => setEligibility(e.target.value)} className={inputCls} />
+              <label className={labelCls}>{profile.fields.eligibility.labelEn}</label>
+              <textarea
+                rows={3}
+                value={eligibility}
+                onChange={(e) => setEligibility(e.target.value)}
+                placeholder={profile.fields.eligibility.placeholderEn || ''}
+                className={inputCls}
+              />
             </div>
             <div>
-              <label className={labelCls}>Application Fee</label>
-              <textarea rows={3} value={applicationFee} onChange={(e) => setApplicationFee(e.target.value)} className={inputCls} />
+              <label className={labelCls}>{profile.fields.applicationFee.labelEn}</label>
+              <textarea
+                rows={3}
+                value={applicationFee}
+                onChange={(e) => setApplicationFee(e.target.value)}
+                placeholder={profile.fields.applicationFee.placeholderEn || ''}
+                className={inputCls}
+              />
             </div>
             <div>
-              <label className={labelCls}>Required Documents</label>
-              <textarea rows={3} value={requiredDocuments} onChange={(e) => setRequiredDocuments(e.target.value)} placeholder="One per line" className={inputCls} />
+              <label className={labelCls}>{profile.fields.requiredDocuments.labelEn}</label>
+              <textarea
+                rows={3}
+                value={requiredDocuments}
+                onChange={(e) => setRequiredDocuments(e.target.value)}
+                placeholder={profile.fields.requiredDocuments.placeholderEn || 'One per line'}
+                className={inputCls}
+              />
             </div>
           </div>
         </div>
       </section>
 
-      {/* 3. Selection, Apply Steps & Official Links */}
+      {/* 3. Selection / Payment, How to Apply & Official Links */}
       <section className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4">
         <h3 className="text-sm font-extrabold text-[#0B235B] uppercase tracking-wide">
-          3. How to Apply &amp; Official Links
+          3. {profile.type === 'scholarship' || profile.type === 'scheme' ? 'Verification, Payment, How to Apply & Links' : 'Selection, How to Apply & Official Links'}
         </h3>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
-            <label className={labelCls}>Selection Process</label>
-            <textarea rows={3} value={selectionProcess} onChange={(e) => setSelectionProcess(e.target.value)} className={inputCls} />
+            <label className={labelCls}>{profile.fields.selectionProcess.labelEn}</label>
+            <textarea
+              rows={4}
+              value={selectionProcess}
+              onChange={(e) => setSelectionProcess(e.target.value)}
+              placeholder={profile.fields.selectionProcess.placeholderEn || ''}
+              className={inputCls}
+            />
           </div>
           <div>
-            <label className={labelCls}>How to Apply (Step by Step)</label>
-            <textarea rows={3} value={howToApply} onChange={(e) => setHowToApply(e.target.value)} placeholder="One step per line" className={inputCls} />
+            <div className="flex items-center justify-between gap-2 mb-1">
+              <label className="text-xs font-bold text-slate-700">{profile.fields.howToApply.labelEn}</label>
+              <button
+                type="button"
+                onClick={() => {
+                  if (!howToApply.trim()) {
+                    setHowToApply(getHowToApplyTemplate(profile.type));
+                  }
+                }}
+                className="text-[11px] font-bold text-[#0B235B] hover:underline cursor-pointer"
+                title="Insert blank numbered step structure (only when empty)"
+              >
+                Insert Step Template
+              </button>
+            </div>
+            <textarea
+              rows={4}
+              value={howToApply}
+              onChange={(e) => setHowToApply(e.target.value)}
+              placeholder="One concise verified step per line"
+              className={inputCls}
+            />
           </div>
           <div>
-            <label className={labelCls}>Official Application Link</label>
+            <label className={labelCls}>{profile.fields.officialApplicationUrl.labelEn}</label>
             <input type="url" value={officialApplicationUrl} onChange={(e) => setOfficialApplicationUrl(e.target.value)} placeholder="https://..." className={inputCls} />
           </div>
           <div>
-            <label className={labelCls}>Official Website Link</label>
+            <label className={labelCls}>{profile.fields.officialWebsiteUrl.labelEn}</label>
             <input type="url" value={officialWebsiteUrl} onChange={(e) => setOfficialWebsiteUrl(e.target.value)} placeholder="https://..." className={inputCls} />
           </div>
           <div className="md:col-span-2">
-            <label className={labelCls}>Official Notification PDF (URL or Upload ≤ 10 MB)</label>
+            <label className={labelCls}>{profile.fields.officialPdfUrl.labelEn} (URL or Upload ≤ 10 MB)</label>
             <div className="flex flex-col sm:flex-row gap-2">
               <input type="url" value={officialPdfUrl} onChange={(e) => setOfficialPdfUrl(e.target.value)} placeholder="https://...pdf" className={inputCls} />
               <label className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-slate-100 hover:bg-blue-50 border border-slate-300 text-xs font-bold text-slate-800 cursor-pointer whitespace-nowrap shrink-0">
@@ -1100,27 +1306,100 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
             <div className="flex-1 overflow-y-auto p-4 sm:p-6 flex justify-center">
               <div className={`bg-white border border-slate-200 rounded-2xl p-5 space-y-4 w-full ${previewMode === 'mobile' ? 'max-w-[375px]' : 'max-w-3xl'}`}>
                 {isSafeHttpUrl(featuredImageUrl) && (
-                  <img src={featuredImageUrl} alt={imageAltText || titleEn} className="w-full h-48 object-cover rounded-xl" />
+                  <div className="w-full bg-slate-50 rounded-xl border border-slate-100 flex items-center justify-center overflow-hidden">
+                    <img
+                      src={featuredImageUrl}
+                      alt={imageAltText || titleEn}
+                      className="block w-auto max-w-full h-auto max-h-[380px] object-contain mx-auto"
+                    />
+                  </div>
                 )}
-                <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 leading-snug">
+                <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold">
+                  <span className="px-2 py-0.5 rounded bg-blue-50 text-[#0B235B] border border-blue-100">
+                    {profile.badgeEn}
+                  </span>
+                  {verificationStatus === 'verified' ? (
+                    <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
+                      Source Verified
+                    </span>
+                  ) : (
+                    <span className="px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200">
+                      {verificationStatus.replace('_', ' ')}
+                    </span>
+                  )}
+                </div>
+                <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 leading-snug break-words">
                   {titleHi || titleEn || 'Untitled Post'}
                 </h1>
                 {(shortSummaryHi || shortSummaryEn) && (
-                  <p className="text-sm text-slate-700 bg-slate-50 p-3 rounded-xl border-l-4 border-[#0B235B]">
+                  <p className="text-sm text-slate-700 bg-slate-50 p-3 rounded-xl border-l-4 border-[#0B235B] break-words">
                     {shortSummaryHi || shortSummaryEn}
                   </p>
                 )}
+                {(totalVacancies || salaryPayScale || advertisementNumber) && (
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+                    {totalVacancies && (
+                      <div className="p-2.5 rounded-lg bg-blue-50/70 border border-blue-100">
+                        <span className="text-blue-700 font-bold block">{profile.fields.totalVacancies.labelEn}</span>
+                        <span className="text-slate-900 font-extrabold">{totalVacancies}</span>
+                      </div>
+                    )}
+                    {salaryPayScale && (
+                      <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200">
+                        <span className="text-slate-600 font-bold block">{profile.fields.salaryPayScale.labelEn}</span>
+                        <span className="text-slate-900 font-bold">{salaryPayScale}</span>
+                      </div>
+                    )}
+                    {advertisementNumber && (
+                      <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200">
+                        <span className="text-slate-600 font-bold block">{profile.fields.advertisementNumber.labelEn}</span>
+                        <span className="text-slate-900 font-bold">{advertisementNumber}</span>
+                      </div>
+                    )}
+                  </div>
+                )}
+                {(isSafeHttpUrl(officialApplicationUrl) || isSafeHttpUrl(officialPdfUrl)) && (
+                  <div className="flex flex-wrap gap-2">
+                    {isSafeHttpUrl(officialApplicationUrl) && (
+                      <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0B235B] text-white text-xs font-extrabold">
+                        Apply Online <ExternalLink className="w-3 h-3 text-yellow-400" />
+                      </span>
+                    )}
+                    {isSafeHttpUrl(officialPdfUrl) && (
+                      <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white text-red-700 border border-red-200 text-xs font-extrabold">
+                        Notification PDF
+                      </span>
+                    )}
+                  </div>
+                )}
                 {(applicationStartDate || applicationLastDate || examDate) && (
-                  <div className="text-xs space-y-1 p-3 rounded-xl bg-slate-50">
-                    <p className="font-bold flex items-center gap-1"><Calendar className="w-3.5 h-3.5" /> Important Dates</p>
+                  <div className="text-xs space-y-1 p-3 rounded-xl bg-slate-50 border border-slate-200">
+                    <p className="font-bold flex items-center gap-1 text-[#0B235B]"><Calendar className="w-3.5 h-3.5" /> Important Dates</p>
                     {applicationStartDate && <p>Start: {applicationStartDate}</p>}
                     {applicationLastDate && <p className="text-red-600 font-bold">Last Date: {applicationLastDate}</p>}
                     {examDate && <p>Exam Date: {examDate}</p>}
                   </div>
                 )}
-                <p className="text-sm text-slate-800 whitespace-pre-line leading-relaxed">
-                  {fullContentHi || fullContentEn}
-                </p>
+                {fullContentHi || fullContentEn ? (
+                  <p className="text-sm text-slate-800 whitespace-pre-line leading-relaxed break-words">
+                    {fullContentHi || fullContentEn}
+                  </p>
+                ) : null}
+                {howToApply.trim() && !isMissingConfirmationText(howToApply) && previewSteps.length > 0 && (
+                  <div className="space-y-2 p-3 rounded-xl bg-slate-50 border border-slate-200">
+                    <p className="text-xs font-extrabold text-[#0B235B]">How to Apply / आवेदन कैसे करें</p>
+                    <ol className="space-y-1.5 text-xs text-slate-800">
+                      {previewSteps.map((step, idx) => (
+                        <li key={idx} className="flex items-start gap-2">
+                          <span className="w-5 h-5 rounded-full bg-[#0B235B] text-yellow-400 text-[10px] font-bold flex items-center justify-center shrink-0">
+                            {idx + 1}
+                          </span>
+                          <span>{step}</span>
+                        </li>
+                      ))}
+                    </ol>
+                  </div>
+                )}
               </div>
             </div>
           </div>
