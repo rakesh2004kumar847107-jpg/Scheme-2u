@@ -80,14 +80,49 @@ html, body {
   background: rgba(107, 114, 128, 0.7);
 }
 
-/* Print Styles for Admit Cards & Details */
+/* Print Styles for Articles, Admit Cards & Details */
 @media print {
-  header, footer, .no-print {
+  header,
+  footer,
+  aside,
+  .no-print {
     display: none !important;
   }
+  html,
   body {
-    background: white !important;
-    color: black !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+  .print-article {
+    border: none !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    max-width: 100% !important;
+  }
+  .print-article table {
+    border-collapse: collapse !important;
+    width: 100% !important;
+  }
+  .print-article th,
+  .print-article td {
+    border: 1px solid #cbd5e1 !important;
+    padding: 6px 8px !important;
+    color: #000000 !important;
+  }
+  .print-article section,
+  .print-article figure,
+  .print-article table,
+  .print-article details {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  .print-article a[href^="http"]::after {
+    content: " (" attr(href) ")";
+    font-size: 9pt;
+    color: #475569;
+    word-break: break-all;
   }
 }
 

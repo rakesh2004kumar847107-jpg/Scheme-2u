@@ -54,6 +54,7 @@ import {
   parseHowToApplySteps,
   isMissingConfirmationText
 } from '../utils/postStructure';
+import { RichMarkdownArticle } from '../utils/markdownRenderer';
 
 interface AdminPostEditorProps {
   existingPost?: CmsPost | null;
@@ -204,6 +205,28 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
       }
       setFeaturedImageUrl(url);
       if (!imageAltText) setImageAltText(titleEn || titleHi || file.name.replace(/\.[^.]+$/, ''));
+    } catch (err) {
+      const safeErr = getSafeStorageErrorMessage(err);
+      setErrorMsg(safeErr.messageHi);
+    } finally {
+      setIsUploadingImg(false);
+      e.target.value = '';
+    }
+  };
+
+  const handleInlineImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setErrorMsg(null);
+    setIsUploadingImg(true);
+    try {
+      const url = await uploadPostAsset(file, 'image');
+      if (!url || !url.startsWith('https://')) {
+        throw new Error('अपलोड के बाद वैध HTTPS URL प्राप्त नहीं हुआ। कृपया पुनः प्रयास करें।');
+      }
+      const label = file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim() || 'नोटिस छवि';
+      insertFormat(`\n\n![${label}|${label}](${url})\n\n`);
+      setAiStatusMsg('छवि लेख में जोड़ दी गई है। आप नीचे कैप्शन और टेक्स्ट को एडिट कर सकते हैं।');
     } catch (err) {
       const safeErr = getSafeStorageErrorMessage(err);
       setErrorMsg(safeErr.messageHi);
@@ -734,16 +757,28 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
             <textarea rows={2} value={shortSummaryEn} onChange={(e) => setShortSummaryEn(e.target.value)} className={inputCls} />
           </div>
 
-          <div className="md:col-span-2 space-y-1.5">
+          <div className="md:col-span-2 space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <label className={labelCls}>Full Hindi Article Editor</label>
-              <div className="flex flex-wrap gap-1">
+              <label className={labelCls}>Full Hindi Article Editor (मुख्य हिंदी लेख)</label>
+              <div className="flex flex-wrap gap-1.5">
                 {[
-                  { label: 'H2', snippet: '\n## नया शीर्षक\n' },
+                  { label: 'H2 शीर्षक', snippet: '\n\n## नया मुख्य शीर्षक\n' },
                   { label: 'H3', snippet: '\n### उप-शीर्षक\n' },
                   { label: 'Bold', snippet: '**महत्वपूर्ण**' },
-                  { label: 'Bullet', snippet: '\n- बिंदु ' },
-                  { label: 'Steps', snippet: '\n1. चरण ' },
+                  { label: 'Italic', snippet: '*नोट*' },
+                  { label: 'Bullet', snippet: '\n- बिंदु 1\n- बिंदु 2\n' },
+                  { label: 'Steps', snippet: '\n1. चरण 1\n2. चरण 2\n' },
+                  {
+                    label: 'Table',
+                    snippet:
+                      '\n\n| विवरण | जानकारी |\n| --- | --- |\n| पद / योजना | विवरण लिखें |\n| पात्रता | विवरण लिखें |\n| अंतिम तिथि | DD-MM-YYYY |\n\n'
+                  },
+                  {
+                    label: 'Info Box',
+                    snippet: '\n\n> **महत्वपूर्ण नोट:** यहाँ पाठकों के लिए मुख्य अपडेट या निर्देश लिखें।\n\n'
+                  },
+                  { label: 'Link', snippet: '[आधिकारिक पोर्टल](https://example.gov.in)' },
+                  { label: 'Image URL', snippet: '\n\n![छवि विवरण|कैप्शन लिखें](https://example.com/notice.webp)\n\n' },
                   { label: 'Scholarship Template', snippet: `\n\n${getScholarshipArticleTemplate()}\n` },
                   { label: 'Follow-Up Template', snippet: `\n\n${getFollowUpUpdateTemplate()}\n` }
                 ].map((tool) => (
@@ -751,21 +786,34 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
                     key={tool.label}
                     type="button"
                     onClick={() => insertFormat(tool.snippet)}
-                    className="px-2 py-1 rounded-md bg-slate-100 hover:bg-slate-200 border border-slate-300 text-[11px] font-bold text-slate-700 cursor-pointer"
+                    className="px-2 py-1 rounded-md bg-slate-100 hover:bg-blue-50 border border-slate-300 text-[11px] font-bold text-slate-700 cursor-pointer"
                   >
                     {tool.label}
                   </button>
                 ))}
+                <label className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#0B235B] hover:bg-[#071535] text-white text-[11px] font-bold cursor-pointer">
+                  {isUploadingImg ? <Loader2 className="w-3 h-3 animate-spin" /> : <Upload className="w-3 h-3 text-yellow-400" />}
+                  <span>+ Image</span>
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/jpg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
+                    className="hidden"
+                    onChange={handleInlineImageUpload}
+                  />
+                </label>
               </div>
             </div>
             <textarea
               ref={hiEditorRef}
-              rows={11}
+              rows={12}
               value={fullContentHi}
               onChange={(e) => setFullContentHi(e.target.value)}
-              placeholder="## संक्षिप्त परिचय&#10;हिंदी में सरल और सटीक लेख..."
+              placeholder="## संक्षिप्त परिचय&#10;हिंदी में सरल और सटीक लेख...&#10;&#10;| विवरण | जानकारी |&#10;| --- | --- |&#10;| अंतिम तिथि | आधिकारिक अधिसूचना देखें |"
               className={`${inputCls} font-medium leading-relaxed`}
             />
+            <p className="text-[11px] text-slate-500">
+              सपोर्टेड फ़ॉर्मेटिंग: <code>## H2</code>, <code>### H3</code>, <code>**बोल्ड**</code>, <code>| तालिका |</code>, <code>&gt; इन्फो बॉक्स</code>, <code>[लिंक](https://...)</code>, और <code>![विवरण|कैप्शन](https://...)</code>।
+            </p>
           </div>
 
           <div className="md:col-span-2">
@@ -774,7 +822,7 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
           </div>
 
           <div>
-            <label className={labelCls}>Featured Image (HTTPS URL or Upload JPG/PNG/WebP ≤ 5 MB)</label>
+            <label className={labelCls}>Featured Image 16:9 (HTTPS URL or Upload JPG/PNG/WebP ≤ 5 MB)</label>
             <div className="flex flex-col sm:flex-row gap-2">
               <input
                 type="url"
@@ -790,11 +838,11 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
               </label>
             </div>
             {isSafeHttpUrl(featuredImageUrl) && (
-              <div className="mt-2">
+              <div className="mt-2 w-full max-w-xs aspect-video rounded-xl border border-slate-200 bg-slate-50 overflow-hidden flex items-center justify-center">
                 <img
                   src={featuredImageUrl}
                   alt={imageAltText || titleEn || titleHi || 'Featured image preview'}
-                  className="h-20 w-auto max-w-full rounded-lg border border-slate-200 object-cover"
+                  className="w-full h-full object-contain block"
                 />
               </div>
             )}
@@ -1381,9 +1429,7 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
                   </div>
                 )}
                 {fullContentHi || fullContentEn ? (
-                  <p className="text-sm text-slate-800 whitespace-pre-line leading-relaxed break-words">
-                    {fullContentHi || fullContentEn}
-                  </p>
+                  <RichMarkdownArticle content={fullContentHi || fullContentEn} />
                 ) : null}
                 {howToApply.trim() && !isMissingConfirmationText(howToApply) && previewSteps.length > 0 && (
                   <div className="space-y-2 p-3 rounded-xl bg-slate-50 border border-slate-200">

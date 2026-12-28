@@ -138,7 +138,7 @@ const AppContent: React.FC = () => {
     let ogImageAlt = 'Scheme 2U – Government Schemes, Jobs & Education Updates';
     let ogImageWidth: string | null = '1200';
     let ogImageHeight: string | null = '1440';
-    let ogLocale = 'en_IN';
+    let ogLocale = 'hi_IN';
     let ogType = 'website';
     let articlePublishedTime: string | null = null;
     let articleModifiedTime: string | null = null;
@@ -232,6 +232,22 @@ const AppContent: React.FC = () => {
                 addressCountry: 'IN'
               }
             }
+          });
+        }
+
+        // Emit FAQPage structured data ONLY when post genuinely contains valid FAQs
+        const validFaqs = (cmsPost.faqs || []).filter((f) => f?.q?.trim() && f?.a?.trim());
+        if (validFaqs.length > 0) {
+          graph.push({
+            '@type': 'FAQPage',
+            mainEntity: validFaqs.map((f) => ({
+              '@type': 'Question',
+              name: f.q.trim(),
+              acceptedAnswer: {
+                '@type': 'Answer',
+                text: f.a.trim()
+              }
+            }))
           });
         }
 
@@ -330,7 +346,7 @@ const AppContent: React.FC = () => {
   );
 
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900 overflow-x-clip">
+    <div className="min-h-screen flex flex-col bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 overflow-x-clip transition-colors duration-200">
       <Header />
       {!isAdminRoute && posts.length > 0 && <BreakingTicker />}
 
@@ -343,7 +359,7 @@ const AppContent: React.FC = () => {
         )}
 
         {(activeView.type === 'detail' || activeView.type === 'post') && (
-          <PostDetailPage />
+          <PostDetailPage slug={activeView.slug} />
         )}
 
         {activeView.type === 'category' && (

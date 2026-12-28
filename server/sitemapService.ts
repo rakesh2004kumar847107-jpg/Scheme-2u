@@ -454,7 +454,7 @@ export async function resolveServerSeoForPath(
     ogImageAlt: 'Scheme 2U – Government Schemes, Jobs & Education Updates',
     ogImageWidth: '1200',
     ogImageHeight: '1440',
-    ogLocale: 'en_IN',
+    ogLocale: 'hi_IN',
     jsonLd: {
       '@context': 'https://schema.org',
       '@graph': buildOrgAndWebSiteGraph(baseUrl)

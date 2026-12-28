@@ -206,13 +206,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [yearFilter, setYearFilter] = useState<number>(2026);
   const [systemHealth, setSystemHealth] = useState<SystemHealthInfo | null>(null);
 
-  // Language State (English default)
+  // Language State (Hindi default for Bihar-first audience; user can toggle anytime)
   const [language, setLanguageState] = useState<Language>(() => {
     try {
       const saved = localStorage.getItem(LOCAL_STORAGE_KEY_LANG);
-      return saved === 'en' || saved === 'hi' ? saved : 'en';
+      return saved === 'en' || saved === 'hi' ? saved : 'hi';
     } catch {
-      return 'en';
+      return 'hi';
     }
   });
   const isHindi = language === 'hi';
@@ -231,18 +231,32 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const toggleLanguage = () => setLanguage(language === 'hi' ? 'en' : 'hi');
 
-  // Light Mode only (dark mode removed)
-  const theme: ThemeMode = 'light';
-  const toggleTheme = () => {};
+  // Theme Mode (light default, persistent dark mode toggle)
+  const [theme, setThemeState] = useState<ThemeMode>(() => {
+    try {
+      const saved = localStorage.getItem('scheme2u_theme');
+      return saved === 'dark' ? 'dark' : 'light';
+    } catch {
+      return 'light';
+    }
+  });
+
+  const toggleTheme = () => {
+    setThemeState((prev) => {
+      const next: ThemeMode = prev === 'dark' ? 'light' : 'dark';
+      try {
+        localStorage.setItem('scheme2u_theme', next);
+      } catch {}
+      return next;
+    });
+  };
 
   useEffect(() => {
-    document.documentElement.classList.remove('dark');
-    document.body.classList.remove('dark');
-    document.documentElement.setAttribute('data-theme', 'light');
-    try {
-      localStorage.removeItem('scheme2u_theme');
-    } catch {}
-  }, []);
+    const isDark = theme === 'dark';
+    document.documentElement.classList.toggle('dark', isDark);
+    document.body.classList.toggle('dark', isDark);
+    document.documentElement.setAttribute('data-theme', theme);
+  }, [theme]);
 
   // Toast Notification
   const [toastMessage, setToastMessage] = useState<string | null>(null);

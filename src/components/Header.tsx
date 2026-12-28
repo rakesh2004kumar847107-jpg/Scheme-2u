@@ -10,7 +10,9 @@ import {
   Youtube,
   Send,
   MessageCircle,
-  Languages
+  Languages,
+  Sun,
+  Moon
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { CategoryType, PolicyPageType } from '../types';
@@ -21,6 +23,8 @@ export const Header: React.FC = () => {
   const {
     language,
     toggleLanguage,
+    theme,
+    toggleTheme,
     navigateToHome,
     navigateToCategory,
     navigateToPolicy,
@@ -196,6 +200,17 @@ export const Header: React.FC = () => {
             >
               <Languages className="w-4 h-4 text-yellow-400 shrink-0" />
               <span>{language === 'hi' ? 'EN' : 'हिन्दी'}</span>
+            </button>
+
+            <button
+              id="theme-toggle-btn"
+              type="button"
+              onClick={toggleTheme}
+              className="inline-flex items-center justify-center min-h-[36px] min-w-[36px] p-2 rounded-lg text-slate-100 hover:text-yellow-300 hover:bg-white/10 active:scale-95 transition-all cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-yellow-400"
+              aria-label={theme === 'dark' ? (isHindi ? 'लाइट मोड चालू करें' : 'Switch to light mode') : isHindi ? 'डार्क मोड चालू करें' : 'Switch to dark mode'}
+              title={theme === 'dark' ? (isHindi ? 'लाइट मोड' : 'Light Mode') : isHindi ? 'डार्क मोड' : 'Dark Mode'}
+            >
+              {theme === 'dark' ? <Sun className="w-4 h-4 text-yellow-300" /> : <Moon className="w-4 h-4" />}
             </button>
 
             <button
