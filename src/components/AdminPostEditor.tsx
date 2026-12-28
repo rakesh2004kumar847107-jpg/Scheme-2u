@@ -55,10 +55,14 @@ import {
   getOnlineServiceArticleTemplate,
   getHowToApplyTemplate,
   getFollowUpUpdateTemplate,
-  parseHowToApplySteps,
+  parseStructuredHowToApply,
   isMissingConfirmationText
 } from '../utils/postStructure';
-import { RichMarkdownArticle } from '../utils/markdownRenderer';
+import {
+  RichMarkdownArticle,
+  deduplicateArticleContent,
+  renderInlineFormatted
+} from '../utils/markdownRenderer';
 
 interface AdminPostEditorProps {
   existingPost?: CmsPost | null;
@@ -497,7 +501,33 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
     officialWebsiteUrl,
     officialSourceUrl
   });
-  const previewSteps = parseHowToApplySteps(howToApply);
+  const previewSteps = parseStructuredHowToApply(howToApply);
+  const previewSummary = shortSummaryHi || shortSummaryEn;
+  const previewBodyRaw = fullContentHi || fullContentEn;
+  const previewBodyDeduped = previewBodyRaw.trim()
+    ? deduplicateArticleContent(previewBodyRaw, {
+        shortSummary: previewSummary,
+        hasStructuredDates: Boolean(applicationStartDate || applicationLastDate || examDate),
+        hasStructuredEligibility: Boolean(eligibility.trim()) && !isMissingConfirmationText(eligibility),
+        hasStructuredAge: Boolean(ageLimit.trim()) && !isMissingConfirmationText(ageLimit),
+        hasStructuredFee: Boolean(applicationFee.trim()) && !isMissingConfirmationText(applicationFee),
+        hasStructuredDocs: Boolean(requiredDocuments.trim()) && !isMissingConfirmationText(requiredDocuments),
+        hasStructuredSelection: Boolean(selectionProcess.trim()) && !isMissingConfirmationText(selectionProcess),
+        hasStructuredHowToApply: previewSteps.length > 0,
+        hasStructuredOfficialLinks:
+          isSafeHttpUrl(officialApplicationUrl) ||
+          isSafeHttpUrl(officialPdfUrl) ||
+          isSafeHttpUrl(officialWebsiteUrl),
+        hasStructuredFaqs: faqs.some((f) => f.q?.trim() && f.a?.trim()),
+        structuredRawTexts: {
+          dates: [applicationStartDate, applicationLastDate, examDate].filter(Boolean).join(' '),
+          eligibility,
+          docs: requiredDocuments,
+          howToApply,
+          selection: selectionProcess
+        }
+      })
+    : '';
 
   return (
     <div className="space-y-5">
@@ -1387,10 +1417,10 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
                 <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 leading-snug break-words">
                   {titleHi || titleEn || 'Untitled Post'}
                 </h1>
-                {(shortSummaryHi || shortSummaryEn) && (
-                  <p className="text-sm text-slate-700 bg-slate-50 p-3 rounded-xl border-l-4 border-[#0B235B] break-words">
-                    {shortSummaryHi || shortSummaryEn}
-                  </p>
+                {previewSummary && (
+                  <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-200 break-words">
+                    <RichMarkdownArticle content={previewSummary} />
+                  </div>
                 )}
                 {(totalVacancies || salaryPayScale || advertisementNumber) && (
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
@@ -1414,20 +1444,6 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
                     )}
                   </div>
                 )}
-                {(isSafeHttpUrl(officialApplicationUrl) || isSafeHttpUrl(officialPdfUrl)) && (
-                  <div className="flex flex-wrap gap-2">
-                    {isSafeHttpUrl(officialApplicationUrl) && (
-                      <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0B235B] text-white text-xs font-extrabold">
-                        Apply Online <ExternalLink className="w-3 h-3 text-yellow-400" />
-                      </span>
-                    )}
-                    {isSafeHttpUrl(officialPdfUrl) && (
-                      <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white text-red-700 border border-red-200 text-xs font-extrabold">
-                        Notification PDF
-                      </span>
-                    )}
-                  </div>
-                )}
                 {(applicationStartDate || applicationLastDate || examDate) && (
                   <div className="text-xs space-y-1 p-3 rounded-xl bg-slate-50 border border-slate-200">
                     <p className="font-bold flex items-center gap-1 text-[#0B235B]"><Calendar className="w-3.5 h-3.5" /> Important Dates</p>
@@ -1436,22 +1452,58 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
                     {examDate && <p>Exam Date: {examDate}</p>}
                   </div>
                 )}
-                {fullContentHi || fullContentEn ? (
-                  <RichMarkdownArticle content={fullContentHi || fullContentEn} />
+                {previewBodyDeduped ? (
+                  <RichMarkdownArticle content={previewBodyDeduped} />
                 ) : null}
                 {howToApply.trim() && !isMissingConfirmationText(howToApply) && previewSteps.length > 0 && (
-                  <div className="space-y-2 p-3 rounded-xl bg-slate-50 border border-slate-200">
+                  <div className="space-y-3 p-3.5 rounded-xl bg-slate-50 border border-slate-200">
                     <p className="text-xs font-extrabold text-[#0B235B]">How to Apply / आवेदन कैसे करें</p>
-                    <ol className="space-y-1.5 text-xs text-slate-800">
-                      {previewSteps.map((step, idx) => (
-                        <li key={idx} className="flex items-start gap-2">
-                          <span className="w-5 h-5 rounded-full bg-[#0B235B] text-yellow-400 text-[10px] font-bold flex items-center justify-center shrink-0">
-                            {idx + 1}
-                          </span>
-                          <span>{step}</span>
-                        </li>
+                    <div className="space-y-2.5">
+                      {previewSteps.map((step) => (
+                        <div
+                          key={step.stepNumber}
+                          className="p-3 rounded-xl bg-white border border-slate-200 space-y-1.5"
+                        >
+                          <div className="flex items-start gap-2.5">
+                            <span className="px-2 py-0.5 rounded-md bg-[#0B235B] text-yellow-400 text-[10px] font-extrabold shrink-0 mt-0.5">
+                              Step {step.stepNumber}
+                            </span>
+                            <p className="text-xs font-bold text-slate-900 leading-snug">
+                              {renderInlineFormatted(step.title)}
+                            </p>
+                          </div>
+                          {step.details.length > 0 && (
+                            <ul className="pl-3 space-y-1 text-xs text-slate-700 list-disc list-inside leading-relaxed">
+                              {step.details.map((detail, dIdx) => (
+                                <li key={dIdx}>{renderInlineFormatted(detail)}</li>
+                              ))}
+                            </ul>
+                          )}
+                        </div>
                       ))}
-                    </ol>
+                    </div>
+                  </div>
+                )}
+                {(isSafeHttpUrl(officialApplicationUrl) || isSafeHttpUrl(officialPdfUrl) || isSafeHttpUrl(officialWebsiteUrl)) && (
+                  <div className="p-3.5 rounded-xl bg-blue-50/60 border border-blue-200 space-y-2">
+                    <p className="text-xs font-extrabold text-[#0B235B]">Important Official Links / आधिकारिक लिंक</p>
+                    <div className="flex flex-wrap gap-2">
+                      {isSafeHttpUrl(officialApplicationUrl) && (
+                        <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0B235B] text-white text-xs font-extrabold">
+                          Apply Online <ExternalLink className="w-3 h-3 text-yellow-400" />
+                        </span>
+                      )}
+                      {isSafeHttpUrl(officialPdfUrl) && (
+                        <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white text-red-700 border border-red-200 text-xs font-extrabold">
+                          Notification PDF
+                        </span>
+                      )}
+                      {isSafeHttpUrl(officialWebsiteUrl) && (
+                        <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white text-[#0B235B] border border-slate-300 text-xs font-extrabold">
+                          Official Website <ExternalLink className="w-3 h-3" />
+                        </span>
+                      )}
+                    </div>
                   </div>
                 )}
               </div>

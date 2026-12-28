@@ -68,10 +68,16 @@ export function normalizeLegacyMarkdown(raw?: string | null): string {
     return '';
   });
 
-  // Break inline " ## Heading" or " ### Heading" glued onto the end of a sentence
-  text = text.replace(/([।.!?])\s+(#{2,4}\s*[^\n#]+)/g, '$1\n\n$2');
+  // Break inline " ## Heading" or " ### Heading" glued onto the end of a sentence or colon
+  text = text.replace(/([।.!?:])\s+(#{1,4}\s*[^\n#]+)/g, '$1\n\n$2');
   // Ensure space after leading markdown heading markers ("##शीर्षक" -> "## शीर्षक")
   text = text.replace(/^(#{1,6})([^\s#])/gm, '$1 $2');
+  // Break inline "Step 1:" / "Step 2:" / "चरण 1:" glued onto the same line
+  text = text.replace(/([।.!?:])\s+((?:Step|चरण)\s*\d+\s*[:.)-])/gi, '$1\n$2');
+  // Break inline numbered chains like "1. ...। 2. ...।" inside a single paragraph
+  text = text.replace(/([।.!?])\s+(\d+[.)]\s+)/g, '$1\n$2');
+  // Break inline " • " bullet chains into vertical "- " bullet lines
+  text = text.replace(/\s*•\s+/g, '\n- ');
   // Convert lone "• " bullets to "- " for consistent rendering
   text = text.replace(/^(\s*)•\s+/gm, '$1- ');
   // Normalize excessive blank lines
@@ -700,7 +706,34 @@ export const RichMarkdownArticle: React.FC<{
       continue;
     }
 
-    // Default Paragraph (if a legacy post crammed multiple sentences into a huge block, keep clean spacing)
+    // Default Paragraph — automatically split overly long single-wall paragraphs into short 2-sentence vertical blocks
+    if (trimmed.length > 320 && /[।!?]/.test(trimmed)) {
+      const sentences = trimmed.match(/[^।!?]+[।!?]*/g) || [trimmed];
+      if (sentences.length >= 3) {
+        const chunks: string[] = [];
+        let buf = '';
+        sentences.forEach((s, idx) => {
+          buf += (buf ? ' ' : '') + s.trim();
+          if ((idx + 1) % 2 === 0 || idx === sentences.length - 1 || buf.length >= 240) {
+            if (buf.trim()) chunks.push(buf.trim());
+            buf = '';
+          }
+        });
+        chunks.forEach((chunk, ci) => {
+          nodes.push(
+            <p
+              key={`p-${i}-${ci}`}
+              className="text-[15.5px] sm:text-[16.5px] text-slate-800 dark:text-slate-200 leading-[1.82] break-words"
+            >
+              {renderInlineFormatted(chunk)}
+            </p>
+          );
+        });
+        i += 1;
+        continue;
+      }
+    }
+
     nodes.push(
       <p
         key={`p-${i}`}

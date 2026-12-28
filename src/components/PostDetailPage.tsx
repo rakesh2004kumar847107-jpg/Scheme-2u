@@ -778,9 +778,9 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
                 <Info className="w-4 h-4 shrink-0" />
                 <span>{isHindi ? 'मुख्य अपडेट / संक्षिप्त परिचय' : 'Main Update & Overview'}</span>
               </p>
-              <p className="text-[15.5px] sm:text-base text-slate-800 dark:text-slate-200 leading-[1.8] break-words">
-                {renderInlineFormatted(summary)}
-              </p>
+              <div className="text-[15.5px] sm:text-base text-slate-800 dark:text-slate-200 leading-[1.8] break-words">
+                <RichMarkdownArticle content={summary} />
+              </div>
             </div>
           )}
 
@@ -975,26 +975,44 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
                 )}
 
                 {hasAgeLimit && (
-                  <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-1.5">
+                  <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-2">
                     <h3 className="text-sm font-extrabold text-slate-900 dark:text-white flex items-center gap-1.5">
                       <Users className="w-4 h-4 text-[#0B235B] dark:text-yellow-400" />
                       <span>{isHindi ? profile.fields.ageLimit.labelHi : profile.fields.ageLimit.labelEn}</span>
                     </h3>
-                    <p className="text-sm text-slate-700 dark:text-slate-200 leading-relaxed whitespace-pre-line break-words">
-                      {renderInlineFormatted(post.ageLimit || '')}
-                    </p>
+                    <ul className="space-y-1.5 text-sm text-slate-700 dark:text-slate-200 leading-relaxed tabular-nums">
+                      {(post.ageLimit || '')
+                        .split(/\r?\n|;|•/)
+                        .map((l) => l.replace(/^[-*•]\s*/, '').trim())
+                        .filter(Boolean)
+                        .map((line, i) => (
+                          <li key={i} className="flex items-start gap-2 break-words">
+                            <span className="w-1.5 h-1.5 rounded-full bg-[#0B235B] dark:bg-yellow-400 shrink-0 mt-2" />
+                            <span>{renderInlineFormatted(line)}</span>
+                          </li>
+                        ))}
+                    </ul>
                   </div>
                 )}
 
                 {hasFee && (
-                  <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-1.5">
+                  <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-2">
                     <h3 className="text-sm font-extrabold text-slate-900 dark:text-white flex items-center gap-1.5">
                       <CreditCard className="w-4 h-4 text-[#0B235B] dark:text-yellow-400" />
                       <span>{isHindi ? profile.fields.applicationFee.labelHi : profile.fields.applicationFee.labelEn}</span>
                     </h3>
-                    <p className="text-sm text-slate-700 dark:text-slate-200 leading-relaxed whitespace-pre-line tabular-nums break-words">
-                      {renderInlineFormatted(post.applicationFee || '')}
-                    </p>
+                    <ul className="space-y-1.5 text-sm text-slate-700 dark:text-slate-200 leading-relaxed tabular-nums">
+                      {(post.applicationFee || '')
+                        .split(/\r?\n|;|•/)
+                        .map((l) => l.replace(/^[-*•]\s*/, '').trim())
+                        .filter(Boolean)
+                        .map((line, i) => (
+                          <li key={i} className="flex items-start gap-2 break-words">
+                            <span className="w-1.5 h-1.5 rounded-full bg-[#0B235B] dark:bg-yellow-400 shrink-0 mt-2" />
+                            <span>{renderInlineFormatted(line)}</span>
+                          </li>
+                        ))}
+                    </ul>
                   </div>
                 )}
               </div>

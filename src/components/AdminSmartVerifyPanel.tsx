@@ -20,6 +20,7 @@ import {
   CheckSquare
 } from 'lucide-react';
 import { CmsPost, formatFirestoreDate, isSafeHttpUrl } from '../types/cms';
+import { RichMarkdownArticle } from '../utils/markdownRenderer';
 import {
   BulkPublishPlan,
   RetryVerificationItem,
@@ -1162,21 +1163,21 @@ export const AdminSmartVerifyPanel: React.FC<AdminSmartVerifyPanelProps> = ({
               </div>
             </div>
 
-            <div className="space-y-2 text-xs text-slate-700">
+            <div className="space-y-2.5 text-xs text-slate-700">
               <p className="font-bold text-slate-900">Summary</p>
-              <p className="whitespace-pre-line">{previewPost.shortSummaryHi || previewPost.shortSummaryEn || '—'}</p>
+              <RichMarkdownArticle content={previewPost.shortSummaryHi || previewPost.shortSummaryEn || '—'} />
               {previewPost.eligibility && (
                 <>
                   <p className="font-bold text-slate-900 pt-1">Eligibility</p>
-                  <p className="whitespace-pre-line">{previewPost.eligibility}</p>
+                  <RichMarkdownArticle content={previewPost.eligibility} />
                 </>
               )}
               {(previewPost.fullContentHi || previewPost.fullContentEn) && (
                 <>
                   <p className="font-bold text-slate-900 pt-1">Article Preview</p>
-                  <p className="whitespace-pre-line line-clamp-10">
-                    {previewPost.fullContentHi || previewPost.fullContentEn}
-                  </p>
+                  <div className="max-h-64 overflow-y-auto p-3 rounded-xl bg-slate-50 border border-slate-200">
+                    <RichMarkdownArticle content={previewPost.fullContentHi || previewPost.fullContentEn} />
+                  </div>
                 </>
               )}
             </div>

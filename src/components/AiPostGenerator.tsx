@@ -23,6 +23,7 @@ import {
 import type { CategoryType } from '../types';
 import type { CmsPost } from '../types/cms';
 import { slugify } from '../types/cms';
+import { RichMarkdownArticle } from '../utils/markdownRenderer';
 import {
   checkAiEngineHealth,
   extractOfficialSourceWithoutAi,
@@ -1115,12 +1116,13 @@ export const AiPostGenerator: React.FC<AiPostGeneratorProps> = ({
               {pendingDraft.titleHi || pendingDraft.titleEn}
             </h4>
             {pendingDraft.shortSummaryHi && (
-              <p className="text-xs text-slate-700 leading-relaxed">{pendingDraft.shortSummaryHi}</p>
+              <div className="text-xs text-slate-700 leading-relaxed">
+                <RichMarkdownArticle content={pendingDraft.shortSummaryHi} />
+              </div>
             )}
             {pendingDraft.fullContentHi && (
-              <div className="max-h-40 overflow-y-auto p-3 rounded-lg bg-white border border-blue-100 text-xs text-slate-700 whitespace-pre-line leading-relaxed">
-                {pendingDraft.fullContentHi.slice(0, 1200)}
-                {pendingDraft.fullContentHi.length > 1200 ? '…' : ''}
+              <div className="max-h-60 overflow-y-auto p-3.5 rounded-lg bg-white border border-blue-100 text-xs text-slate-700 leading-relaxed">
+                <RichMarkdownArticle content={pendingDraft.fullContentHi} />
               </div>
             )}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-[11px] text-slate-700">
