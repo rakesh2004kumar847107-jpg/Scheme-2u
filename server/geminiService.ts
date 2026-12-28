@@ -1,7 +1,62 @@
 import { GoogleGenAI } from '@google/genai';
 import type { WebpageExtract, PdfExtract } from './sourceFetcher';
+import { getTopicBlueprint, type ArticleSectionSpec } from '../src/utils/articleQuality';
 
 export const GEMINI_MODEL = 'gemini-helium';
+
+export type ArticlePartMode = 'part1' | 'part2' | 'part3' | 'expand_missing';
+
+/**
+ * Builds deterministic, topic-wise long-form Complete Guide instructions
+ * tailored to the article's category (Scholarship, Job, Scheme, Admission, Exam Update, Service, General).
+ */
+export function buildLongFormSystemGuidance(
+  category: string,
+  mode: 'complete' | ArticlePartMode = 'complete',
+  customMissingSections?: string[]
+): string {
+  const bp = getTopicBlueprint(category);
+  let targetSections: ArticleSectionSpec[] = bp.sections;
+
+  if (mode === 'part1') {
+    targetSections = bp.sections.filter((s) => s.part === 1);
+  } else if (mode === 'part2') {
+    targetSections = bp.sections.filter((s) => s.part === 2);
+  } else if (mode === 'part3') {
+    targetSections = bp.sections.filter((s) => s.part === 3);
+  } else if (mode === 'expand_missing' && customMissingSections && customMissingSections.length > 0) {
+    const missingList = customMissingSections.map((s) => `- ${s}`).join('\n');
+    return `TOPIC TEMPLATE: ${bp.labelEn} (${bp.labelHi})
+TARGET COMPLETE GUIDE LENGTH: ${bp.targetMinWords}–${bp.targetMaxWords} words (ONLY add genuinely useful content; zero filler or repetition).
+MISSING SECTIONS TO WRITE NOW (write ONLY these missing sections with rich, natural Hindi paragraphs & helpful Markdown bullets/tables):
+${missingList}
+GUIDANCE: ${bp.writingGuidanceHi}
+WRITING STYLE: Simple natural Hindi (Devanagari). Use full explanatory paragraphs (not bullet-only dumps). For any unconfirmed official fact, write EXACTLY: "${OFFICIAL_UNCONFIRMED_HI}". Never repeat already-written sections or invent dates/fees/vacancies/links.`;
+  }
+
+  const sectionBullets = targetSections
+    .map((s, idx) => `${idx + 1}. ## ${s.headingHi} (${s.headingEn})`)
+    .join('\n');
+
+  const partLabel =
+    mode === 'complete'
+      ? `Complete Long-Form Guide (${bp.targetMinWords}–${bp.targetMaxWords} words target when supported by real information; never add fluff/repetition)`
+      : mode === 'part1'
+      ? 'Part 1 of Detailed Guide (write ~750–1,000 thorough words covering Overview, Purpose, Scope, Eligibility, Benefits/Vacancies, Dates & Fee)'
+      : mode === 'part2'
+      ? 'Part 2 of Detailed Guide (write ~750–1,000 thorough words covering Documents, Pre-Application Checklist, Detailed Step-by-Step How to Apply, and Verification/Selection)'
+      : 'Part 3 of Detailed Guide (write ~600–900 thorough words covering Status/Payment Tracking, Correction, Rejection Reasons, Troubleshooting, Precautions, Official Links, and short Conclusion + extra unique FAQs)';
+
+  return `TOPIC TEMPLATE: ${bp.labelEn} (${bp.labelHi})
+MODE: ${partLabel}
+TARGET SECTIONS FOR THIS PASS (only include relevant sections; skip genuinely inapplicable ones):
+${sectionBullets}
+EDITORIAL GUIDANCE: ${bp.writingGuidanceHi}
+WRITING STYLE:
+- Write clear, natural, easy-to-read Hindi (Devanagari) in well-developed paragraphs where explanation helps — NOT just dry one-line bullets.
+- Never repeat the same intro, date table, or question across sections just to hit a word count.
+- Never invent unconfirmed dates, fees, vacancies, amounts, portal buttons, or URLs. Write EXACTLY "${OFFICIAL_UNCONFIRMED_HI}" wherever official confirmation is missing.`;
+}
 
 // Verified on Free Tier: google_search grounding returns HTTP 429 too_many_requests (0 tokens).
 // Disabled by default on Free Tier; opt-in only if ENABLE_GOOGLE_SEARCH_GROUNDING === 'true'.
@@ -714,8 +769,8 @@ function sanitizeGeneratedResult(
   const faqs = Array.isArray(raw.faqs)
     ? raw.faqs
         .filter((f) => f && f.q && f.a)
-        .slice(0, 10)
-        .map((f) => ({ q: String(f.q).slice(0, 240), a: String(f.a).slice(0, 600) }))
+        .slice(0, 12)
+        .map((f) => ({ q: String(f.q).slice(0, 260), a: String(f.a).slice(0, 700) }))
     : [];
 
   return {
@@ -747,8 +802,8 @@ function sanitizeGeneratedResult(
     ).slice(0, 400),
     shortSummaryHi: String(raw.shortSummaryHi || '').slice(0, 1000),
     shortSummaryEn: String(raw.shortSummaryEn || '').slice(0, 900),
-    fullContentHi: String(raw.fullContentHi || '').slice(0, 50000),
-    fullContentEn: String(raw.fullContentEn || '').slice(0, 50000),
+    fullContentHi: String(raw.fullContentHi || '').slice(0, 58000),
+    fullContentEn: String(raw.fullContentEn || '').slice(0, 58000),
     organizationHi: String(raw.organizationHi || '').slice(0, 250),
     organizationEn: String(raw.organizationEn || '').slice(0, 220),
     advertisementNumber: String(raw.advertisementNumber || '').slice(0, 100),
@@ -761,11 +816,11 @@ function sanitizeGeneratedResult(
     resultDate: String(raw.resultDate || '').slice(0, 100),
     applicationFee: String(raw.applicationFee || '').slice(0, 1800),
     ageLimit: String(raw.ageLimit || '').slice(0, 900),
-    eligibility: String(raw.eligibility || '').slice(0, 6000),
-    requiredDocuments: String(raw.requiredDocuments || '').slice(0, 5000),
-    selectionProcess: String(raw.selectionProcess || '').slice(0, 3500),
-    howToApply: String(raw.howToApply || '').slice(0, 6000),
-    importantInstructions: String(raw.importantInstructions || '').slice(0, 5000),
+    eligibility: String(raw.eligibility || '').slice(0, 7500),
+    requiredDocuments: String(raw.requiredDocuments || '').slice(0, 5800),
+    selectionProcess: String(raw.selectionProcess || '').slice(0, 3800),
+    howToApply: String(raw.howToApply || '').slice(0, 7500),
+    importantInstructions: String(raw.importantInstructions || '').slice(0, 5800),
     officialApplicationUrl: onlyHttp(raw.officialApplicationUrl),
     officialWebsiteUrl: onlyHttp(raw.officialWebsiteUrl) || fallbackWebsiteUrl,
     officialPdfUrl: onlyHttp(raw.officialPdfUrl) || fallbackPdfUrl,
@@ -801,8 +856,13 @@ export async function generateHindiArticleFromSources(params: {
   const safeWebsiteUrl = params.websiteExtract?.finalUrl || params.websiteUrl || '';
   const safePdfUrl = params.pdfExtract?.finalUrl || params.pdfUrl || '';
 
+  const blueprintGuidance = buildLongFormSystemGuidance(params.category, 'complete');
+  const bp = getTopicBlueprint(params.category);
+
   const systemInstruction = `You are the Senior Hindi Content Editor and Government Information Researcher for Scheme 2U (Bihar First, All India Second).
-Your job is to prepare a comprehensive, crystal-clear, original, non-repetitive Hindi draft article strictly from the provided official source webpage and/or official notification PDF so a common user understands EVERYTHING without visiting another site.
+Your job is to prepare a comprehensive, ultra-detailed, crystal-clear, original, non-repetitive Hindi **Complete Guide** strictly from the provided official source webpage and/or official notification PDF so a common user understands EVERYTHING without visiting another site.
+
+${blueprintGuidance}
 
 NON-NEGOTIABLE ACCURACY & ZERO-DUPLICATION RULES:
 1. NEVER invent, guess, or estimate ANY notification number, vacancy count, date, fee, age limit, eligibility rule, selection step, salary, benefit amount, portal button, or URL.
@@ -810,21 +870,17 @@ NON-NEGOTIABLE ACCURACY & ZERO-DUPLICATION RULES:
 3. If two sources conflict on Advt. No., dates, vacancies, fees, or amounts, NEVER silently pick one — mark sourceEvidence[].status = "conflict" and explain clearly in warnings[] for Admin Review.
 4. Do NOT output any AI confidence score or claim the post is verified. Every evidence item status MUST be one of: "unverified", "missing", "conflict", or "needs_review".
 5. If the supplied source lacks enough genuine notification details to write a trustworthy draft, set insufficientSource: true and explain clearly in insufficientReason.
-6. STRICT ZERO-DUPLICATION STRUCTURE:
-   - shortSummaryHi: ONLY a short 2–3 sentence introduction + current update (do NOT dump dates/fees/documents here).
-   - fullContentHi: Detailed explanation in simple Hindi (Devanagari) with clean "## Heading", "### Subheading", "- bullet", and Markdown tables (NO HTML tags). DO NOT repeat the exact intro paragraph, dates table, short document list, or howToApply steps already stored in the structured fields! Use fullContentHi ONLY for deeper unique explanations:
-     * Job: recruitment overview, post-wise & category-wise vacancies table (if available), exam pattern, syllabus (if available), after-apply stages (admit card/exam/DV/merit), short final advice.
-     * Scholarship: scheme purpose, category-wise benefits, Fresh vs Renewal rules, Institute/District/State verification flow, status & DBT payment tracking, correction process, important precautions.
-     * Admission/Education: course & session, university/board details, seat matrix (if available), merit list/counselling, post-admission college reporting.
-     * Government Scheme: objective, exact benefit tiers, payment/DBT cycle, application status tracking, grievance/helpline process.
-     * Online Service: purpose, form-filling tips & field accuracy, post-submit reference saving, certificate/card download, status check, common mistakes & fixes.
+6. STRICT ZERO-DUPLICATION & LONG-FORM STRUCTURE:
+   - shortSummaryHi: concise 2–3 sentence overview + current update (do NOT dump full dates/fees/documents here).
+   - fullContentHi: Rich long-form Markdown article in simple Hindi (Devanagari) with clean "## Heading", "### Subheading", natural full explanatory paragraphs (not bullet-only dumps!), "- bullet" lists, and Markdown tables (NO HTML tags). Aim for the topic target (${bp.targetMinWords}–${bp.targetMaxWords} words overall across the guide) ONLY using genuine helpful explanation — NEVER pad with repetition or fake facts!
+   - Do NOT repeat the exact shortSummaryHi paragraph word-for-word inside fullContentHi, and do NOT duplicate the same date list or short doc list multiple times.
    - Conclusion (निष्कर्ष): Short practical final advice ONLY — never repeat the introduction!
-   - faqs[]: ONLY questions NOT already clearly answered in the main sections above.
+   - faqs[]: ${bp.recommendedFaqMin}–${bp.recommendedFaqMax} real, unique Hindi Q&As NOT already answered word-for-word in the main sections (zero invented facts).
 7. DETAILED VERTICAL APPLICATION PROCESS (howToApply field):
    Write detailed vertical Step-by-Step instructions tailored ONLY to the real official portal (never add Registration if not needed, never invent non-existent buttons):
    Step 1: Official Website खोलें
    - आधिकारिक वेबसाइट का नाम व सही अनुभाग बताएँ।
-   Step 2: Registration करें (केवल लागू होने पर)
+   Step 2: Registration / OTR करें (केवल लागू होने पर)
    - New Registration, Mobile/Email व OTP सत्यापन समझाएँ।
    Step 3: Login करें (केवल लागू होने पर)
    Step 4: Application Form भरें (नाम, DOB, पता, योग्यता में मुख्य सावधानियाँ)
@@ -883,7 +939,7 @@ NON-NEGOTIABLE ACCURACY & ZERO-DUPLICATION RULES:
       system_instruction: systemInstruction,
       input: input as never,
       generation_config: {
-        thinking_level: 'low'
+        thinking_level: 'medium'
       },
       response_format: {
         type: 'text',
@@ -902,7 +958,8 @@ export type EditorAiAction =
   | 'regenerate_article'
   | 'regenerate_title'
   | 'improve_hindi'
-  | 'correct_grammar';
+  | 'correct_grammar'
+  | 'expand_to_longform';
 
 export async function runEditorAiAction(params: {
   action: EditorAiAction;
@@ -926,15 +983,17 @@ export async function runEditorAiAction(params: {
     throw err;
   }
 
+  const bp = getTopicBlueprint(params.category);
   const instructions: Record<EditorAiAction, string> = {
     regenerate_article:
-      'Rewrite the Hindi article clearly with clean "## " headings, vertical short paragraphs, Markdown tables where useful, and bullet lists. Remove duplicate repeated paragraphs/intros/dates and keep Conclusion to brief final advice ONLY. Preserve EVERY factual number, date, fee, URL, and missing-info notice verbatim. NEVER invent new facts.',
+      'Rewrite the Hindi article clearly with clean "## " headings, vertical well-developed paragraphs, Markdown tables where useful, and bullet lists. Remove duplicate repeated paragraphs/intros/dates and keep Conclusion to brief final advice ONLY. Preserve EVERY factual number, date, fee, URL, and missing-info notice verbatim. NEVER invent new facts.',
     regenerate_title:
       'Generate one clear, accurate, non-clickbait SEO-friendly Hindi title (titleHi) and matching concise English title (titleEn) strictly matching the existing facts.',
     improve_hindi:
       'Polish the Hindi wording to be natural, easy to read for Bihar & All-India readers, removing awkward phrasing and any duplicate/repeated facts while keeping EVERY factual number, date, fee, and link 100% unchanged.',
     correct_grammar:
-      'Fix Hindi spelling, matra, punctuation, and grammar mistakes without changing meaning, numbers, dates, fees, or URLs.'
+      'Fix Hindi spelling, matra, punctuation, and grammar mistakes without changing meaning, numbers, dates, fees, or URLs.',
+    expand_to_longform: `Expand this Hindi draft into a thorough, genuinely helpful Complete Guide (${bp.targetMinWords}–${bp.targetMaxWords} words target when genuine details exist) following this topic blueprint:\n${buildLongFormSystemGuidance(params.category, 'complete')}\nCRITICAL: Keep EVERY existing verified fact, date, fee, URL, heading, and missing-info notice intact — NEVER delete existing information, NEVER repeat the same intro/bullets just to add words, and mark any unconfirmed official fact as "${OFFICIAL_UNCONFIRMED_HI}".`
   };
 
   const schema = {
@@ -959,16 +1018,16 @@ export async function runEditorAiAction(params: {
     ai,
     {
       model: GEMINI_MODEL,
-      system_instruction: `You are an accurate Hindi copy editor for Scheme 2U. ${instructions[params.action]} Never output HTML tags. Never invent facts.`,
+      system_instruction: `You are an accurate Senior Hindi Content Editor for Scheme 2U. ${instructions[params.action]} Never output HTML tags. Never invent facts.`,
       input: `Category: ${params.category}
 Current Title (HI): ${params.titleHi}
 Current Title (EN): ${params.titleEn}
 Current Summary (HI): ${params.shortSummaryHi}
 Current Article (HI):
-${params.contentHi.slice(0, 28000)}
-${params.sourceContext ? `\nSource Reference Context:\n${params.sourceContext.slice(0, 6000)}` : ''}`,
+${params.contentHi.slice(0, 42000)}
+${params.sourceContext ? `\nSource Reference Context:\n${params.sourceContext.slice(0, 8000)}` : ''}`,
       generation_config: {
-        thinking_level: 'low'
+        thinking_level: params.action === 'expand_to_longform' || params.action === 'regenerate_article' ? 'medium' : 'low'
       },
       response_format: {
         type: 'text',
@@ -979,6 +1038,121 @@ ${params.sourceContext ? `\nSource Reference Context:\n${params.sourceContext.sl
     },
     'running the AI editor action'
   );
+}
+
+/**
+ * Generates an additional continuation part (Part 1 / Part 2 / Part 3 / Missing Sections)
+ * so long 2,000–3,000+ word Complete Guides can be built incrementally without hitting
+ * output limits or overwriting already-generated text.
+ */
+export async function generateArticleContinuationPart(params: {
+  topic: string;
+  category: string;
+  mode: ArticlePartMode;
+  stateScope?: string;
+  existingContentHi?: string;
+  missingSections?: string[];
+  sourceContext?: string;
+  extraNotes?: string;
+}): Promise<{
+  sectionContentHi: string;
+  additionalFaqs: Array<{ q: string; a: string }>;
+  notes: string;
+  warnings: string[];
+}> {
+  const ai = getGeminiClient();
+  if (!ai) {
+    const err = new Error('GEMINI_API_KEY is not configured in the server environment.');
+    (err as Error & { statusCode?: number }).statusCode = 503;
+    throw err;
+  }
+
+  const bp = getTopicBlueprint(params.category);
+  const guidance = buildLongFormSystemGuidance(
+    params.category,
+    params.mode,
+    params.missingSections
+  );
+
+  const schema = {
+    type: 'object',
+    properties: {
+      sectionContentHi: { type: 'string' },
+      additionalFaqs: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: {
+            q: { type: 'string' },
+            a: { type: 'string' }
+          },
+          required: ['q', 'a']
+        }
+      },
+      notes: { type: 'string' },
+      warnings: {
+        type: 'array',
+        items: { type: 'string' }
+      }
+    },
+    required: ['sectionContentHi', 'additionalFaqs', 'notes', 'warnings']
+  };
+
+  const raw = await createJsonInteraction<{
+    sectionContentHi?: string;
+    additionalFaqs?: Array<{ q?: string; a?: string }>;
+    notes?: string;
+    warnings?: string[];
+  }>(
+    ai,
+    {
+      model: GEMINI_MODEL,
+      system_instruction: `You are the Senior Hindi Content Architect for Scheme 2U.
+Write ONLY the requested NEW continuation sections in clean Markdown ("## ", "### ", full explanatory Hindi paragraphs, "- " bullets, Markdown tables where genuinely useful; NO HTML tags).
+
+${guidance}
+
+STRICT SAFETY & NO-DUPLICATION RULES:
+1. Read EXISTING ARTICLE carefully and DO NOT repeat or rewrite sections that are already covered!
+2. Do NOT overwrite or delete anything; return ONLY the newly generated Markdown sections in "sectionContentHi".
+3. NEVER invent dates, fees, vacancies, benefit amounts, portal buttons, or URLs. Write EXACTLY "${OFFICIAL_UNCONFIRMED_HI}" wherever official confirmation is missing.
+4. Return 0–5 genuinely NEW unique Hindi FAQs in "additionalFaqs" ONLY for questions not already covered (especially helpful for Part 3 or expand_missing).
+5. Return honest warnings[] reminding Admin to verify official source details before publishing.`,
+      input: `Topic: ${params.topic.slice(0, 260)}
+Category: ${params.category} (${bp.labelEn})
+State/Region Scope: ${params.stateScope || 'Bihar'}
+Requested Part Mode: ${params.mode}
+${params.extraNotes?.trim() ? `Admin Notes: ${params.extraNotes.trim().slice(0, 800)}` : ''}
+${params.sourceContext?.trim() ? `\n--- OFFICIAL SOURCE CONTEXT ---\n${params.sourceContext.trim().slice(0, 12000)}` : '\nNo live official source attached — mark unconfirmed current dates/fees/vacancies/URLs with "अभी आधिकारिक पुष्टि उपलब्ध नहीं है।".'}
+
+--- EXISTING ARTICLE (DO NOT REPEAT ALREADY COVERED SECTIONS) ---
+${(params.existingContentHi || '').trim().slice(0, 32000) || '(Empty — write fresh starting sections)'}`,
+      generation_config: {
+        thinking_level: 'medium'
+      },
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema
+      },
+      store: false
+    },
+    'generating article continuation part'
+  );
+
+  return {
+    sectionContentHi: String(raw.sectionContentHi || '').trim().slice(0, 30000),
+    additionalFaqs: Array.isArray(raw.additionalFaqs)
+      ? raw.additionalFaqs
+          .filter((f) => f && f.q && f.a)
+          .slice(0, 8)
+          .map((f) => ({ q: String(f.q).trim().slice(0, 260), a: String(f.a).trim().slice(0, 700) }))
+      : [],
+    notes: String(raw.notes || '').trim().slice(0, 500),
+    warnings: Array.isArray(raw.warnings)
+      ? raw.warnings.map((w) => String(w || '').trim()).filter(Boolean).slice(0, 10)
+      : []
+  };
 }
 
 export async function recheckSourceForChanges(params: {
@@ -1290,13 +1464,16 @@ Provide a structured factual research dossier with source URLs for each fact, un
           .join('\n')
       : 'No live web search citations available (Free Tier mode — Google Search Grounding skipped).';
 
+  const freeTierBlueprintGuidance = buildLongFormSystemGuidance(params.category, 'complete');
+  const researchBp = getTopicBlueprint(params.category);
+
   const freeTierInstruction = searchSkippedForFreeTier
     ? `
 IMPORTANT FREE-TIER NO-SEARCH MODE:
 Live Google Search Grounding is DISABLED. You have NO live web search results for today's dates or links.
 - DO NOT invent or guess ANY advertisement number, exact date, last date, exam date, fee amount, payment amount, vacancy count, or URL.
 - Whenever a current official fact is not confirmed, write EXACTLY: "${OFFICIAL_UNCONFIRMED_HI}"
-- Keep the response concise and fast while still writing a genuinely useful, well-structured, SEO-friendly Hindi guide article explaining the topic generally, what documents/steps applicants normally check, a clean checklist, SEO title, SEO meta description, keywords, tags[], featuredImageSuggestion, and 4–5 helpful Hindi FAQs—clearly reminding readers to verify current details on the official portal.`
+- Write a genuinely comprehensive, ultra-useful, well-structured, SEO-friendly Hindi **Complete Guide** (aiming toward ${researchBp.targetMinWords}–${researchBp.targetMaxWords} words overall where genuinely helpful, never filler/repetition) explaining the topic thoroughly in simple Hindi paragraphs: purpose, importance, who generally applies, typical documents & preparation checks, real portal workflow guidance (marking unconfirmed live URLs/dates clearly), verification/status/correction guidance, precautions, clean SEO title, meta description, keywords, tags[], featuredImageSuggestion, and ${researchBp.recommendedFaqMin}–${researchBp.recommendedFaqMax} helpful unique Hindi FAQs.`
     : '';
 
   const parsed = await createJsonInteraction<
@@ -1310,28 +1487,30 @@ Live Google Search Grounding is DISABLED. You have NO live web search results fo
       model: GEMINI_MODEL,
       system_instruction: searchSkippedForFreeTier
         ? `You are the Senior Hindi Editorial Writer for Scheme 2U (Bihar First, All India Second).
-Prepare a complete, non-repetitive, SEO-friendly, simple Hindi template draft for the given topic in Free Tier no-search mode.
+Prepare a comprehensive, long-form, non-repetitive, SEO-friendly, simple Hindi Complete Guide draft for the given topic in Free Tier no-search mode.
+${freeTierBlueprintGuidance}
 ${freeTierInstruction}
 RULES:
 1. NEVER invent dates, amounts, vacancy counts, fees, eligibility numbers, advertisement numbers, portal buttons, or URLs.
 2. For ANY unconfirmed official fact, write EXACTLY: "${OFFICIAL_UNCONFIRMED_HI}"
-3. STRICT ZERO DUPLICATION:
+3. STRICT ZERO DUPLICATION & HIGH READABILITY:
    - shortSummaryHi: brief 2-3 sentence overview only.
-   - fullContentHi: clean Markdown "## " headings, "- " bullets, and tables (NO HTML tags) covering ONLY topic-specific deep guidance (Job: pattern/syllabus/category-wise vacancy notes/after-apply; Scholarship: Fresh-Renewal/Institute-District-State verification/DBT payment/correction; Admission: merit/counselling/reporting; Scheme: purpose/benefit/status/helpline; Service: form-filling tips/receipt/download/common mistakes) + short final advice. Do NOT duplicate the same intro, dates list, or documents list stored in structured fields!
+   - fullContentHi: clean long-form Markdown with "## " headings, "### " subheadings, full natural Hindi paragraphs (not bullet-only dumps!), "- " bullets, and tables where useful (NO HTML tags). Do NOT duplicate the exact shortSummaryHi paragraph word-for-word!
    - howToApply: detailed vertical "Step 1: ...\n- ..." format covering only real/applicable portal steps, marking unconfirmed portal URLs with "${OFFICIAL_UNCONFIRMED_HI}".
-   - faqs[]: 4-5 Hindi FAQs covering questions NOT already answered directly in the body (zero invented facts).
-4. Generate concise English titleEn/shortSummaryEn/seoTitle/seoDescription/slug (lowercase hyphenated ASCII only), 5-8 tags[], imageAltText, featuredImageSuggestion (no fake dates/logos), and warnings[].`
+   - faqs[]: ${researchBp.recommendedFaqMin}-${researchBp.recommendedFaqMax} unique Hindi FAQs covering questions NOT already answered directly in the body (zero invented facts).
+4. Generate concise English titleEn/shortSummaryEn/seoTitle/seoDescription/slug (lowercase hyphenated ASCII only), 5-10 tags[], imageAltText, featuredImageSuggestion (no fake dates/logos), and warnings[].`
         : `You are the Senior Hindi Editorial Writer for Scheme 2U (Bihar First, All India Second).
-Convert the provided topic/research input into a complete, non-repetitive, SEO-friendly, simple Hindi article draft and structured fact-verification report.
+Convert the provided topic/research input into a comprehensive, long-form, non-repetitive, SEO-friendly, simple Hindi Complete Guide draft and structured fact-verification report.
+${freeTierBlueprintGuidance}
 CRITICAL ACCURACY & ZERO-DUPLICATION RULES:
 1. NEVER invent dates, amounts, vacancy counts, fees, eligibility numbers, portal buttons, or URLs.
 2. Only use URLs that appear in the Retrieved Citations list below. If none are listed, leave URL fields empty ("").
 3. For ANY fact not officially confirmed, write EXACTLY: "${OFFICIAL_UNCONFIRMED_HI}"
 4. STRICT ZERO DUPLICATION across JSON fields:
    - shortSummaryHi: 2-3 sentence intro & current update ONLY.
-   - fullContentHi: clean "## " headings, "- " bullets, and tables (NO HTML tags) with deep category-relevant information NOT duplicated in structured fields (Job: post/category-wise table, exam pattern, syllabus, post-apply steps; Scholarship: purpose, Fresh/Renewal, Institute/District/State verification, DBT status, correction, precautions; Admission: course/session/seats, merit/counselling, reporting; Scheme: purpose, benefit tiers, status, helpline; Service: form accuracy, receipt saving, certificate download, common mistakes) + brief final advice (no intro repeat).
+   - fullContentHi: rich long-form Markdown with "## " headings, "### " subheadings, full natural Hindi paragraphs, "- " bullets, and tables (NO HTML tags) targeting ${researchBp.targetMinWords}–${researchBp.targetMaxWords} words overall where supported by real info — zero filler or repeated intros!
    - howToApply: detailed vertical "Step 1: ...\n- ..." step-by-step instructions matching the REAL official portal only (skip irrelevant steps like Registration if not needed).
-   - faqs: 4-6 Hindi Q&As ONLY for questions not clearly answered in the main sections (zero invented facts).
+   - faqs: ${researchBp.recommendedFaqMin}-${researchBp.recommendedFaqMax} unique Hindi Q&As ONLY for questions not clearly answered in the main sections (zero invented facts).
    - SEO metadata: seoTitle, seoDescription (<=160 chars), focusKeywords, tags[] (5-10), featuredImageSuggestion, imageAltText.
 5. Populate sourceEvidence[] with key facts (status: "unverified", "missing", "conflict", or "needs_review" — NEVER "verified"; mark conflicting notices as "conflict"!).
 6. Put every unconfirmed detail into unverifiedItems[], every conflicting fact into conflicts[], and practical warnings into warnings[].`,
@@ -1342,7 +1521,7 @@ Priority: ${stateFocus}
 Last Checked Date: ${todayLabel}
 ${params.extraNotes?.trim() ? `Admin Notes: ${params.extraNotes.trim().slice(0, 600)}` : ''}
 
-No live search was performed (Free Tier mode). Write a safe, unverified Hindi guide draft and mark all specific official notification facts with "${OFFICIAL_UNCONFIRMED_HI}".`
+No live search was performed (Free Tier mode). Write a thorough, safe, unverified Hindi Complete Guide draft and mark all specific official notification facts with "${OFFICIAL_UNCONFIRMED_HI}".`
         : `Topic: ${cleanTopic}
 Category: ${params.category}
 Priority: ${stateFocus}
@@ -1354,9 +1533,9 @@ ${citationListText}
 
 ${researchText ? `--- RESEARCH DOSSIER ---\n${researchText.slice(0, 24000)}` : '--- RESEARCH DOSSIER ---\nNo live search was performed.'}
 
-Generate the complete structured JSON draft article + fact-verification summary.`,
+Generate the complete structured JSON long-form draft article + fact-verification summary.`,
       generation_config: {
-        thinking_level: 'low'
+        thinking_level: 'medium'
       },
       response_format: {
         type: 'text',

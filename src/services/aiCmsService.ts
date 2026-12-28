@@ -457,7 +457,10 @@ export type EditorAiAction =
   | 'regenerate_article'
   | 'regenerate_title'
   | 'improve_hindi'
-  | 'correct_grammar';
+  | 'correct_grammar'
+  | 'expand_to_longform';
+
+export type ArticlePartMode = 'part1' | 'part2' | 'part3' | 'expand_missing';
 
 export async function runAiEditorAction(params: {
   action: EditorAiAction;
@@ -486,7 +489,38 @@ export async function runAiEditorAction(params: {
       headers,
       body: JSON.stringify(params)
     },
-    60000
+    params.action === 'expand_to_longform' ? 115000 : 75000
+  );
+}
+
+export async function generateArticlePart(params: {
+  topic: string;
+  category: string;
+  mode: ArticlePartMode;
+  stateScope?: string;
+  existingContentHi?: string;
+  missingSections?: string[];
+  sourceContext?: string;
+  extraNotes?: string;
+}): Promise<{
+  success: boolean;
+  result?: {
+    sectionContentHi: string;
+    additionalFaqs: PostFaqItem[];
+    notes: string;
+    warnings: string[];
+  };
+  error?: string;
+}> {
+  const headers = await getAdminAuthHeaders();
+  return safeFetchJson(
+    '/api/ai/generate-article-part',
+    {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(params)
+    },
+    115000
   );
 }
 

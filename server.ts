@@ -27,9 +27,11 @@ import {
   generateHindiArticleFromSources,
   researchTopicAndGenerateDraft,
   runEditorAiAction,
+  generateArticleContinuationPart,
   recheckSourceForChanges,
   type ClassifiedGeminiError,
-  type EditorAiAction
+  type EditorAiAction,
+  type ArticlePartMode
 } from './server/geminiService';
 import {
   autoVerifySinglePost,
@@ -567,7 +569,8 @@ async function startServer() {
       'regenerate_article',
       'regenerate_title',
       'improve_hindi',
-      'correct_grammar'
+      'correct_grammar',
+      'expand_to_longform'
     ];
     if (!validActions.includes(action)) {
       return res.status(400).json({ success: false, error: 'Unsupported editor AI action.' });
@@ -605,6 +608,68 @@ async function startServer() {
         success: false,
         errorCode: e.errorCode || 'UNKNOWN',
         error: e.message || 'AI editor action failed.'
+      });
+    }
+  });
+
+  // --- MULTI-PART LONG-FORM ARTICLE CONTINUATION (Admin Only, safe non-overwriting append) ---
+  app.post('/api/ai/generate-article-part', requireMasterAdmin, async (req: AuthenticatedRequest, res) => {
+    const {
+      topic = '',
+      category = 'jobs',
+      mode = 'part2',
+      stateScope = 'Bihar',
+      existingContentHi = '',
+      missingSections = [],
+      sourceContext = '',
+      extraNotes = ''
+    } = req.body || {};
+
+    const validModes: ArticlePartMode[] = ['part1', 'part2', 'part3', 'expand_missing'];
+    const cleanMode: ArticlePartMode = validModes.includes(mode) ? mode : 'part2';
+    const cleanTopic = typeof topic === 'string' ? topic.trim().slice(0, 260) : '';
+
+    if (!cleanTopic) {
+      return res.status(400).json({
+        success: false,
+        error: 'Topic or article title is required to generate continuation sections.'
+      });
+    }
+
+    if (!getGeminiClient()) {
+      return res.status(503).json({
+        success: false,
+        errorCode: 'MISSING_API_KEY',
+        error: 'Gemini API Key कॉन्फ़िगर नहीं है।'
+      });
+    }
+
+    const cleanMissing = Array.isArray(missingSections)
+      ? missingSections.map((s) => String(s || '').trim().slice(0, 120)).filter(Boolean).slice(0, 12)
+      : [];
+
+    try {
+      const result = await generateArticleContinuationPart({
+        topic: cleanTopic,
+        category: typeof category === 'string' && category.trim() ? category.trim().slice(0, 60) : 'jobs',
+        mode: cleanMode,
+        stateScope: typeof stateScope === 'string' ? stateScope.trim().slice(0, 40) : 'Bihar',
+        existingContentHi: typeof existingContentHi === 'string' ? existingContentHi : '',
+        missingSections: cleanMissing,
+        sourceContext: typeof sourceContext === 'string' ? sourceContext : '',
+        extraNotes: typeof extraNotes === 'string' ? extraNotes : ''
+      });
+      return res.json({ success: true, result });
+    } catch (err: unknown) {
+      const e = formatGeminiError(err);
+      const status =
+        typeof e?.statusCode === 'number' && e.statusCode >= 400 && e.statusCode <= 599
+          ? e.statusCode
+          : 500;
+      return res.status(status).json({
+        success: false,
+        errorCode: e.errorCode || 'UNKNOWN',
+        error: e.message || 'Could not generate article continuation part.'
       });
     }
   });

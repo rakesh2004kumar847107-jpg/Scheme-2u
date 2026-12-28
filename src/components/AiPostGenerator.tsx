@@ -30,11 +30,19 @@ import {
   researchAndGenerateDraft,
   generateDraftFromUrls,
   generateDraftFromPdfFile,
+  generateArticlePart,
   PRIORITY_OFFICIAL_DOMAINS_LIST,
   type AiEngineHealth,
   type AiGeneratedDraft,
+  type ArticlePartMode,
   type ResearchSummaryPayload
 } from '../services/aiCmsService';
+import {
+  getTopicBlueprint,
+  analyzeArticleQuality,
+  mergeArticleParts,
+  mergeUniqueFaqs
+} from '../utils/articleQuality';
 import {
   createCmsPost,
   getSafeFirestoreErrorMessage,
@@ -128,6 +136,8 @@ export const AiPostGenerator: React.FC<AiPostGeneratorProps> = ({
   const [researchSummary, setResearchSummary] = useState<ResearchSummaryPayload | null>(null);
   const [pendingSourceUrl, setPendingSourceUrl] = useState('');
   const [pendingPdfUrl, setPendingPdfUrl] = useState('');
+  const [partBusyMode, setPartBusyMode] = useState<ArticlePartMode | null>(null);
+  const [partStatusMsg, setPartStatusMsg] = useState<string | null>(null);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0] || null;
@@ -671,6 +681,84 @@ export const AiPostGenerator: React.FC<AiPostGeneratorProps> = ({
     setInsufficientMsg(null);
     setErrorMsg(null);
     setErrorCode(null);
+    setPartStatusMsg(null);
+    setPartBusyMode(null);
+  };
+
+  const selectedBlueprint = getTopicBlueprint(category);
+  const pendingQuality = pendingDraft
+    ? analyzeArticleQuality({
+        ...pendingDraft,
+        category,
+        officialSourceUrl: pendingSourceUrl || pendingDraft.officialWebsiteUrl || '',
+        officialWebsiteUrl: pendingDraft.officialWebsiteUrl || pendingSourceUrl || '',
+        officialPdfUrl: pendingDraft.officialPdfUrl || pendingPdfUrl || '',
+        verificationStatus: 'unverified',
+        publicationStatus: 'draft'
+      })
+    : null;
+
+  const handleGenerateContinuation = async (partMode: ArticlePartMode) => {
+    if (!pendingDraft) return;
+    setErrorMsg(null);
+    setPartStatusMsg(null);
+    setPartBusyMode(partMode);
+    try {
+      const sourceCtx = (pendingDraft.sourceEvidence || [])
+        .map((e) => `${e.field}: ${e.value} (${e.supportingText || ''})`)
+        .join('\n');
+      const missingNames = pendingQuality
+        ? pendingQuality.missingSections.map((s) => `${s.headingHi} (${s.headingEn})`)
+        : [];
+      const resp = await generateArticlePart({
+        topic: pendingDraft.titleHi || pendingDraft.titleEn || topic,
+        category,
+        mode: partMode,
+        stateScope: pendingDraft.stateScope || 'Bihar',
+        existingContentHi: pendingDraft.fullContentHi || '',
+        missingSections: partMode === 'expand_missing' ? missingNames : undefined,
+        sourceContext: sourceCtx,
+        extraNotes
+      });
+      if (!resp.success || !resp.result) {
+        setErrorMsg(
+          resp.error || 'Could not generate next part. Existing draft content was preserved safely.'
+        );
+        return;
+      }
+      const mergeRes = mergeArticleParts(
+        pendingDraft.fullContentHi || '',
+        resp.result.sectionContentHi || ''
+      );
+      const nextFaqs = mergeUniqueFaqs(
+        pendingDraft.faqs || [],
+        resp.result.additionalFaqs || [],
+        12
+      );
+      const addedFaqCount = nextFaqs.length - (pendingDraft.faqs || []).length;
+      setPendingDraft({
+        ...pendingDraft,
+        fullContentHi: mergeRes.merged,
+        faqs: nextFaqs,
+        warnings: Array.from(
+          new Set([...(pendingDraft.warnings || []), ...(resp.result.warnings || [])])
+        ).slice(0, 20)
+      });
+      setPartStatusMsg(
+        `Safely merged ${mergeRes.addedSectionsCount} new section(s)` +
+          (mergeRes.skippedDuplicateCount > 0 ? ` (${mergeRes.skippedDuplicateCount} duplicate skipped)` : '') +
+          (addedFaqCount > 0 ? ` and ${addedFaqCount} new FAQ(s)` : '') +
+          '. Already generated content was preserved intact.'
+      );
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error
+          ? `${err.message} (Existing draft content was NOT modified.)`
+          : 'Continuation failed. Existing draft content was NOT modified.'
+      );
+    } finally {
+      setPartBusyMode(null);
+    }
   };
 
   const previewTags = pendingDraft
@@ -1102,6 +1190,108 @@ export const AiPostGenerator: React.FC<AiPostGeneratorProps> = ({
             )}
           </div>
 
+          {/* Long-Form Quality Metrics & Safe Multi-Part Continuation Controls */}
+          {pendingQuality && (
+            <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-xs sm:text-sm font-extrabold text-[#0B235B]">
+                    Article Length, Sections &amp; Quality Audit ({pendingQuality.profileLabelHi})
+                  </h3>
+                  <p className="text-[11px] text-slate-600">
+                    Target: {pendingQuality.targetMinWords.toLocaleString('en-IN')}–{pendingQuality.targetMaxWords.toLocaleString('en-IN')} words (no filler/repetition)
+                  </p>
+                </div>
+                <span
+                  className={`px-2.5 py-1 rounded-md border text-[11px] font-extrabold ${
+                    pendingQuality.lengthStatus === 'comprehensive' || pendingQuality.lengthStatus === 'good'
+                      ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                      : pendingQuality.lengthStatus === 'partial'
+                      ? 'bg-amber-50 text-amber-900 border-amber-200'
+                      : 'bg-rose-50 text-rose-800 border-rose-200'
+                  }`}
+                >
+                  {pendingQuality.lengthLabelHi}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+                <div className="p-2.5 rounded-lg bg-white border border-slate-200">
+                  <span className="block text-[10px] font-bold text-slate-500 uppercase">Word Count</span>
+                  <span className="text-base font-extrabold text-slate-900 tabular-nums">
+                    {pendingQuality.wordCount.toLocaleString('en-IN')}
+                  </span>
+                </div>
+                <div className="p-2.5 rounded-lg bg-white border border-slate-200">
+                  <span className="block text-[10px] font-bold text-slate-500 uppercase">Characters</span>
+                  <span className="text-base font-extrabold text-slate-900 tabular-nums">
+                    {pendingQuality.charCount.toLocaleString('en-IN')}
+                  </span>
+                </div>
+                <div className="p-2.5 rounded-lg bg-white border border-slate-200">
+                  <span className="block text-[10px] font-bold text-slate-500 uppercase">Reading Time</span>
+                  <span className="text-base font-extrabold text-slate-900 tabular-nums">
+                    {pendingQuality.readingMinutes} min
+                  </span>
+                </div>
+                <div className="p-2.5 rounded-lg bg-white border border-slate-200">
+                  <span className="block text-[10px] font-bold text-slate-500 uppercase">SEO Score / FAQs</span>
+                  <span className="text-base font-extrabold text-slate-900 tabular-nums">
+                    {pendingQuality.seoStatus.score}% · {pendingQuality.faqCount}
+                  </span>
+                </div>
+              </div>
+
+              {pendingQuality.missingSections.length > 0 && (
+                <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-950">
+                  <strong>Missing Sections ({pendingQuality.missingSections.length}):</strong>{' '}
+                  {pendingQuality.missingSections.map((s) => s.headingHi).join(' · ')}
+                </div>
+              )}
+
+              {partStatusMsg && (
+                <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-900">
+                  {partStatusMsg}
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <span className="text-[11px] font-bold text-slate-700">
+                  Multi-Part Safe Append (never overwrites existing content):
+                </span>
+                {pendingQuality.missingSections.length > 0 && (
+                  <button
+                    type="button"
+                    disabled={partBusyMode !== null}
+                    onClick={() => handleGenerateContinuation('expand_missing')}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0B235B] hover:bg-blue-800 text-white text-xs font-bold cursor-pointer disabled:opacity-60"
+                  >
+                    {partBusyMode === 'expand_missing' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5 text-yellow-300" />}
+                    <span>Complete Missing Sections</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={partBusyMode !== null}
+                  onClick={() => handleGenerateContinuation('part2')}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white hover:bg-blue-50 border border-slate-300 text-xs font-bold text-slate-800 cursor-pointer disabled:opacity-60"
+                >
+                  {partBusyMode === 'part2' && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  <span>+ Generate Part 2 (Docs &amp; Steps)</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={partBusyMode !== null}
+                  onClick={() => handleGenerateContinuation('part3')}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white hover:bg-blue-50 border border-slate-300 text-xs font-bold text-slate-800 cursor-pointer disabled:opacity-60"
+                >
+                  {partBusyMode === 'part3' && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  <span>+ Generate Part 3 (Status, FAQs &amp; Safety)</span>
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* Generated AI Draft Content Preview (clearly labeled as AI-Generated) */}
           <div className="p-4 rounded-xl bg-blue-50/60 border border-blue-200 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1121,8 +1311,23 @@ export const AiPostGenerator: React.FC<AiPostGeneratorProps> = ({
               </div>
             )}
             {pendingDraft.fullContentHi && (
-              <div className="max-h-60 overflow-y-auto p-3.5 rounded-lg bg-white border border-blue-100 text-xs text-slate-700 leading-relaxed">
+              <div className="max-h-[420px] overflow-y-auto p-4 rounded-lg bg-white border border-blue-100 text-sm text-slate-800 leading-relaxed">
                 <RichMarkdownArticle content={pendingDraft.fullContentHi} />
+              </div>
+            )}
+            {Array.isArray(pendingDraft.faqs) && pendingDraft.faqs.length > 0 && (
+              <div className="p-3 rounded-lg bg-white border border-blue-100 space-y-2">
+                <p className="text-xs font-extrabold text-[#0B235B]">
+                  Generated FAQs ({pendingDraft.faqs.length})
+                </p>
+                <div className="space-y-1.5 text-xs text-slate-700">
+                  {pendingDraft.faqs.map((faq, idx) => (
+                    <div key={idx} className="border-t border-slate-100 pt-1.5 first:border-t-0 first:pt-0">
+                      <p className="font-bold text-slate-900">Q{idx + 1}. {faq.q}</p>
+                      <p className="text-slate-600">{faq.a}</p>
+                    </div>
+                  ))}
+                </div>
               </div>
             )}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-[11px] text-slate-700">
@@ -1258,6 +1463,20 @@ export const AiPostGenerator: React.FC<AiPostGeneratorProps> = ({
               placeholder="Optional: e.g., focus on 2026 official notification date, fee, and online application steps..."
               className="w-full px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-300 text-sm text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-blue-600"
             />
+          </div>
+
+          <div className="p-3.5 rounded-xl bg-blue-50/70 border border-blue-200 space-y-1">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-extrabold text-[#0B235B]">
+                Auto-Selected Template: {selectedBlueprint.labelHi}
+              </span>
+              <span className="px-2 py-0.5 rounded bg-[#0B235B] text-yellow-300 text-[10px] font-extrabold">
+                Target: {selectedBlueprint.targetMinWords.toLocaleString('en-IN')}–{selectedBlueprint.targetMaxWords.toLocaleString('en-IN')} words
+              </span>
+            </div>
+            <p className="text-[11px] text-slate-700 leading-relaxed">
+              {selectedBlueprint.writingGuidanceHi} After generating Part 1 / draft, you can safely append Part 2, Part 3, or missing sections without losing any text.
+            </p>
           </div>
 
           <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5">

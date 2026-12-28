@@ -140,6 +140,18 @@ interface FirestoreRunQueryRow {
       updatedAt?: { timestampValue?: string; stringValue?: string };
       publishedAt?: { stringValue?: string; timestampValue?: string };
       tags?: { arrayValue?: { values?: Array<{ stringValue?: string }> } };
+      faqs?: {
+        arrayValue?: {
+          values?: Array<{
+            mapValue?: {
+              fields?: {
+                q?: { stringValue?: string };
+                a?: { stringValue?: string };
+              };
+            };
+          }>;
+        };
+      };
     };
   };
 }
@@ -295,6 +307,7 @@ export interface PublicPostSeoRecord {
   officialWebsiteUrl: string;
   publishedAt: string;
   updatedAt: string;
+  faqs: Array<{ q: string; a: string }>;
 }
 
 export async function fetchPublicPostSeoBySlug(slug: string): Promise<PublicPostSeoRecord | null> {
@@ -353,7 +366,8 @@ export async function fetchPublicPostSeoBySlug(slug: string): Promise<PublicPost
           { fieldPath: 'applicationLastDate' },
           { fieldPath: 'officialWebsiteUrl' },
           { fieldPath: 'publishedAt' },
-          { fieldPath: 'updatedAt' }
+          { fieldPath: 'updatedAt' },
+          { fieldPath: 'faqs' }
         ]
       },
       limit: 1
@@ -375,6 +389,15 @@ export async function fetchPublicPostSeoBySlug(slug: string): Promise<PublicPost
     const tagValues = fields.tags?.arrayValue?.values || [];
     const tags = tagValues.map((v) => v.stringValue || '').filter(Boolean);
 
+    const rawFaqValues = fields.faqs?.arrayValue?.values || [];
+    const faqs = rawFaqValues
+      .map((entry) => ({
+        q: String(entry.mapValue?.fields?.q?.stringValue || '').trim(),
+        a: String(entry.mapValue?.fields?.a?.stringValue || '').trim()
+      }))
+      .filter((f) => f.q && f.a)
+      .slice(0, 12);
+
     return {
       slug: fields.slug.stringValue,
       titleEn: fields.titleEn?.stringValue || '',
@@ -393,7 +416,8 @@ export async function fetchPublicPostSeoBySlug(slug: string): Promise<PublicPost
       applicationLastDate: fields.applicationLastDate?.stringValue || '',
       officialWebsiteUrl: fields.officialWebsiteUrl?.stringValue || '',
       publishedAt: fields.publishedAt?.stringValue || fields.publishedAt?.timestampValue || '',
-      updatedAt: fields.updatedAt?.timestampValue || fields.updatedAt?.stringValue || ''
+      updatedAt: fields.updatedAt?.timestampValue || fields.updatedAt?.stringValue || '',
+      faqs
     };
   } catch {
     return null;
@@ -556,6 +580,20 @@ export async function resolveServerSeoForPath(
         ]
       }
     ];
+
+    if (post.faqs && post.faqs.length > 0) {
+      graph.push({
+        '@type': 'FAQPage',
+        mainEntity: post.faqs.map((f) => ({
+          '@type': 'Question',
+          name: f.q,
+          acceptedAnswer: {
+            '@type': 'Answer',
+            text: f.a
+          }
+        }))
+      });
+    }
 
     return {
       title,

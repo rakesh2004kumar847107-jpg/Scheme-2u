@@ -25,7 +25,6 @@ import {
   ChevronRight,
   ChevronDown,
   Loader2,
-  Printer,
   List,
   X,
   ZoomIn,
@@ -465,10 +464,6 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
     await handleCopyLink();
   };
 
-  const handlePrint = () => {
-    window.print();
-  };
-
   if (loading) {
     return (
       <div className="max-w-[1400px] mx-auto px-3 sm:px-6 lg:px-8 py-16 flex flex-col items-center gap-3 text-slate-600 dark:text-slate-400">
@@ -721,15 +716,6 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
                 )}
                 <button
                   type="button"
-                  onClick={handlePrint}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 cursor-pointer"
-                  title={isHindi ? 'लेख प्रिंट करें' : 'Print article'}
-                >
-                  <Printer className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">{isHindi ? 'प्रिंट' : 'Print'}</span>
-                </button>
-                <button
-                  type="button"
                   onClick={handleShare}
                   className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 cursor-pointer"
                 >
@@ -778,7 +764,7 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
                 <Info className="w-4 h-4 shrink-0" />
                 <span>{isHindi ? 'मुख्य अपडेट / संक्षिप्त परिचय' : 'Main Update & Overview'}</span>
               </p>
-              <div className="text-[15.5px] sm:text-base text-slate-800 dark:text-slate-200 leading-[1.8] break-words">
+              <div className="text-[15.5px] sm:text-[16.5px] text-slate-800 dark:text-slate-200 leading-[1.85] break-words">
                 <RichMarkdownArticle content={summary} />
               </div>
             </div>
@@ -796,7 +782,7 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
                   <span>{isHindi ? 'एक नज़र में महत्वपूर्ण जानकारी' : 'Quick Summary at a Glance'}</span>
                 </span>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 divide-y sm:divide-y-0 sm:gap-px bg-slate-200/70 dark:bg-slate-800 tabular-nums">
+              <div className="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:gap-px bg-slate-200/70 dark:bg-slate-800 tabular-nums">
                 {summaryHighlights.map((item, idx) => (
                   <div
                     key={idx}
@@ -849,7 +835,7 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
                 />
               </button>
               {tocOpen && (
-                <ol className="px-4 pb-3.5 pt-0.5 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1.5 text-xs sm:text-[13px] border-t border-slate-200/70 dark:border-slate-700/70">
+                <ol className="px-4 pb-3.5 pt-1 space-y-2 text-[13px] sm:text-sm border-t border-slate-200/70 dark:border-slate-700/70">
                   {tocItems.map((item, idx) => (
                     <li key={item.id} className="pt-1.5">
                       <a
@@ -954,9 +940,9 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
                 <GraduationCap className="w-5 h-5 shrink-0" />
                 <span>{isHindi ? 'पात्रता, आयु सीमा एवं आवेदन शुल्क' : 'Eligibility, Age Limit & Fee'}</span>
               </h2>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="space-y-4">
                 {hasEligibility && (
-                  <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-2 md:col-span-2">
+                  <div className="p-4 sm:p-5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-2.5">
                     <h3 className="text-sm font-extrabold text-slate-900 dark:text-white flex items-center gap-1.5">
                       <GraduationCap className="w-4 h-4 text-[#0B235B] dark:text-yellow-400" />
                       <span>{isHindi ? profile.fields.eligibility.labelHi : profile.fields.eligibility.labelEn}</span>
@@ -1049,7 +1035,7 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
                   ? 'आवेदन करने से पहले अपने तैयार दस्तावेज़ों पर टिक लगाकर जांच लें।'
                   : 'Tap each document below to check off what you already have ready.'}
               </p>
-              <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <ul className="space-y-2.5">
                 {docItems.map((doc, idx) => {
                   const isChecked = Boolean(checkedDocs[idx]);
                   return (
@@ -1298,14 +1284,6 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={handlePrint}
-                  className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 text-xs font-bold cursor-pointer"
-                >
-                  <Printer className="w-3.5 h-3.5" />
-                  <span>{isHindi ? 'प्रिंट करें' : 'Print'}</span>
-                </button>
                 <button
                   type="button"
                   onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}

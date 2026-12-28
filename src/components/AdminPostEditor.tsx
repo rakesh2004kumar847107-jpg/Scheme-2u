@@ -43,7 +43,9 @@ import {
 import {
   runAiEditorAction,
   recheckOfficialSource,
-  type EditorAiAction
+  generateArticlePart,
+  type EditorAiAction,
+  type ArticlePartMode
 } from '../services/aiCmsService';
 import {
   getPostContentProfile,
@@ -58,6 +60,11 @@ import {
   parseStructuredHowToApply,
   isMissingConfirmationText
 } from '../utils/postStructure';
+import {
+  analyzeArticleQuality,
+  mergeArticleParts,
+  mergeUniqueFaqs
+} from '../utils/articleQuality';
 import {
   RichMarkdownArticle,
   deduplicateArticleContent,
@@ -172,7 +179,7 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
   const [isSaving, setIsSaving] = useState(false);
   const [isUploadingImg, setIsUploadingImg] = useState(false);
   const [isUploadingPdf, setIsUploadingPdf] = useState(false);
-  const [aiBusyAction, setAiBusyAction] = useState<EditorAiAction | 'recheck' | null>(null);
+  const [aiBusyAction, setAiBusyAction] = useState<EditorAiAction | ArticlePartMode | 'recheck' | null>(null);
   const [aiStatusMsg, setAiStatusMsg] = useState<string | null>(null);
   const [recheckResult, setRecheckResult] = useState<{
     checkedAt: string;
@@ -298,6 +305,70 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
       );
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'AI assist failed.');
+    } finally {
+      setAiBusyAction(null);
+    }
+  };
+
+  const handleAppendPart = async (mode: ArticlePartMode) => {
+    setErrorMsg(null);
+    setAiStatusMsg(null);
+    if (!titleHi.trim() && !titleEn.trim()) {
+      setErrorMsg('Please enter an article title before generating continuation sections.');
+      return;
+    }
+    setAiBusyAction(mode);
+    try {
+      const sourceContext = (existingPost?.sourceEvidence || [])
+        .map((e) => `${e.field}: ${e.value} (${e.supportingText})`)
+        .join('\n');
+      const currentQuality = analyzeArticleQuality({
+        category,
+        titleHi,
+        titleEn,
+        shortSummaryHi,
+        fullContentHi,
+        fullContentEn,
+        eligibility,
+        requiredDocuments,
+        howToApply,
+        selectionProcess,
+        faqs
+      });
+      const res = await generateArticlePart({
+        topic: titleHi || titleEn,
+        category,
+        mode,
+        stateScope,
+        existingContentHi: fullContentHi,
+        missingSections:
+          mode === 'expand_missing'
+            ? currentQuality.missingSections.map((s) => `${s.headingHi} (${s.headingEn})`)
+            : undefined,
+        sourceContext
+      });
+      if (!res.success || !res.result) {
+        setErrorMsg(res.error || 'Could not generate continuation part. Existing content is untouched.');
+        return;
+      }
+      const merged = mergeArticleParts(fullContentHi, res.result.sectionContentHi || '');
+      const nextFaqs = mergeUniqueFaqs(faqs, res.result.additionalFaqs || [], 12);
+      const addedFaqs = nextFaqs.length - faqs.length;
+      setFullContentHi(merged.merged);
+      if (addedFaqs > 0) setFaqs(nextFaqs);
+      setAdminConfirmedFacts(false);
+      setAiStatusMsg(
+        `Safely merged ${merged.addedSectionsCount} new section(s)` +
+          (merged.skippedDuplicateCount > 0 ? ` (${merged.skippedDuplicateCount} duplicate skipped)` : '') +
+          (addedFaqs > 0 ? ` and ${addedFaqs} new FAQ(s)` : '') +
+          '. Existing content was NOT overwritten. Please review before saving.'
+      );
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error
+          ? `${err.message} (Existing article content was NOT modified.)`
+          : 'Could not generate part. Existing content was NOT modified.'
+      );
     } finally {
       setAiBusyAction(null);
     }
@@ -501,6 +572,47 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
     officialWebsiteUrl,
     officialSourceUrl
   });
+  const qualityReport = analyzeArticleQuality({
+    category,
+    titleHi,
+    titleEn,
+    shortSummaryHi,
+    shortSummaryEn,
+    fullContentHi,
+    fullContentEn,
+    eligibility,
+    ageLimit,
+    applicationFee,
+    requiredDocuments,
+    selectionProcess,
+    howToApply,
+    importantInstructions,
+    applicationStartDate,
+    applicationLastDate,
+    examDate,
+    admitCardDate,
+    resultDate,
+    totalVacancies,
+    salaryPayScale,
+    officialApplicationUrl,
+    officialPdfUrl,
+    officialWebsiteUrl,
+    officialSourceUrl,
+    seoTitle,
+    seoDescription,
+    focusKeywords,
+    slug,
+    featuredImageUrl,
+    imageAltText,
+    tags: tagsInput
+      .split(',')
+      .map((t) => t.trim())
+      .filter(Boolean),
+    faqs,
+    verificationStatus,
+    publicationStatus: existingPost?.publicationStatus || 'draft',
+    sourceChangedFlag: recheckResult ? recheckResult.sourceChanged : existingPost?.sourceChangedFlag
+  });
   const previewSteps = parseStructuredHowToApply(howToApply);
   const previewSummary = shortSummaryHi || shortSummaryEn;
   const previewBodyRaw = fullContentHi || fullContentEn;
@@ -654,50 +766,165 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
       )}
 
       {/* AI Assist Toolbar */}
-      <section className="bg-white border border-slate-200 rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-2">
-        <span className="text-xs font-extrabold text-[#0B235B] flex items-center gap-1.5">
-          <Sparkles className="w-4 h-4" />
-          <span>AI Writing Assist (never auto-publishes):</span>
-        </span>
-        <div className="flex flex-wrap gap-1.5">
-          {(
-            [
-              { id: 'regenerate_article', label: 'Regenerate Article' },
-              { id: 'regenerate_title', label: 'Regenerate Title' },
-              { id: 'improve_hindi', label: 'Improve Hindi' },
-              { id: 'correct_grammar', label: 'Correct Grammar' }
-            ] as { id: EditorAiAction; label: string }[]
-          ).map((btn) => (
-            <button
-              key={btn.id}
-              type="button"
-              disabled={aiBusyAction !== null}
-              onClick={() => handleAiAssist(btn.id)}
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-blue-50 border border-slate-300 text-xs font-bold text-slate-800 cursor-pointer disabled:opacity-60"
-            >
-              {aiBusyAction === btn.id && <Loader2 className="w-3 h-3 animate-spin" />}
-              <span>{btn.label}</span>
-            </button>
-          ))}
+      <section className="bg-white border border-slate-200 rounded-2xl p-3.5 space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-xs font-extrabold text-[#0B235B] flex items-center gap-1.5">
+            <Sparkles className="w-4 h-4" />
+            <span>AI Writing Assist (never auto-publishes):</span>
+          </span>
+          <div className="flex flex-wrap gap-1.5">
+            {(
+              [
+                { id: 'expand_to_longform', label: 'Expand to Long-Form' },
+                { id: 'regenerate_article', label: 'Regenerate Article' },
+                { id: 'regenerate_title', label: 'Regenerate Title' },
+                { id: 'improve_hindi', label: 'Improve Hindi' },
+                { id: 'correct_grammar', label: 'Correct Grammar' }
+              ] as { id: EditorAiAction; label: string }[]
+            ).map((btn) => (
+              <button
+                key={btn.id}
+                type="button"
+                disabled={aiBusyAction !== null}
+                onClick={() => handleAiAssist(btn.id)}
+                className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border text-xs font-bold cursor-pointer disabled:opacity-60 ${
+                  btn.id === 'expand_to_longform'
+                    ? 'bg-[#0B235B] hover:bg-blue-800 border-[#0B235B] text-white'
+                    : 'bg-slate-100 hover:bg-blue-50 border-slate-300 text-slate-800'
+                }`}
+              >
+                {aiBusyAction === btn.id && <Loader2 className="w-3 h-3 animate-spin" />}
+                <span>{btn.label}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5 border-t border-slate-100 pt-2.5">
+          <span className="text-[11px] font-bold text-slate-600 mr-1">
+            Safe Multi-Part Append (keeps existing text intact):
+          </span>
+          <button
+            type="button"
+            disabled={aiBusyAction !== null || qualityReport.missingSections.length === 0}
+            onClick={() => handleAppendPart('expand_missing')}
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 border border-blue-200 text-[11px] font-bold text-[#0B235B] cursor-pointer disabled:opacity-50"
+          >
+            {aiBusyAction === 'expand_missing' && <Loader2 className="w-3 h-3 animate-spin" />}
+            <span>+ Missing Sections ({qualityReport.missingSections.length})</span>
+          </button>
+          <button
+            type="button"
+            disabled={aiBusyAction !== null}
+            onClick={() => handleAppendPart('part2')}
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-50 hover:bg-slate-100 border border-slate-300 text-[11px] font-bold text-slate-700 cursor-pointer disabled:opacity-50"
+          >
+            {aiBusyAction === 'part2' && <Loader2 className="w-3 h-3 animate-spin" />}
+            <span>+ Part 2 (Docs/Steps)</span>
+          </button>
+          <button
+            type="button"
+            disabled={aiBusyAction !== null}
+            onClick={() => handleAppendPart('part3')}
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-50 hover:bg-slate-100 border border-slate-300 text-[11px] font-bold text-slate-700 cursor-pointer disabled:opacity-50"
+          >
+            {aiBusyAction === 'part3' && <Loader2 className="w-3 h-3 animate-spin" />}
+            <span>+ Part 3 (Status/FAQs)</span>
+          </button>
         </div>
       </section>
 
-      {/* Missing Information & Category Readiness Audit */}
-      <section className="bg-slate-50 border border-slate-200 rounded-2xl p-4 space-y-2.5">
+      {/* Live Quality, Length, Section & SEO Audit Card */}
+      <section className="bg-slate-50 border border-slate-200 rounded-2xl p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 flex-wrap">
             <span className="px-2.5 py-1 rounded-lg bg-[#0B235B] text-yellow-400 text-[11px] font-extrabold uppercase tracking-wide">
               {profile.badgeEn}
             </span>
+            <span className={`px-2 py-0.5 rounded border text-[10px] font-extrabold ${qualityReport.verificationBadge.colorClass}`}>
+              {qualityReport.verificationBadge.code}
+            </span>
             <span className="text-xs font-bold text-slate-700">
-              Structure Completeness: {missingAudit.readinessPercent}%
+              Fields: {missingAudit.readinessPercent}% · Sections: {qualityReport.sectionCoveragePercent}%
             </span>
           </div>
           <span className="text-[11px] text-slate-500">
             Diagnostic only — never auto-fills or invents missing official facts.
           </span>
         </div>
-        <p className="text-xs text-slate-600">{profile.descriptionEn}</p>
+
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 text-xs">
+          <div className="p-2.5 rounded-xl bg-white border border-slate-200">
+            <span className="block text-[10px] font-bold text-slate-500 uppercase">Word Count</span>
+            <span className="text-sm font-extrabold text-slate-900 tabular-nums">
+              {qualityReport.wordCount.toLocaleString('en-IN')}
+            </span>
+            <span className="block text-[10px] text-slate-500">
+              Target {qualityReport.targetMinWords.toLocaleString('en-IN')}–{qualityReport.targetMaxWords.toLocaleString('en-IN')}
+            </span>
+          </div>
+          <div className="p-2.5 rounded-xl bg-white border border-slate-200">
+            <span className="block text-[10px] font-bold text-slate-500 uppercase">Characters</span>
+            <span className="text-sm font-extrabold text-slate-900 tabular-nums">
+              {qualityReport.charCount.toLocaleString('en-IN')}
+            </span>
+          </div>
+          <div className="p-2.5 rounded-xl bg-white border border-slate-200">
+            <span className="block text-[10px] font-bold text-slate-500 uppercase">Reading Time</span>
+            <span className="text-sm font-extrabold text-slate-900 tabular-nums">
+              {qualityReport.readingMinutes} min
+            </span>
+          </div>
+          <div className="p-2.5 rounded-xl bg-white border border-slate-200">
+            <span className="block text-[10px] font-bold text-slate-500 uppercase">Article Sections</span>
+            <span className="text-sm font-extrabold text-slate-900 tabular-nums">
+              {qualityReport.presentSections.length} / {qualityReport.presentSections.length + qualityReport.missingSections.length}
+            </span>
+          </div>
+          <div className="p-2.5 rounded-xl bg-white border border-slate-200">
+            <span className="block text-[10px] font-bold text-slate-500 uppercase">Official Sources</span>
+            <span className={`text-sm font-extrabold ${qualityReport.hasOfficialSource ? 'text-emerald-700' : 'text-rose-700'}`}>
+              {qualityReport.hasOfficialSource ? 'Added' : 'Missing'}
+            </span>
+          </div>
+          <div className="p-2.5 rounded-xl bg-white border border-slate-200">
+            <span className="block text-[10px] font-bold text-slate-500 uppercase">SEO Status</span>
+            <span className="text-sm font-extrabold text-[#0B235B]">
+              {qualityReport.seoStatus.score}% ({qualityReport.seoStatus.label})
+            </span>
+            <span className="block text-[10px] text-slate-500">
+              FAQs: {qualityReport.faqCount} {qualityReport.seoStatus.faqSchemaReady ? '· Schema Ready' : ''}
+            </span>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap gap-2 text-xs">
+          <span
+            className={`px-2.5 py-1 rounded-lg border font-bold ${
+              qualityReport.lengthStatus === 'comprehensive' || qualityReport.lengthStatus === 'good'
+                ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                : qualityReport.lengthStatus === 'partial'
+                ? 'bg-amber-50 text-amber-900 border-amber-200'
+                : 'bg-rose-50 text-rose-800 border-rose-200'
+            }`}
+          >
+            {qualityReport.lengthLabelHi}
+          </span>
+          {qualityReport.seoStatus.issues.length > 0 && (
+            <span className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-slate-700">
+              <strong>SEO:</strong> {qualityReport.seoStatus.issues.slice(0, 4).join(', ')}
+            </span>
+          )}
+        </div>
+
+        {qualityReport.missingSections.length > 0 && (
+          <div className="text-xs text-slate-800 bg-white border border-slate-200 rounded-xl p-2.5">
+            <strong className="font-bold text-[#0B235B]">
+              Missing Guide Sections ({qualityReport.missingSections.length}):{' '}
+            </strong>
+            <span>{qualityReport.missingSections.map((s) => s.headingHi).join(' · ')}</span>
+          </div>
+        )}
+
         {missingAudit.missingImportant.length > 0 ? (
           <div className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-xl p-2.5">
             <strong className="font-bold">Missing Key Fields ({missingAudit.missingImportant.length}): </strong>

@@ -46,6 +46,7 @@ import { AdminPostEditor } from './AdminPostEditor';
 import { AiPostGenerator } from './AiPostGenerator';
 import { AdminBulkImportPanel } from './AdminBulkImportPanel';
 import { AdminSmartVerifyPanel } from './AdminSmartVerifyPanel';
+import { analyzeArticleQuality } from '../utils/articleQuality';
 
 type AdminTab =
   | 'dashboard'
@@ -192,13 +193,8 @@ export const AdminDashboard: React.FC = () => {
 
   const seoIssues = useMemo(() => {
     return adminCmsPosts.map((p) => {
-      const issues: string[] = [];
-      if (!p.seoTitle?.trim()) issues.push('Missing SEO Title');
-      if (!p.seoDescription?.trim()) issues.push('Missing Meta Description');
-      if (!p.focusKeywords?.trim()) issues.push('Missing Keywords');
-      if (p.featuredImageUrl && !p.imageAltText?.trim()) issues.push('Missing Image ALT');
-      if (!p.officialSourceUrl?.trim()) issues.push('Missing Official Source');
-      return { post: p, issues };
+      const q = analyzeArticleQuality(p);
+      return { post: p, issues: q.seoStatus.issues, quality: q };
     });
   }, [adminCmsPosts]);
 
@@ -324,6 +320,7 @@ export const AdminDashboard: React.FC = () => {
               <tr>
                 <th className="px-4 py-3">Title</th>
                 <th className="px-4 py-3">Category</th>
+                <th className="px-4 py-3">Length / SEO</th>
                 <th className="px-4 py-3">Status</th>
                 <th className="px-4 py-3">Verification</th>
                 <th className="px-4 py-3">Updated</th>
@@ -333,6 +330,7 @@ export const AdminDashboard: React.FC = () => {
             <tbody className="divide-y divide-slate-100">
               {list.map((post) => {
                 const statusInfo = PUBLICATION_STATUS_LABELS[post.publicationStatus] || PUBLICATION_STATUS_LABELS.draft;
+                const quality = analyzeArticleQuality(post);
                 return (
                   <tr key={post.id} className="hover:bg-slate-50/70">
                     <td className="px-4 py-3 max-w-xs">
@@ -352,12 +350,24 @@ export const AdminDashboard: React.FC = () => {
                       </div>
                     </td>
                     <td className="px-4 py-3 text-slate-700 font-medium">{post.category}</td>
+                    <td className="px-4 py-3 whitespace-nowrap">
+                      <p className="font-bold text-slate-800 tabular-nums">
+                        {quality.wordCount.toLocaleString('en-IN')}w · {quality.readingMinutes}m
+                      </p>
+                      <p className="text-[10px] text-slate-500">
+                        SEO {quality.seoStatus.score}% · {quality.missingSections.length === 0 ? 'All Sections' : `${quality.missingSections.length} missing`}
+                      </p>
+                    </td>
                     <td className="px-4 py-3">
                       <span className={`px-2 py-0.5 rounded-md font-bold ${statusInfo.badge}`}>
                         {statusInfo.en}
                       </span>
                     </td>
-                    <td className="px-4 py-3 text-slate-600">{post.verificationStatus}</td>
+                    <td className="px-4 py-3">
+                      <span className={`px-2 py-0.5 rounded border text-[10px] font-extrabold whitespace-nowrap ${quality.verificationBadge.colorClass}`}>
+                        {quality.verificationBadge.code}
+                      </span>
+                    </td>
                     <td className="px-4 py-3 text-slate-500 whitespace-nowrap">
                       {formatFirestoreDate(post.updatedAt)}
                     </td>
@@ -704,11 +714,14 @@ export const AdminDashboard: React.FC = () => {
                         </td>
                       </tr>
                     ) : (
-                      seoIssues.map(({ post, issues }) => (
+                      seoIssues.map(({ post, issues, quality }) => (
                         <tr key={post.id}>
                           <td className="px-4 py-3">
                             <p className="font-bold text-slate-900 line-clamp-1">{post.titleHi || post.titleEn}</p>
-                            <p className="text-[11px] text-slate-500">/post/{post.slug}</p>
+                            <p className="text-[11px] text-slate-500">
+                              /post/{post.slug} · {quality.wordCount.toLocaleString('en-IN')} words · SEO {quality.seoStatus.score}%
+                              {quality.seoStatus.faqSchemaReady ? ' · FAQ Schema' : ''}
+                            </p>
                           </td>
                           <td className="px-4 py-3">
                             {issues.length === 0 ? (
