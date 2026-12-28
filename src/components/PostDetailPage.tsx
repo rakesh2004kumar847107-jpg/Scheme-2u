@@ -42,12 +42,15 @@ import { getPostDateInfo, getRelatedCmsPosts } from '../utils/postDisplay';
 import {
   getPostContentProfile,
   isMissingConfirmationText,
-  parseHowToApplySteps
+  parseStructuredHowToApply
 } from '../utils/postStructure';
 import {
   RichMarkdownArticle,
+  deduplicateArticleContent,
   estimateReadingTimeMinutes,
-  extractTocFromMarkdown
+  extractTocFromMarkdown,
+  renderInlineFormatted,
+  stripRawMarkdownSymbols
 } from '../utils/markdownRenderer';
 import { PostSidebar } from './PostSidebar';
 
@@ -265,18 +268,16 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
     [post, publishedCmsPosts]
   );
 
-  // Choose Hindi-first content cleanly
+  // Choose Hindi-first content cleanly and strip any accidental raw symbols from headline
   const title = post
-    ? isHindi
-      ? post.titleHi || post.titleEn
-      : post.titleEn || post.titleHi
+    ? stripRawMarkdownSymbols(
+        isHindi ? post.titleHi || post.titleEn : post.titleEn || post.titleHi
+      )
     : '';
   const summary = post
-    ? isHindi
-      ? post.shortSummaryHi || post.shortSummaryEn
-      : post.shortSummaryEn || post.shortSummaryHi
+    ? (isHindi ? post.shortSummaryHi || post.shortSummaryEn : post.shortSummaryEn || post.shortSummaryHi).trim()
     : '';
-  const bodyContent = post
+  const rawBodyContent = post
     ? isHindi
       ? post.fullContentHi || post.fullContentEn
       : post.fullContentEn || post.fullContentHi
@@ -285,23 +286,6 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
     post &&
       ((post.titleHi && post.titleEn && post.titleHi !== post.titleEn) ||
         (post.fullContentHi && post.fullContentEn && post.fullContentHi !== post.fullContentEn))
-  );
-
-  const readingMinutes = useMemo(
-    () =>
-      post
-        ? estimateReadingTimeMinutes(
-            title,
-            summary,
-            bodyContent,
-            post.eligibility,
-            post.requiredDocuments,
-            post.howToApply,
-            post.selectionProcess,
-            post.importantInstructions
-          )
-        : 1,
-    [post, title, summary, bodyContent]
   );
 
   const validDates = useMemo(() => {
@@ -337,14 +321,17 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
   }, [post, isHindi]);
 
   const docItems = useMemo(
-    () => (post?.requiredDocuments ? parseDocumentLines(post.requiredDocuments) : []),
+    () =>
+      post?.requiredDocuments
+        ? parseDocumentLines(post.requiredDocuments).map((d) => stripRawMarkdownSymbols(d))
+        : [],
     [post?.requiredDocuments]
   );
 
   const applySteps = useMemo(
     () =>
       post?.howToApply && !isMissingConfirmationText(post.howToApply)
-        ? parseHowToApplySteps(post.howToApply)
+        ? parseStructuredHowToApply(post.howToApply)
         : [],
     [post?.howToApply]
   );
@@ -352,6 +339,54 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
   const validFaqs = useMemo(
     () => (post?.faqs || []).filter((f) => f.q?.trim() && f.a?.trim()),
     [post?.faqs]
+  );
+
+  // Deduplicate redundant sections inside fullContentHi/En without modifying stored DB data
+  const bodyContent = useMemo(() => {
+    if (!post || !rawBodyContent.trim()) return '';
+    return deduplicateArticleContent(rawBodyContent, {
+      shortSummary: summary,
+      hasStructuredDates: validDates.length > 0,
+      hasStructuredEligibility:
+        Boolean(post.eligibility?.trim()) && !isMissingConfirmationText(post.eligibility),
+      hasStructuredAge:
+        Boolean(post.ageLimit?.trim()) && !isMissingConfirmationText(post.ageLimit),
+      hasStructuredFee:
+        Boolean(post.applicationFee?.trim()) && !isMissingConfirmationText(post.applicationFee),
+      hasStructuredDocs: docItems.length > 0,
+      hasStructuredSelection:
+        Boolean(post.selectionProcess?.trim()) && !isMissingConfirmationText(post.selectionProcess),
+      hasStructuredHowToApply: applySteps.length > 0,
+      hasStructuredOfficialLinks:
+        isSafeHttpUrl(post.officialApplicationUrl) ||
+        isSafeHttpUrl(post.officialPdfUrl) ||
+        isSafeHttpUrl(post.officialWebsiteUrl),
+      hasStructuredFaqs: validFaqs.length > 0,
+      structuredRawTexts: {
+        dates: validDates.map((d) => `${d.label} ${d.value}`).join(' '),
+        eligibility: post.eligibility || '',
+        docs: post.requiredDocuments || '',
+        howToApply: post.howToApply || '',
+        selection: post.selectionProcess || ''
+      }
+    });
+  }, [post, rawBodyContent, summary, validDates, docItems.length, applySteps.length, validFaqs.length]);
+
+  const readingMinutes = useMemo(
+    () =>
+      post
+        ? estimateReadingTimeMinutes(
+            title,
+            summary,
+            bodyContent,
+            post.eligibility,
+            post.requiredDocuments,
+            post.howToApply,
+            post.selectionProcess,
+            post.importantInstructions
+          )
+        : 1,
+    [post, title, summary, bodyContent]
   );
 
   const tocItems = useMemo(() => {
@@ -744,7 +779,7 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
                 <span>{isHindi ? 'मुख्य अपडेट / संक्षिप्त परिचय' : 'Main Update & Overview'}</span>
               </p>
               <p className="text-[15.5px] sm:text-base text-slate-800 dark:text-slate-200 leading-[1.8] break-words">
-                {summary}
+                {renderInlineFormatted(summary)}
               </p>
             </div>
           )}
@@ -840,14 +875,35 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
             </section>
           )}
 
-          {/* 8. Important Dates Responsive Table */}
+          {/* 8. Important Dates — Vertical list on mobile, responsive table on sm+ */}
           {validDates.length > 0 && (
             <section id="sec-important-dates" className="scroll-mt-24 space-y-3">
               <h2 className="text-lg sm:text-xl font-extrabold text-[#0B235B] dark:text-yellow-300 flex items-center gap-2 pb-2 border-b border-slate-200 dark:border-slate-800">
                 <Calendar className="w-5 h-5 shrink-0" />
                 <span>{isHindi ? 'महत्वपूर्ण तिथियाँ (Important Dates)' : 'Important Dates'}</span>
               </h2>
-              <div className="w-full overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-700">
+              <ul className="sm:hidden divide-y divide-slate-200 dark:divide-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 overflow-hidden tabular-nums">
+                {validDates.map((d, idx) => (
+                  <li
+                    key={idx}
+                    className={`p-3.5 space-y-0.5 ${
+                      d.urgent
+                        ? 'bg-red-50/70 dark:bg-red-950/25'
+                        : 'bg-white dark:bg-slate-900'
+                    }`}
+                  >
+                    <p className="text-xs font-bold text-slate-500 dark:text-slate-400">{d.label}</p>
+                    <p
+                      className={`text-sm font-extrabold break-words ${
+                        d.urgent ? 'text-red-700 dark:text-red-300' : 'text-slate-900 dark:text-white'
+                      }`}
+                    >
+                      {d.value}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+              <div className="hidden sm:block w-full overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-700">
                 <table className="w-full min-w-[340px] text-left text-xs sm:text-sm tabular-nums border-collapse">
                   <thead>
                     <tr className="bg-slate-100 dark:bg-slate-800 text-[#0B235B] dark:text-yellow-300 border-b border-slate-200 dark:border-slate-700">
@@ -905,14 +961,16 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
                       <GraduationCap className="w-4 h-4 text-[#0B235B] dark:text-yellow-400" />
                       <span>{isHindi ? profile.fields.eligibility.labelHi : profile.fields.eligibility.labelEn}</span>
                     </h3>
-                    <ul className="space-y-1.5 text-sm text-slate-700 dark:text-slate-200 leading-relaxed">
+                    <ol className="space-y-2 text-sm text-slate-700 dark:text-slate-200 leading-relaxed">
                       {parseTextLines(post.eligibility).map((line, i) => (
-                        <li key={i} className="flex items-start gap-2 break-words">
-                          <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-1" />
-                          <span>{line}</span>
+                        <li key={i} className="flex items-start gap-2.5 break-words">
+                          <span className="w-5 h-5 rounded-md bg-[#0B235B]/10 dark:bg-yellow-400/15 text-[#0B235B] dark:text-yellow-300 text-xs font-extrabold flex items-center justify-center shrink-0 tabular-nums mt-0.5">
+                            {i + 1}
+                          </span>
+                          <span>{renderInlineFormatted(line)}</span>
                         </li>
                       ))}
-                    </ul>
+                    </ol>
                   </div>
                 )}
 
@@ -923,7 +981,7 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
                       <span>{isHindi ? profile.fields.ageLimit.labelHi : profile.fields.ageLimit.labelEn}</span>
                     </h3>
                     <p className="text-sm text-slate-700 dark:text-slate-200 leading-relaxed whitespace-pre-line break-words">
-                      {post.ageLimit}
+                      {renderInlineFormatted(post.ageLimit || '')}
                     </p>
                   </div>
                 )}
@@ -935,7 +993,7 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
                       <span>{isHindi ? profile.fields.applicationFee.labelHi : profile.fields.applicationFee.labelEn}</span>
                     </h3>
                     <p className="text-sm text-slate-700 dark:text-slate-200 leading-relaxed whitespace-pre-line tabular-nums break-words">
-                      {post.applicationFee}
+                      {renderInlineFormatted(post.applicationFee || '')}
                     </p>
                   </div>
                 )}
@@ -952,9 +1010,7 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
                   {isHindi ? profile.fields.selectionProcess.labelHi : profile.fields.selectionProcess.labelEn}
                 </span>
               </h2>
-              <p className="text-[15px] sm:text-base text-slate-800 dark:text-slate-200 leading-[1.8] whitespace-pre-line break-words">
-                {post.selectionProcess}
-              </p>
+              <RichMarkdownArticle content={post.selectionProcess || ''} />
             </section>
           )}
 
@@ -1007,25 +1063,34 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
             </section>
           )}
 
-          {/* 12. How to Apply / How to Check Steps */}
+          {/* 12. Detailed Vertical Step-by-Step Application Process */}
           {applySteps.length > 0 && (
-            <section id="sec-how-to-apply" className="scroll-mt-24 space-y-3">
+            <section id="sec-how-to-apply" className="scroll-mt-24 space-y-3.5">
               <h2 className="text-lg sm:text-xl font-extrabold text-[#0B235B] dark:text-yellow-300 flex items-center gap-2 pb-2 border-b border-slate-200 dark:border-slate-800">
                 <ListChecks className="w-5 h-5 shrink-0" />
                 <span>{isHindi ? profile.fields.howToApply.labelHi : profile.fields.howToApply.labelEn}</span>
               </h2>
               <ol className="space-y-3">
-                {applySteps.map((step, idx) => (
+                {applySteps.map((step) => (
                   <li
-                    key={idx}
-                    className="flex items-start gap-3 p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-700"
+                    key={step.stepNumber}
+                    className="rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/90 dark:border-slate-700 p-4 space-y-2"
                   >
-                    <span className="w-7 h-7 rounded-full bg-[#0B235B] text-yellow-400 text-xs font-extrabold flex items-center justify-center shrink-0 tabular-nums mt-0.5">
-                      {idx + 1}
-                    </span>
-                    <p className="text-sm sm:text-[15px] text-slate-800 dark:text-slate-200 leading-relaxed break-words">
-                      {step}
-                    </p>
+                    <div className="flex items-start gap-3">
+                      <span className="px-2.5 py-1 rounded-lg bg-[#0B235B] text-yellow-400 text-xs font-extrabold shrink-0 tabular-nums">
+                        Step {step.stepNumber}
+                      </span>
+                      <h3 className="text-sm sm:text-[15.5px] font-extrabold text-slate-900 dark:text-white leading-snug break-words">
+                        {renderInlineFormatted(step.title)}
+                      </h3>
+                    </div>
+                    {step.details.length > 0 && (
+                      <ul className="list-disc pl-6 sm:pl-12 space-y-1.5 text-sm text-slate-700 dark:text-slate-200 leading-relaxed break-words marker:text-[#0B235B] dark:marker:text-yellow-400">
+                        {step.details.map((detail, di) => (
+                          <li key={di}>{renderInlineFormatted(detail)}</li>
+                        ))}
+                      </ul>
+                    )}
                   </li>
                 ))}
               </ol>
@@ -1136,9 +1201,9 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
                 <AlertCircle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
                 <span>{isHindi ? 'महत्वपूर्ण निर्देश (Important Instructions)' : 'Important Instructions'}</span>
               </h2>
-              <p className="text-sm text-amber-950/90 dark:text-amber-100/90 leading-[1.75] whitespace-pre-line break-words">
-                {post.importantInstructions}
-              </p>
+              <div className="text-sm text-amber-950/90 dark:text-amber-100/90 leading-[1.75] break-words">
+                <RichMarkdownArticle content={post.importantInstructions || ''} />
+              </div>
             </section>
           )}
 
@@ -1157,11 +1222,11 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
                     className="group rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/40 overflow-hidden"
                   >
                     <summary className="px-4 py-3.5 text-sm font-bold text-slate-900 dark:text-white cursor-pointer flex items-center justify-between gap-3 list-none">
-                      <span className="break-words">{faq.q}</span>
+                      <span className="break-words">{stripRawMarkdownSymbols(faq.q)}</span>
                       <ChevronDown className="w-4 h-4 text-slate-500 shrink-0 transition-transform group-open:rotate-180" />
                     </summary>
                     <div className="px-4 pb-3.5 pt-1 text-sm text-slate-700 dark:text-slate-300 leading-relaxed border-t border-slate-200/70 dark:border-slate-700/70 break-words">
-                      {faq.a}
+                      {renderInlineFormatted(faq.a)}
                     </div>
                   </details>
                 ))}
@@ -1318,7 +1383,7 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
           )}
         </article>
 
-        {/* RIGHT: Sticky Sidebar (~30%, stacks below article on mobile) */}
+        {/* RIGHT: Sticky Sidebar (~30%, stacks below article on mobile — NO direct apply link) */}
         <PostSidebar
           currentPost={post}
           allPublishedPosts={publishedCmsPosts}
@@ -1327,7 +1392,6 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
           siteSettings={siteSettings}
           onNavigatePost={navigateToPost}
           onNavigateCategory={navigateToCategory}
-          onOpenPdfPreview={hasPdfUrl ? () => setShowPdfPreview(true) : undefined}
         />
       </div>
 

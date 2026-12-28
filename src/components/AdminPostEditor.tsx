@@ -48,7 +48,11 @@ import {
 import {
   getPostContentProfile,
   auditPostMissingInfo,
+  getJobArticleTemplate,
   getScholarshipArticleTemplate,
+  getAdmissionArticleTemplate,
+  getSchemeArticleTemplate,
+  getOnlineServiceArticleTemplate,
   getHowToApplyTemplate,
   getFollowUpUpdateTemplate,
   parseHowToApplySteps,
@@ -779,7 +783,11 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
                   },
                   { label: 'Link', snippet: '[आधिकारिक पोर्टल](https://example.gov.in)' },
                   { label: 'Image URL', snippet: '\n\n![छवि विवरण|कैप्शन लिखें](https://example.com/notice.webp)\n\n' },
+                  { label: 'Job Template', snippet: `\n\n${getJobArticleTemplate()}\n` },
                   { label: 'Scholarship Template', snippet: `\n\n${getScholarshipArticleTemplate()}\n` },
+                  { label: 'Admission Template', snippet: `\n\n${getAdmissionArticleTemplate()}\n` },
+                  { label: 'Scheme Template', snippet: `\n\n${getSchemeArticleTemplate()}\n` },
+                  { label: 'Service Template', snippet: `\n\n${getOnlineServiceArticleTemplate()}\n` },
                   { label: 'Follow-Up Template', snippet: `\n\n${getFollowUpUpdateTemplate()}\n` }
                 ].map((tool) => (
                   <button
@@ -812,7 +820,7 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
               className={`${inputCls} font-medium leading-relaxed`}
             />
             <p className="text-[11px] text-slate-500">
-              सपोर्टेड फ़ॉर्मेटिंग: <code>## H2</code>, <code>### H3</code>, <code>**बोल्ड**</code>, <code>| तालिका |</code>, <code>&gt; इन्फो बॉक्स</code>, <code>[लिंक](https://...)</code>, और <code>![विवरण|कैप्शन](https://...)</code>।
+              नियम: तिथियां, योग्यता, दस्तावेज़ और आवेदन प्रक्रिया नीचे अलग फ़ील्ड में भरें ताकि लेख में जानकारी दोहराई (Duplicate) न जाए। फ़ॉर्मेटिंग: <code>## H2</code>, <code>### H3</code>, <code>**बोल्ड**</code>, <code>| तालिका |</code>, <code>&gt; इन्फो बॉक्स</code>, <code>Step 1: ...</code>।
             </p>
           </div>
 

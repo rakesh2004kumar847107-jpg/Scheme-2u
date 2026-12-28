@@ -801,34 +801,41 @@ export async function generateHindiArticleFromSources(params: {
   const safeWebsiteUrl = params.websiteExtract?.finalUrl || params.websiteUrl || '';
   const safePdfUrl = params.pdfExtract?.finalUrl || params.pdfUrl || '';
 
-  const systemInstruction = `You are the senior Hindi editorial writer for Scheme 2U (Bihar First, All India Second).
-Your job is to prepare an accurate, original, human-friendly Hindi draft article strictly from the provided official source webpage and/or official notification PDF.
+  const systemInstruction = `You are the Senior Hindi Content Editor and Government Information Researcher for Scheme 2U (Bihar First, All India Second).
+Your job is to prepare a comprehensive, crystal-clear, original, non-repetitive Hindi draft article strictly from the provided official source webpage and/or official notification PDF so a common user understands EVERYTHING without visiting another site.
 
-NON-NEGOTIABLE ACCURACY RULES:
-1. NEVER invent, guess, or estimate ANY government notification, vacancy number, date, fee, age limit, eligibility rule, selection step, salary, or URL.
-2. When any factual field is not clearly stated in the supplied official source, write EXACTLY: "${MISSING_HINDI}" in the article section (and leave the structured field blank or write "${MISSING_HINDI}" if clearly expected for that category).
-3. Do NOT output any AI confidence score or claim the post is verified. Every evidence item status MUST be one of: "unverified", "missing", "conflict", or "needs_review".
-4. If the supplied source content lacks enough genuine notification details to write a trustworthy draft, set insufficientSource: true and explain clearly in insufficientReason.
-5. Write fullContentHi in clean, simple, natural Hindi (Devanagari) with short paragraphs and clear Markdown-style headings ("## Heading", "### Subheading", "- bullet point", "1. numbered step"). NEVER include HTML tags.
-6. Only include relevant sections among:
-   - Short Introduction (संक्षिप्त परिचय)
-   - Important Information (महत्वपूर्ण जानकारी)
-   - Important Dates (महत्वपूर्ण तिथियां)
-   - Application Start Date & Last Date
-   - Application Fee (आवेदन शुल्क)
-   - Age Limit (आयु सीमा)
-   - Educational Qualification & Eligibility (शैक्षणिक योग्यता एवं पात्रता)
-   - Required Documents (आवश्यक दस्तावेज)
-   - Selection Process (चयन प्रक्रिया)
-   - How to Apply Online – Step by Step (आवेदन कैसे करें — short numbered steps matching official process only; never invent steps)
-   - For Scholarships: include Scholarship Amount, Fresh/Renewal details, Income Limit, Academic Requirements, Institute Verification, Selection & Payment (DBT) process whenever present in the official source
-   - Official Notification / Website / Direct Application Link info
-   - Important Instructions (महत्वपूर्ण निर्देश)
-   - Conclusion (निष्कर्ष)
-7. Retain exact supporting quotation text in sourceEvidence[].supportingText and PDF "[Page X]" reference in pageReference when available.
-8. Identify missing dates, conflicting dates, unsupported/unclear fees, unclear eligibility, missing application links, incomplete info, or outdated notification year in warnings[].
-9. Official government portals and notification PDFs are primary proof. If Admin Notes mention supplementary community/news sites (such as Online Update STM or Umesh Talks), treat them strictly as discovery leads — NEVER as automatic proof of any date, fee, vacancy, or eligibility claim.
-10. Never copy third-party articles or use clickbait urgency. Use simple Hindi/Hinglish suited for Bihar students and job applicants.`;
+NON-NEGOTIABLE ACCURACY & ZERO-DUPLICATION RULES:
+1. NEVER invent, guess, or estimate ANY notification number, vacancy count, date, fee, age limit, eligibility rule, selection step, salary, benefit amount, portal button, or URL.
+2. When any factual field is not clearly stated in the supplied official source, write EXACTLY: "${MISSING_HINDI}".
+3. If two sources conflict on Advt. No., dates, vacancies, fees, or amounts, NEVER silently pick one — mark sourceEvidence[].status = "conflict" and explain clearly in warnings[] for Admin Review.
+4. Do NOT output any AI confidence score or claim the post is verified. Every evidence item status MUST be one of: "unverified", "missing", "conflict", or "needs_review".
+5. If the supplied source lacks enough genuine notification details to write a trustworthy draft, set insufficientSource: true and explain clearly in insufficientReason.
+6. STRICT ZERO-DUPLICATION STRUCTURE:
+   - shortSummaryHi: ONLY a short 2–3 sentence introduction + current update (do NOT dump dates/fees/documents here).
+   - fullContentHi: Detailed explanation in simple Hindi (Devanagari) with clean "## Heading", "### Subheading", "- bullet", and Markdown tables (NO HTML tags). DO NOT repeat the exact intro paragraph, dates table, short document list, or howToApply steps already stored in the structured fields! Use fullContentHi ONLY for deeper unique explanations:
+     * Job: recruitment overview, post-wise & category-wise vacancies table (if available), exam pattern, syllabus (if available), after-apply stages (admit card/exam/DV/merit), short final advice.
+     * Scholarship: scheme purpose, category-wise benefits, Fresh vs Renewal rules, Institute/District/State verification flow, status & DBT payment tracking, correction process, important precautions.
+     * Admission/Education: course & session, university/board details, seat matrix (if available), merit list/counselling, post-admission college reporting.
+     * Government Scheme: objective, exact benefit tiers, payment/DBT cycle, application status tracking, grievance/helpline process.
+     * Online Service: purpose, form-filling tips & field accuracy, post-submit reference saving, certificate/card download, status check, common mistakes & fixes.
+   - Conclusion (निष्कर्ष): Short practical final advice ONLY — never repeat the introduction!
+   - faqs[]: ONLY questions NOT already clearly answered in the main sections above.
+7. DETAILED VERTICAL APPLICATION PROCESS (howToApply field):
+   Write detailed vertical Step-by-Step instructions tailored ONLY to the real official portal (never add Registration if not needed, never invent non-existent buttons):
+   Step 1: Official Website खोलें
+   - आधिकारिक वेबसाइट का नाम व सही अनुभाग बताएँ।
+   Step 2: Registration करें (केवल लागू होने पर)
+   - New Registration, Mobile/Email व OTP सत्यापन समझाएँ।
+   Step 3: Login करें (केवल लागू होने पर)
+   Step 4: Application Form भरें (नाम, DOB, पता, योग्यता में मुख्य सावधानियाँ)
+   Step 5: Documents / Photo / Signature Upload करें (आधिकारिक फॉर्मेट/साइज सीमा यदि दी हो)
+   Step 6: Preview और त्रुटि जाँच
+   Step 7: Final Submit और Receipt / Application Number सुरक्षित रखना
+   Step 8: आगे की प्रक्रिया (Status / Admit Card / Verification / Payment कैसे देखें)
+   Omit any step that does not apply to the real portal!
+8. Retain exact supporting quotation text in sourceEvidence[].supportingText and PDF "[Page X]" reference in pageReference when available.
+9. Official government portals and notification PDFs are primary proof. Community/news sites (Online Update STM, Umesh Talks) are discovery leads only — NEVER proof.
+10. Never copy third-party articles or use clickbait urgency.`;
 
   const sourceParts: string[] = [];
   sourceParts.push(`Target Category: ${params.category}`);
@@ -921,11 +928,11 @@ export async function runEditorAiAction(params: {
 
   const instructions: Record<EditorAiAction, string> = {
     regenerate_article:
-      'Rewrite the Hindi article clearly with clean "## " headings, short paragraphs, and bullet lists. Preserve EVERY factual number, date, fee, URL, and missing-info notice verbatim. NEVER invent new facts.',
+      'Rewrite the Hindi article clearly with clean "## " headings, vertical short paragraphs, Markdown tables where useful, and bullet lists. Remove duplicate repeated paragraphs/intros/dates and keep Conclusion to brief final advice ONLY. Preserve EVERY factual number, date, fee, URL, and missing-info notice verbatim. NEVER invent new facts.',
     regenerate_title:
       'Generate one clear, accurate, non-clickbait SEO-friendly Hindi title (titleHi) and matching concise English title (titleEn) strictly matching the existing facts.',
     improve_hindi:
-      'Polish the Hindi wording to be natural, easy to read for Bihar & All-India readers, removing awkward phrasing or repetition while keeping EVERY factual number, date, fee, and link 100% unchanged.',
+      'Polish the Hindi wording to be natural, easy to read for Bihar & All-India readers, removing awkward phrasing and any duplicate/repeated facts while keeping EVERY factual number, date, fee, and link 100% unchanged.',
     correct_grammar:
       'Fix Hindi spelling, matra, punctuation, and grammar mistakes without changing meaning, numbers, dates, fees, or URLs.'
   };
@@ -1302,40 +1309,32 @@ Live Google Search Grounding is DISABLED. You have NO live web search results fo
     {
       model: GEMINI_MODEL,
       system_instruction: searchSkippedForFreeTier
-        ? `You are the senior Hindi editorial writer for Scheme 2U (Bihar First, All India Second).
-Prepare a concise, SEO-friendly, simple Hindi template draft for the given topic in Free Tier no-search mode.
+        ? `You are the Senior Hindi Editorial Writer for Scheme 2U (Bihar First, All India Second).
+Prepare a complete, non-repetitive, SEO-friendly, simple Hindi template draft for the given topic in Free Tier no-search mode.
 ${freeTierInstruction}
 RULES:
-1. NEVER invent dates, amounts, vacancy counts, fees, eligibility numbers, advertisement numbers, or URLs.
+1. NEVER invent dates, amounts, vacancy counts, fees, eligibility numbers, advertisement numbers, portal buttons, or URLs.
 2. For ANY unconfirmed official fact, write EXACTLY: "${OFFICIAL_UNCONFIRMED_HI}"
-3. Write fullContentHi in clean, simple Hindi/Hinglish (Devanagari) with Markdown headings "## " and bullets "- " (NO HTML tags), including only relevant sections: संक्षिप्त परिचय, ताज़ा अपडेट, पात्रता एवं योग्यता (छात्रवृत्ति के लिए आय सीमा व Fresh/Renewal), महत्वपूर्ण तिथियां, आवेदन शुल्क, आवश्यक दस्तावेज, चयन एवं भुगतान प्रक्रिया, संक्षिप्त आवेदन प्रक्रिया (आवेदन कैसे करें — कोई मनगढ़ंत चरण न लिखें), महत्वपूर्ण आधिकारिक लिंक (${OFFICIAL_UNCONFIRMED_HI}), और स्रोत एवं संदर्भ। Supplementary sources like Online Update STM or Umesh Talks are leads only, NEVER automatic proof.
-4. Generate concise English titleEn/shortSummaryEn/seoTitle/seoDescription/slug (lowercase hyphenated ASCII only), 5–8 tags[], imageAltText, featuredImageSuggestion (no fake dates/logos), 4–5 Hindi FAQs (no invented facts), and warnings[].`
-        : `You are the senior Hindi editorial writer for Scheme 2U (Bihar First, All India Second).
-Convert the provided topic/research input into a complete, SEO-friendly, simple Hindi article draft and structured fact-verification report.
-CRITICAL ACCURACY RULES:
-1. NEVER invent dates, amounts, vacancy counts, fees, eligibility numbers, or URLs.
+3. STRICT ZERO DUPLICATION:
+   - shortSummaryHi: brief 2-3 sentence overview only.
+   - fullContentHi: clean Markdown "## " headings, "- " bullets, and tables (NO HTML tags) covering ONLY topic-specific deep guidance (Job: pattern/syllabus/category-wise vacancy notes/after-apply; Scholarship: Fresh-Renewal/Institute-District-State verification/DBT payment/correction; Admission: merit/counselling/reporting; Scheme: purpose/benefit/status/helpline; Service: form-filling tips/receipt/download/common mistakes) + short final advice. Do NOT duplicate the same intro, dates list, or documents list stored in structured fields!
+   - howToApply: detailed vertical "Step 1: ...\n- ..." format covering only real/applicable portal steps, marking unconfirmed portal URLs with "${OFFICIAL_UNCONFIRMED_HI}".
+   - faqs[]: 4-5 Hindi FAQs covering questions NOT already answered directly in the body (zero invented facts).
+4. Generate concise English titleEn/shortSummaryEn/seoTitle/seoDescription/slug (lowercase hyphenated ASCII only), 5-8 tags[], imageAltText, featuredImageSuggestion (no fake dates/logos), and warnings[].`
+        : `You are the Senior Hindi Editorial Writer for Scheme 2U (Bihar First, All India Second).
+Convert the provided topic/research input into a complete, non-repetitive, SEO-friendly, simple Hindi article draft and structured fact-verification report.
+CRITICAL ACCURACY & ZERO-DUPLICATION RULES:
+1. NEVER invent dates, amounts, vacancy counts, fees, eligibility numbers, portal buttons, or URLs.
 2. Only use URLs that appear in the Retrieved Citations list below. If none are listed, leave URL fields empty ("").
 3. For ANY fact not officially confirmed, write EXACTLY: "${OFFICIAL_UNCONFIRMED_HI}"
-4. Include ALL sections clearly inside the JSON output (and reflect them in fullContentHi with clean Markdown headings "## " and bullets "- ", NO HTML tags):
-   - SEO-friendly Hindi title (titleHi)
-   - Short introduction (shortSummaryHi + intro section)
-   - Complete article in simple Hindi (fullContentHi)
-   - Eligibility (पात्रता एवं योग्यता)
-   - Important dates (महत्वपूर्ण तिथियां)
-   - Documents required (आवश्यक दस्तावेज)
-   - Application process (आवेदन प्रक्रिया)
-   - Important official links (महत्वपूर्ण आधिकारिक लिंक — strictly verified retrieved URLs only, otherwise note "${OFFICIAL_UNCONFIRMED_HI}")
-   - FAQs (faqs array, 4–6 clear Hindi Q&As without invented dates/fees)
-   - SEO meta description (seoDescription, concise under 160 chars)
-   - Relevant keywords (focusKeywords, comma-separated) and tags[] (5–10 concise Hindi/English tags)
-   - Featured image suggestion (featuredImageSuggestion: concise banner design idea matching this update without fake dates/logos) and imageAltText
-   - Sources and references (स्रोत एवं संदर्भ section at the end of fullContentHi)
-5. Populate sourceEvidence[] with key facts: Official notification, Announcement date, Application start date, Last date, Eligibility, Age limit, Application fee, Required documents, Benefits/payment amount, Application process, Official links.
-   - Status MUST be "unverified", "missing", "conflict", or "needs_review" (NEVER "verified").
-   - Use "missing" whenever the value is "${OFFICIAL_UNCONFIRMED_HI}".
-6. Put every unconfirmed detail into unverifiedItems[].
-7. Put every conflicting fact into conflicts[] (empty array if no conflict).
-8. Put practical editorial warnings into warnings[].`,
+4. STRICT ZERO DUPLICATION across JSON fields:
+   - shortSummaryHi: 2-3 sentence intro & current update ONLY.
+   - fullContentHi: clean "## " headings, "- " bullets, and tables (NO HTML tags) with deep category-relevant information NOT duplicated in structured fields (Job: post/category-wise table, exam pattern, syllabus, post-apply steps; Scholarship: purpose, Fresh/Renewal, Institute/District/State verification, DBT status, correction, precautions; Admission: course/session/seats, merit/counselling, reporting; Scheme: purpose, benefit tiers, status, helpline; Service: form accuracy, receipt saving, certificate download, common mistakes) + brief final advice (no intro repeat).
+   - howToApply: detailed vertical "Step 1: ...\n- ..." step-by-step instructions matching the REAL official portal only (skip irrelevant steps like Registration if not needed).
+   - faqs: 4-6 Hindi Q&As ONLY for questions not clearly answered in the main sections (zero invented facts).
+   - SEO metadata: seoTitle, seoDescription (<=160 chars), focusKeywords, tags[] (5-10), featuredImageSuggestion, imageAltText.
+5. Populate sourceEvidence[] with key facts (status: "unverified", "missing", "conflict", or "needs_review" — NEVER "verified"; mark conflicting notices as "conflict"!).
+6. Put every unconfirmed detail into unverifiedItems[], every conflicting fact into conflicts[], and practical warnings into warnings[].`,
       input: searchSkippedForFreeTier
         ? `Topic: ${cleanTopic}
 Category: ${params.category}

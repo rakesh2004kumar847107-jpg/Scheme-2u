@@ -358,6 +358,81 @@ export function parseHowToApplySteps(raw?: string | null): string[] {
   return cleaned;
 }
 
+export interface StructuredHowToStep {
+  stepNumber: number;
+  title: string;
+  details: string[];
+}
+
+/**
+ * Parses `howToApply` into rich vertical Step cards (`title` + nested bullet `details`)
+ * preserving multi-line instructions for both old simple lists and new detailed guides.
+ */
+export function parseStructuredHowToApply(raw?: string | null): StructuredHowToStep[] {
+  if (!raw || typeof raw !== 'string') return [];
+  const trimmed = raw.replace(/\r\n/g, '\n').trim();
+  if (!trimmed || isMissingConfirmationText(trimmed)) return [];
+
+  const lines = trimmed
+    .split('\n')
+    .map((line) => line.replace(/<\/?(?:p|br|div|li|ul|ol|strong|b)\b[^>]*>/gi, '').trim())
+    .filter((line) => line && !/^#{1,4}\s+/.test(line));
+
+  if (lines.length === 0) return [];
+
+  const hasExplicitSteps = lines.some((l) =>
+    /^(?:step\s*\d+|चरण\s*\d+)\s*[:.)-]/i.test(l.replace(/\*\*/g, ''))
+  );
+
+  if (hasExplicitSteps) {
+    const steps: StructuredHowToStep[] = [];
+    let current: StructuredHowToStep | null = null;
+
+    for (const line of lines) {
+      const cleanNoStars = line.replace(/\*\*/g, '').trim();
+      const stepMatch = cleanNoStars.match(/^(?:step\s*\d+|चरण\s*\d+)\s*[:.)-]\s*(.*)$/i);
+      if (stepMatch) {
+        if (current) steps.push(current);
+        current = {
+          stepNumber: steps.length + 1,
+          title: stepMatch[1].trim() || `चरण ${steps.length + 1}`,
+          details: []
+        };
+      } else if (current) {
+        const cleanedDetail = line.replace(/^[-•*]\s+/, '').trim();
+        if (cleanedDetail) current.details.push(cleanedDetail);
+      } else {
+        // Introductory line before Step 1
+        current = {
+          stepNumber: 1,
+          title: line.replace(/^[-•*]\s+/, '').replace(/\*\*/g, '').trim(),
+          details: []
+        };
+      }
+    }
+    if (current) steps.push(current);
+    return steps;
+  }
+
+  // Fallback for legacy posts (numbered lines or simple bullets)
+  const legacySteps = parseHowToApplySteps(trimmed);
+  return legacySteps.map((stepText, idx) => {
+    const colonIdx = stepText.indexOf(':');
+    if (colonIdx > 3 && colonIdx < 55) {
+      return {
+        stepNumber: idx + 1,
+        title: stepText.slice(0, colonIdx).replace(/\*\*/g, '').trim(),
+        details: [stepText.slice(colonIdx + 1).trim()].filter(Boolean)
+      };
+    }
+    return {
+      stepNumber: idx + 1,
+      title: stepText,
+      details: []
+    };
+  });
+}
+
 export interface PostMissingInfoAudit {
   profile: PostContentProfile;
   missingImportant: { key: string; labelEn: string; labelHi: string }[];
@@ -491,49 +566,152 @@ export function extractLifecycleStage(text?: string | null): string {
   return 'general';
 }
 
+export function getJobArticleTemplate(): string {
+  return [
+    '## भर्ती का विस्तृत विवरण',
+    `- **विभाग / आयोग:** ${MISSING_CONFIRMATION_HI}`,
+    `- **विज्ञापन संख्या:** ${MISSING_CONFIRMATION_HI}`,
+    `- **कुल पद:** ${MISSING_CONFIRMATION_HI}`,
+    '',
+    '## पदों का विवरण व श्रेणीवार रिक्तियां',
+    '| पद का नाम | कुल पद | UR | EWS | OBC / BC / EBC | SC / ST |',
+    '| --- | --- | --- | --- | --- | --- |',
+    `| ${MISSING_CONFIRMATION_HI} | - | - | - | - | - |`,
+    '',
+    '## परीक्षा पैटर्न एवं सिलेबस',
+    `- **परीक्षा माध्यम / चरण:** ${MISSING_CONFIRMATION_HI}`,
+    `- **विषय / अंक / समय:** ${MISSING_CONFIRMATION_HI}`,
+    '',
+    '## आवेदन के बाद आगे की प्रक्रिया',
+    `- **एडमिट कार्ड / परीक्षा / मेरिट / दस्तावेज़ सत्यापन:** ${MISSING_CONFIRMATION_HI}`,
+    '',
+    '## निष्कर्ष / अंतिम सलाह',
+    '- आवेदन से पहले आधिकारिक नोटिफिकेशन PDF में सभी नियम, तिथि और शुल्क स्वयं अवश्य जाँचें।'
+  ].join('\n');
+}
+
 export function getScholarshipArticleTemplate(): string {
   return [
-    '## संक्षिप्त परिचय',
+    '## योजना का उद्देश्य एवं लाभ',
     MISSING_CONFIRMATION_HI,
     '',
-    '## ताज़ा अपडेट और महत्वपूर्ण जानकारी',
-    `- **छात्रवृत्ति योजना / प्रकार (Fresh / Renewal):** ${MISSING_CONFIRMATION_HI}`,
-    `- **छात्रवृत्ति राशि / लाभ:** ${MISSING_CONFIRMATION_HI}`,
-    `- **सत्र / शैक्षणिक वर्ष:** ${MISSING_CONFIRMATION_HI}`,
-    '',
-    '## पात्रता, आय सीमा एवं शैक्षणिक योग्यता',
-    `- **निवास एवं वर्ग:** ${MISSING_CONFIRMATION_HI}`,
+    '## श्रेणीवार छात्रवृत्ति राशि एवं लाभ',
+    `- **Fresh / Renewal नियम:** ${MISSING_CONFIRMATION_HI}`,
     `- **वार्षिक आय सीमा:** ${MISSING_CONFIRMATION_HI}`,
-    `- **शैक्षणिक योग्यता / अंक सीमा:** ${MISSING_CONFIRMATION_HI}`,
+    `- **श्रेणीवार राशि:** ${MISSING_CONFIRMATION_HI}`,
     '',
-    '## संस्थान सत्यापन, चयन एवं भुगतान प्रक्रिया',
-    `- **संस्थान सत्यापन (Institute Verification):** ${MISSING_CONFIRMATION_HI}`,
-    `- **चयन एवं DBT भुगतान प्रक्रिया:** ${MISSING_CONFIRMATION_HI}`,
+    '## सत्यापन प्रक्रिया (Verification Flow)',
+    `- **Institute Verification:** ${MISSING_CONFIRMATION_HI}`,
+    `- **District / State Verification:** ${MISSING_CONFIRMATION_HI}`,
     '',
-    '## महत्वपूर्ण निर्देश',
-    `- आवेदन से पहले आधिकारिक पोर्टल पर नवीनतम दिशा-निर्देश अवश्य जांचें।`
+    '## Application Status, Payment व Correction प्रक्रिया',
+    `- **Application Status कैसे जांचें:** ${MISSING_CONFIRMATION_HI}`,
+    `- **DBT Payment Status:** ${MISSING_CONFIRMATION_HI}`,
+    `- **त्रुटि सुधार (Correction):** ${MISSING_CONFIRMATION_HI}`,
+    '',
+    '## जरूरी सावधानियाँ',
+    '- बैंक खाता आधार (NPCI/DBT) से सीडेड हो और सभी प्रमाणपत्रों में नाम व जन्मतिथि एक समान रखें।'
+  ].join('\n');
+}
+
+export function getAdmissionArticleTemplate(): string {
+  return [
+    '## कोर्स, सत्र और विश्वविद्यालय / बोर्ड विवरण',
+    `- **संस्थान / विश्वविद्यालय:** ${MISSING_CONFIRMATION_HI}`,
+    `- **कोर्स एवं सत्र:** ${MISSING_CONFIRMATION_HI}`,
+    `- **विषय एवं कुल सीटें:** ${MISSING_CONFIRMATION_HI}`,
+    '',
+    '## Merit List / Counselling प्रक्रिया',
+    `- **मेरिट सूची / काउंसलिंग चरण:** ${MISSING_CONFIRMATION_HI}`,
+    '',
+    '## Admission के बाद की प्रक्रिया',
+    `- **कॉलेज रिपोर्टिंग एवं दस्तावेज़ सत्यापन:** ${MISSING_CONFIRMATION_HI}`,
+    '',
+    '## निष्कर्ष / अंतिम सलाह',
+    '- केवल संबंधित बोर्ड या विश्वविद्यालय की आधिकारिक वेबसाइट से ही प्रॉस्पेक्टस व नोटिस सत्यापित करें।'
+  ].join('\n');
+}
+
+export function getSchemeArticleTemplate(): string {
+  return [
+    '## योजना का उद्देश्य एवं मुख्य लाभ',
+    MISSING_CONFIRMATION_HI,
+    '',
+    '## किसे कितना आर्थिक लाभ मिलेगा?',
+    `- **वित्तीय सहायता / अनुदान:** ${MISSING_CONFIRMATION_HI}`,
+    `- **किस्त / भुगतान का तरीका (DBT):** ${MISSING_CONFIRMATION_HI}`,
+    '',
+    '## आवेदन स्थिति और शिकायत / सहायता प्रक्रिया',
+    `- **स्थिति जांच (Status Check):** ${MISSING_CONFIRMATION_HI}`,
+    `- **हेल्पलाइन / शिकायत निवारण:** ${MISSING_CONFIRMATION_HI}`,
+    '',
+    '## निष्कर्ष / अंतिम सलाह',
+    '- किसी अनधिकृत दलाल को भुगतान न करें; आवेदन केवल आधिकारिक सरकारी पोर्टल पर करें।'
+  ].join('\n');
+}
+
+export function getOnlineServiceArticleTemplate(): string {
+  return [
+    '## सेवा का उद्देश्य और लाभ',
+    MISSING_CONFIRMATION_HI,
+    '',
+    '## फॉर्म भरते समय मुख्य सावधानियाँ',
+    `- **नाम, पता व मोबाइल मिलान:** ${MISSING_CONFIRMATION_HI}`,
+    '',
+    '## आवेदन Submit करने के बाद क्या करें?',
+    `- **आवेदन संख्या (Application Number) सुरक्षित रखना:** ${MISSING_CONFIRMATION_HI}`,
+    `- **Status चेक व Certificate/Card डाउनलोड:** ${MISSING_CONFIRMATION_HI}`,
+    '',
+    '## आम गलतियाँ और समाधान',
+    `- ${MISSING_CONFIRMATION_HI}`
   ].join('\n');
 }
 
 export function getHowToApplyTemplate(profileType: PostProfileType): string {
   if (profileType === 'exam_update') {
     return [
-      `1. आधिकारिक वेबसाइट पर जाएं (${MISSING_CONFIRMATION_HI})।`,
-      `2. संबंधित एडमिट कार्ड / रिजल्ट / उत्तर कुंजी लिंक खोलें।`,
-      `3. आवश्यक पंजीकरण विवरण दर्ज कर PDF डाउनलोड या सुरक्षित रखें।`
+      `Step 1: Official Website खोलें (${MISSING_CONFIRMATION_HI})`,
+      '- केवल संबंधित बोर्ड/आयोग के आधिकारिक पोर्टल पर जाएं।',
+      '- Admit Card / Result / Answer Key अनुभाग खोजें।',
+      'Step 2: Login / आवश्यक विवरण दर्ज करें',
+      '- Application Number / Roll Number / Date of Birth भरें।',
+      'Step 3: PDF देखें और डाउनलोड करें',
+      '- सभी विवरण (नाम, परीक्षा तिथि, केंद्र) जाँचकर प्रिंट सुरक्षित रखें।',
+      'Step 4: आगे की प्रक्रिया',
+      '- नोटिस में दिए गए अगले चरण (परीक्षा / आपत्ति / DV) का पालन करें।'
     ].join('\n');
   }
   if (profileType === 'scholarship') {
     return [
-      `1. आधिकारिक छात्रवृत्ति पोर्टल पर जाएं (${MISSING_CONFIRMATION_HI})।`,
-      `2. केवल आधिकारिक प्रक्रिया के अनुसार OTR / Fresh / Renewal पंजीकरण करें।`,
-      `3. सभी सत्यापित विवरण व आवश्यक दस्तावेज अपलोड कर संस्थान सत्यापन हेतु सबमिट करें।`
+      `Step 1: Official Scholarship Portal खोलें (${MISSING_CONFIRMATION_HI})`,
+      '- Fresh या Renewal विकल्प चुनें (केवल लागू होने पर)।',
+      'Step 2: Registration / OTR पूरा करें',
+      '- आधार, मोबाइल नंबर और ईमेल के साथ OTP सत्यापन पूरा करें।',
+      'Step 3: Login कर Application Form भरें',
+      '- नाम, जन्मतिथि, संस्थान का नाम, कोर्स व आय विवरण मूल दस्तावेजों के अनुसार भरें।',
+      'Step 4: Documents Upload करें',
+      '- निर्धारित साइज/फॉर्मेट में सभी आवश्यक प्रमाणपत्र अपलोड करें।',
+      'Step 5: Preview और Final Submit करें',
+      '- सबमिट से पहले हर विवरण दोबारा जांच लें; Final Submit के बाद Receipt डाउनलोड करें।',
+      'Step 6: Institute एवं आगे का Verification चेक करें',
+      '- अपने Portal से Institute/District Verification और Payment Status समय-समय पर देखते रहें।'
     ].join('\n');
   }
   return [
-    `1. आधिकारिक पोर्टल पर जाएं (${MISSING_CONFIRMATION_HI})।`,
-    `2. आधिकारिक नोटिफिकेशन ध्यानपूर्वक पढ़कर ऑनलाइन पंजीकरण पूरा करें।`,
-    `3. आवेदन फॉर्म जांचकर अंतिम सबमिट करें और प्रिंट/रसीद सुरक्षित रखें।`
+    `Step 1: Official Website खोलें (${MISSING_CONFIRMATION_HI})`,
+    '- विभाग के आधिकारिक पोर्टल पर जाएं और संबंधित लिंक चुनें।',
+    'Step 2: New Registration करें (यदि लागू हो)',
+    '- सक्रिय मोबाइल नंबर व ईमेल से पंजीकरण एवं OTP सत्यापन पूरा करें।',
+    'Step 3: Login कर Application Form भरें',
+    '- व्यक्तिगत, पता व शैक्षणिक विवरण मूल प्रमाणपत्र के अनुसार सावधानी से भरें।',
+    'Step 4: Documents / Photo / Signature Upload करें',
+    '- आधिकारिक अधिसूचना में दी गई साइज सीमा के अनुसार अपलोड करें।',
+    'Step 5: Preview करें और शुल्क भुगतान (यदि लागू हो)',
+    '- सबमिट से पहले हर कॉलम जाँचें, त्रुटि हो तो तुरंत सुधारें।',
+    'Step 6: Final Submit और Receipt प्रिंट करें',
+    '- Application Number सुरक्षित रखें और PDF रसीद डाउनलोड करें।',
+    'Step 7: आगे की प्रक्रिया',
+    '- आधिकारिक पोर्टल पर Status / Admit Card / Merit List के अपडेट जाँचते रहें।'
   ].join('\n');
 }
 
