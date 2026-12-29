@@ -85,7 +85,9 @@ service cloud.firestore {
         'seoDescription', 'focusKeywords', 'tags', 'faqs', 'sourceEvidence',
         'aiWarnings', 'aiGenerated', 'lastSourceCheckAt', 'sourceChangedFlag',
         'sourceChangeSummary', 'contentHash', 'editHistory', 'legacySourceId',
-        'reviewFlags', 'publishedAt', 'createdBy', 'createdAt', 'updatedAt', 'updatedBy'
+        'reviewFlags', 'publishedAt', 'createdBy', 'createdAt', 'updatedAt', 'updatedBy',
+        'bannerWidth', 'bannerHeight', 'bannerStoragePath', 'bannerContentType',
+        'bannerHeadlineHi', 'sourceUrls', 'author', 'excerpt'
       ];
       return data.keys().hasAll(['slug', 'titleEn', 'category', 'publicationStatus', 'verificationStatus', 'createdBy', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly(allowedKeys)
@@ -104,6 +106,14 @@ service cloud.firestore {
         && (!('fullContentEn' in data) || (data.fullContentEn is string && data.fullContentEn.size() <= 60000))
         && (!('fullContentHi' in data) || (data.fullContentHi is string && data.fullContentHi.size() <= 60000))
         && (!('year' in data) || data.year == null || (data.year is int && data.year >= 2000 && data.year <= 2100))
+        && (!('bannerWidth' in data) || data.bannerWidth == null || (data.bannerWidth is int && data.bannerWidth > 0 && data.bannerWidth <= 4096))
+        && (!('bannerHeight' in data) || data.bannerHeight == null || (data.bannerHeight is int && data.bannerHeight > 0 && data.bannerHeight <= 4096))
+        && (!('bannerStoragePath' in data) || (data.bannerStoragePath is string && data.bannerStoragePath.size() <= 300))
+        && (!('bannerContentType' in data) || (data.bannerContentType is string && data.bannerContentType.size() <= 60))
+        && (!('bannerHeadlineHi' in data) || (data.bannerHeadlineHi is string && data.bannerHeadlineHi.size() <= 200))
+        && (!('author' in data) || (data.author is string && data.author.size() <= 160))
+        && (!('excerpt' in data) || (data.excerpt is string && data.excerpt.size() <= 800))
+        && (!('sourceUrls' in data) || (data.sourceUrls is list && data.sourceUrls.size() <= 20))
         && (!('featuredImageUrl' in data) || isSafeHttpUrl(data.featuredImageUrl))
         && (!('officialApplicationUrl' in data) || isSafeHttpUrl(data.officialApplicationUrl))
         && (!('officialPdfUrl' in data) || isSafeHttpUrl(data.officialPdfUrl))

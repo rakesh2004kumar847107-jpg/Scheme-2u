@@ -23,7 +23,8 @@ import {
   Search,
   Import,
   UploadCloud,
-  ClipboardCheck
+  ClipboardCheck,
+  Zap
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import {
@@ -46,10 +47,12 @@ import { AdminPostEditor } from './AdminPostEditor';
 import { AiPostGenerator } from './AiPostGenerator';
 import { AdminBulkImportPanel } from './AdminBulkImportPanel';
 import { AdminSmartVerifyPanel } from './AdminSmartVerifyPanel';
+import { OneClickAutoPublish } from './OneClickAutoPublish';
 import { analyzeArticleQuality } from '../utils/articleQuality';
 
 type AdminTab =
   | 'dashboard'
+  | 'auto-publish'
   | 'ai-generator'
   | 'bulk-import'
   | 'smart-verify'
@@ -286,6 +289,7 @@ export const AdminDashboard: React.FC = () => {
     badge?: number;
   }[] = [
     { id: 'dashboard', label: 'Dashboard Overview', icon: LayoutDashboard },
+    { id: 'auto-publish', label: 'One-Click Auto Publish', icon: Zap },
     { id: 'ai-generator', label: 'AI Post Generator', icon: Sparkles },
     { id: 'bulk-import', label: 'Bulk Import', icon: UploadCloud },
     { id: 'smart-verify', label: 'Smart Verify & Publish', icon: ClipboardCheck, badge: counts.draft },
@@ -501,6 +505,13 @@ export const AdminDashboard: React.FC = () => {
               setCreatingManual(false);
             }}
           />
+        ) : activeTab === 'auto-publish' ? (
+          <OneClickAutoPublish
+            onPostSavedOrPublished={async () => {
+              await Promise.all([refreshAdminPosts(), refreshPublicPosts()]);
+            }}
+            onCancel={() => selectTab('dashboard')}
+          />
         ) : activeTab === 'ai-generator' ? (
           <AiPostGenerator
             onDraftCreated={async (createdDraft) => {
@@ -559,6 +570,14 @@ export const AdminDashboard: React.FC = () => {
                 </button>
                 <button
                   type="button"
+                  onClick={() => selectTab('auto-publish')}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold cursor-pointer"
+                >
+                  <Zap className="w-4 h-4 text-yellow-300" />
+                  <span>One-Click Auto Publish</span>
+                </button>
+                <button
+                  type="button"
                   onClick={() => selectTab('ai-generator')}
                   className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0B235B] hover:bg-blue-800 text-white text-xs font-extrabold cursor-pointer"
                 >
@@ -596,18 +615,18 @@ export const AdminDashboard: React.FC = () => {
             {/* Quick Workflow Guide */}
             <section className="bg-gradient-to-r from-[#071535] to-[#1740A0] text-white rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="space-y-1">
-                <h2 className="text-base font-extrabold">Publish from Official URL or PDF in Minutes</h2>
+                <h2 className="text-base font-extrabold">One-Click AI Auto Publish from Any URL</h2>
                 <p className="text-xs text-blue-100">
-                  Paste any official government link or PDF → AI creates a Hindi draft with source evidence → You review, verify, and publish.
+                  Paste any article or official link → AI verifies official sources &amp; writes complete Hindi article → Generates 1280×720 banner with your original photo → Uploads to Firebase Storage → Preview &amp; click PUBLISH NOW.
                 </p>
               </div>
               <button
                 type="button"
-                onClick={() => selectTab('ai-generator')}
+                onClick={() => selectTab('auto-publish')}
                 className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-yellow-400 hover:bg-yellow-300 text-[#071535] text-xs font-extrabold cursor-pointer shrink-0"
               >
-                <Sparkles className="w-4 h-4" />
-                <span>Open AI Post Generator</span>
+                <Zap className="w-4 h-4" />
+                <span>Open One-Click Auto Publish</span>
               </button>
             </section>
 

@@ -58,6 +58,14 @@ export interface CmsPost {
   year: number;
   featuredImageUrl?: string;
   imageAltText?: string;
+  bannerWidth?: number;
+  bannerHeight?: number;
+  bannerStoragePath?: string;
+  bannerContentType?: string;
+  bannerHeadlineHi?: string;
+  excerpt?: string;
+  author?: string;
+  sourceUrls?: string[];
   organizationEn: string;
   organizationHi: string;
   postNameEn?: string;

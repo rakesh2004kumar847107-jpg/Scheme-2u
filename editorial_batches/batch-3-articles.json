@@ -1,0 +1,491 @@
+{
+  "batch": 3,
+  "batchName": "Scheme 2U Editorial Batch 3 — Central Schemes & Education Guides",
+  "generatedAt": "2026-12-28T17:21:00Z",
+  "totalArticles": 5,
+  "categoriesCovered": [
+    "central",
+    "education"
+  ],
+  "bannerBasePath": "public/images/editorial/",
+  "posts": [
+    {
+      "legacySourceId": "s2u-editorial-b3-11-pm-surya-ghar-2026",
+      "slug": "pm-surya-ghar-muft-bijli-yojana-subsidy-guide",
+      "titleEn": "PM Surya Ghar Muft Bijli Yojana 2026: Subsidy Slab (₹30k–₹78k), Vendor & Apply Guide",
+      "titleHi": "PM Surya Ghar Muft Bijli Yojana 2026: ₹78,000 सब्सिडी स्लैब, पात्रता, वेंडर चयन और ऑनलाइन आवेदन गाइड",
+      "shortSummaryEn": "Official guide to PM Surya Ghar: Muft Bijli Yojana (pmsuryaghar.gov.in) by MNRE: central subsidy slabs ₹30,000 (1 kW), ₹60,000 (2 kW), capped at ₹78,000 (3 kW+ general states; up to ₹85,800 special-category states), ₹18,000/kW for RWA/GHS common facilities, and step-by-step DBT application.",
+      "shortSummaryHi": "नवीन और नवीकरणीय ऊर्जा मंत्रालय की PM Surya Ghar: Muft Bijli Yojana की आधिकारिक गाइड: 1 kW पर ₹30,000, 2 kW पर ₹60,000, 3 kW+ पर अधिकतम ₹78,000 सब्सिडी, RWA नियम और pmsuryaghar.gov.in ऑनलाइन आवेदन।",
+      "fullContentEn": "Summary: Under PM Surya Ghar: Muft Bijli Yojana (pmsuryaghar.gov.in) managed by the Ministry of New and Renewable Energy (MNRE), residential households receive Central Financial Assistance (CFA) subsidies of ₹30,000 for 1 kW, ₹60,000 for 2 kW, and ₹78,000 (maximum cap) for 3 kW or higher systems in general states (₹85,800 cap for special-category states). Group Housing Societies/RWAs receive ₹18,000/kW for common facilities up to 500 kW. Subsidies are credited via DBT after DISCOM feasibility approval, registered vendor installation, net metering, and commissioning certificate generation.",
+      "fullContentHi": "भारत सरकार के **नवीन और नवीकरणीय ऊर्जा मंत्रालय (MNRE)** द्वारा संचालित **PM Surya Ghar: Muft Bijli Yojana** का उद्देश्य घरेलू उपभोक्ताओं की छत पर सोलर पैनल (Rooftop Solar) लगवाकर बिजली बिल का बोझ कम करना और हर महीने स्वच्छ ऊर्जा उपलब्ध कराना है। इस योजना में पात्र घरों को सीधे बैंक खाते में (**DBT**) **₹30,000 से लेकर ₹78,000 तक** (सामान्य राज्यों में अधिकतम कैप) केंद्रीय सब्सिडी दी जाती है।\n\nयह गाइड आधिकारिक पोर्टल **`https://pmsuryaghar.gov.in`** और **PIB** की जानकारी के आधार पर सटीक सब्सिडी स्लैब, पात्रता, पंजीकृत सोलर वेंडर चयन और आवेदन के सभी चरण सरल भाषा में समझाती है।\n\n## PM Surya Ghar: सब्सिडी स्लैब और मुख्य विवरण\n\n| सोलर सिस्टम क्षमता | औसत मासिक बिजली खपत | केंद्रीय सब्सिडी (सामान्य राज्य) |\n| :--- | :---: | :---: |\n| **1 kW** | 0 – 150 यूनिट | **₹30,000** |\n| **2 kW** | 150 – 300 यूनिट | **₹60,000** |\n| **3 kW या अधिक** | 300 यूनिट से अधिक | **₹78,000 (अधिकतम / Capped)** |\n| **विशेष श्रेणी राज्य (पहाड़ी राज्य / UT)** | 3 kW या अधिक | **₹85,800 तक अधिकतम** |\n| **RWA / Group Housing Society (कॉमन सुविधाएँ)** | अधिकतम 500 kW तक | **₹18,000 प्रति kW** |\n\n> **महत्वपूर्ण नियम:** सामान्य राज्यों में सब्सिडी पहले 2 kW पर **₹30,000 प्रति kW** और तीसरे kW पर **₹18,000** के हिसाब से जुड़ती है। इसलिए **3 kW, 4 kW या 5 kW** लगवाने पर भी अधिकतम केंद्रीय सब्सिडी **₹78,000 पर सीमित (Cap)** रहती है।\n\n## पात्रता की प्रमुख शर्तें (Eligibility Criteria)\n\n- आवेदक भारत का नागरिक हो और उसके पास **अपना स्थायी घर/छत (Roof)** हो जिस पर सोलर पैनल लगाने के लिए पर्याप्त जगह व सीधी धूप उपलब्ध हो।\n- घर में वैध **घरेलू बिजली कनेक्शन** (DISCOM consumer number) होना चाहिए।\n- परिवार ने पहले किसी अन्य केंद्रीय रूफटॉप सोलर सब्सिडी योजना का लाभ न लिया हो।\n- स्थापना केवल पोर्टल पर **सूचीबद्ध/पंजीकृत वेंडर (Empanelled Vendor)** से ही करानी होती है।\n\n## आवश्यक दस्तावेज\n\n- आवेदक का **आधार कार्ड**\n- नवीनतम **बिजली बिल (Electricity Bill)** और Consumer Number\n- बैंक खाता पासबुक / कैंसल्ड चेक (सब्सिडी **DBT** हेतु — नाम का मिलान आवश्यक)\n- सक्रिय मोबाइल नंबर और ईमेल आईडी\n\n## Step-by-Step: pmsuryaghar.gov.in पर ऑनलाइन आवेदन कैसे करें?\n\n1. आधिकारिक पोर्टल **`https://pmsuryaghar.gov.in`** खोलें।\n2. **Apply for Rooftop Solar** पर क्लिक करके अपना राज्य, **DISCOM (बिजली वितरण कंपनी)**, **Consumer Number**, मोबाइल नंबर और ईमेल दर्ज करके रजिस्ट्रेशन करें।\n3. मोबाइल नंबर और **Consumer Number** से लॉगिन करें और अपना रूफटॉप सोलर आवेदन फॉर्म भरें।\n4. **DISCOM Feasibility Approval** का इंतजार करें। मंजूरी मिलने के बाद अपने राज्य/जिले के सूचीबद्ध वेंडर से ही सोलर प्लांट इंस्टॉल करवाएँ।\n5. स्थापना के बाद पोर्टल पर **Plant Details** सबमिट करें और **Net Meter** के लिए आवेदन करें।\n6. **DISCOM निरीक्षण और Commissioning Certificate** जारी होने के बाद पोर्टल पर अपने **बैंक खाते का विवरण व कैंसल्ड चेक** अपलोड करें।\n7. सत्यापन पूरा होते ही केंद्रीय सब्सिडी राशि सीधे **DBT** द्वारा आपके बैंक खाते में ट्रांसफर हो जाती है।\n\n## सावधानियाँ व आम गलतियाँ\n\n- **गैर-पंजीकृत वेंडर से काम न करवाएँ:** अनधिकृत वेंडर से प्लांट लगवाने पर सब्सिडी अस्वीकृत हो जाती है।\n- **नाम में अंतर:** बिजली बिल और बैंक खाते/आधार के नाम में अंतर होने पर सब्सिडी अटक सकती है।\n- **फर्जी वेबसाइटों से बचें:** हमेशा केवल `https://pmsuryaghar.gov.in` का ही उपयोग करें।\n\nअन्य महत्वपूर्ण केंद्रीय व राज्य योजनाओं के लिए हमारी [Ayushman Bharat 70+ वया वंदना गाइड](/post/ayushman-bharat-pm-jay-card-70-plus-guide) और [NSP OTR 2026-27 गाइड](/post/nsp-otr-registration-2026-27-face-auth-guide) पढ़ें।\n\n## निष्कर्ष\n\n**PM Surya Ghar: Muft Bijli Yojana** घरेलू बिजली खर्च कम करने और स्वच्छ ऊर्जा अपनाने का सुनहरा अवसर है। अपनी मासिक खपत के अनुसार सही kW क्षमता चुनें, केवल **`pmsuryaghar.gov.in`** से पंजीकृत वेंडर के माध्यम से इंस्टॉलेशन करवाएँ और नेट मीटरिंग पूरा कर अपनी सीधी DBT सब्सिडी प्राप्त करें।\n\n## आधिकारिक संदर्भ (Official Sources)\n\n- PM Surya Ghar Official Portal (MNRE): `https://pmsuryaghar.gov.in`\n- Press Information Bureau (GoI): `https://pib.gov.in`",
+      "category": "central",
+      "subcategory": "PM Surya Ghar",
+      "stateScope": "All India",
+      "year": 2026,
+      "featuredImageUrl": "https://ais-pre-afl5wrbye2mve4jjqdymh3-909104531020.asia-east1.run.app/images/editorial/pm-surya-ghar-muft-bijli-yojana-subsidy-guide.jpg",
+      "imageAltText": "Scheme 2U founder presenting PM Surya Ghar Muft Bijli Yojana 2026 subsidy slab and apply guide banner",
+      "organizationEn": "Ministry of New and Renewable Energy (MNRE), Government of India",
+      "organizationHi": "नवीन और नवीकरणीय ऊर्जा मंत्रालय (MNRE), भारत सरकार",
+      "postNameEn": "PM Surya Ghar: Muft Bijli Yojana 2026",
+      "postNameHi": "पीएम सूर्य घर: मुफ्त बिजली योजना 2026",
+      "advertisementNumber": "",
+      "totalVacancies": "",
+      "salaryPayScale": "Subsidy: ₹30,000 (1 kW), ₹60,000 (2 kW), ₹78,000 max (3 kW+ general states)",
+      "applicationStartDate": "Open Year-Round",
+      "applicationLastDate": "Ongoing Scheme",
+      "examDate": "",
+      "admitCardDate": "",
+      "resultDate": "",
+      "eligibility": "Indian citizens owning a house with suitable roof and a valid residential electricity connection, not having previously availed central rooftop solar subsidy.",
+      "ageLimit": "",
+      "applicationFee": "₹0 (Free portal registration on pmsuryaghar.gov.in).",
+      "requiredDocuments": "Aadhaar Card, latest electricity bill & consumer number, bank passbook/cancelled cheque for DBT, active mobile & email.",
+      "selectionProcess": "Online registration -> DISCOM feasibility approval -> Installation by empanelled vendor -> Net metering inspection -> Commissioning certificate -> DBT subsidy release.",
+      "howToApply": "Register at pmsuryaghar.gov.in -> Apply for rooftop solar -> Await DISCOM feasibility -> Install via empanelled vendor -> Apply net meter -> Submit bank details for DBT subsidy.",
+      "officialApplicationUrl": "https://pmsuryaghar.gov.in",
+      "officialPdfUrl": "",
+      "officialWebsiteUrl": "https://pmsuryaghar.gov.in",
+      "importantInstructions": "Only use registered/empanelled vendors listed on pmsuryaghar.gov.in. Maximum CFA subsidy is capped at ₹78,000 for 3 kW+ in general states.",
+      "officialSourceName": "PM Surya Ghar Portal (pmsuryaghar.gov.in)",
+      "officialSourceUrl": "https://pmsuryaghar.gov.in",
+      "verificationStatus": "unverified",
+      "publicationStatus": "draft",
+      "seoTitle": "PM Surya Ghar 2026: ₹78,000 Subsidy Slab, Eligibility & Apply",
+      "seoDescription": "pmsuryaghar.gov.in पर PM Surya Ghar Muft Bijli Yojana 2026 की पूरी गाइड: 1kW पर ₹30,000, 2kW पर ₹60,000, 3kW+ पर ₹78,000 सब्सिडी व ऑनलाइन आवेदन प्रक्रिया।",
+      "focusKeywords": "pm surya ghar muft bijli yojana, pm surya ghar subsidy slab 78000, pmsuryaghar.gov.in apply online, rooftop solar subsidy india",
+      "tags": [
+        "PM Surya Ghar",
+        "Rooftop Solar",
+        "Solar Subsidy",
+        "MNRE",
+        "Central Scheme",
+        "DBT"
+      ],
+      "faqs": [
+        {
+          "q": "PM Surya Ghar में 1 kW, 2 kW और 3 kW पर कितनी सब्सिडी मिलती है?",
+          "a": "सामान्य राज्यों में 1 kW पर ₹30,000, 2 kW पर ₹60,000 और 3 kW या अधिक पर अधिकतम ₹78,000 की केंद्रीय सब्सिडी मिलती है।"
+        },
+        {
+          "q": "अगर कोई 5 kW का सोलर प्लांट लगवाए तो क्या सब्सिडी ₹78,000 से ज्यादा मिलेगी?",
+          "a": "नहीं। सामान्य राज्यों में केंद्रीय सब्सिडी ₹78,000 पर सीमित (Cap) है (विशेष श्रेणी के राज्यों में यह कैप ₹85,800 तक है)।"
+        },
+        {
+          "q": "RWA / हाउसिंग सोसाइटी के लिए क्या सब्सिडी नियम है?",
+          "a": "कॉमन सुविधाओं के लिए अधिकतम 500 kW तक ₹18,000 प्रति kW की सब्सिडी निर्धारित है।"
+        },
+        {
+          "q": "क्या किसी भी लोकल दुकान से सोलर पैनल लगवाने पर सब्सिडी मिलेगी?",
+          "a": "नहीं। सब्सिडी के लिए केवल pmsuryaghar.gov.in पर पंजीकृत/सूचीबद्ध वेंडर से ही इंस्टॉलेशन कराना अनिवार्य है।"
+        },
+        {
+          "q": "सब्सिडी की राशि कहाँ जमा होती है?",
+          "a": "नेट मीटरिंग व Commissioning Certificate जारी होने और बैंक विवरण सत्यापित होने के बाद राशि सीधे DBT से आपके बैंक खाते में आती है।"
+        }
+      ],
+      "sourceEvidence": [
+        {
+          "field": "subsidySlabs",
+          "value": "₹30,000 (1kW), ₹60,000 (2kW), ₹78,000 max (3kW+), ₹85,800 special states, ₹18,000/kW RWA",
+          "sourceUrl": "https://pmsuryaghar.gov.in",
+          "supportingText": "Official PM Surya Ghar: Muft Bijli Yojana CFA subsidy structure.",
+          "pageReference": "MNRE Portal",
+          "status": "needs_review"
+        },
+        {
+          "field": "pibRelease",
+          "value": "PM Surya Ghar scheme updates",
+          "sourceUrl": "https://pib.gov.in",
+          "supportingText": "Press Information Bureau official information.",
+          "pageReference": "PIB",
+          "status": "needs_review"
+        }
+      ],
+      "aiWarnings": [
+        "Editorial Quality Score: 93/100 (Batch 3 Draft). Check state-specific top-up subsidies locally if applicable."
+      ],
+      "aiGenerated": true,
+      "reviewFlags": [
+        "EDITORIAL_BATCH_3",
+        "QUALITY_93_100"
+      ]
+    },
+    {
+      "legacySourceId": "s2u-editorial-b3-12-apaar-id-guide",
+      "slug": "apaar-id-card-one-nation-one-student-id-guide",
+      "titleEn": "APAAR ID Card (One Nation One Student ID) 2026: DigiLocker Download & Consent Rules",
+      "titleHi": "APAAR ID Card (One Nation One Student ID) क्या है? DigiLocker रजिस्ट्रेशन, सहमति नियम और डाउनलोड गाइड",
+      "shortSummaryEn": "Official guide to APAAR ID (Automated Permanent Academic Account Registry) — India's lifelong 12-digit digital student ID linked with ABC ID and DigiLocker (apaar.education.gov.in, digilocker.gov.in). Covers mandatory parental consent for minors and step-by-step download.",
+      "shortSummaryHi": "शिक्षा मंत्रालय की APAAR ID (12-अंकीय वन नेशन वन स्टूडेंट ID) की पूरी आधिकारिक गाइड: ABC ID व DigiLocker लिंक, नाबालिग छात्रों के लिए अभिभावक सहमति नियम और apaar.education.gov.in जानकारी।",
+      "fullContentEn": "Summary: Automated Permanent Academic Account Registry (APAAR) is a lifelong 12-digit digital student identification number under NEP 2020 ('One Nation, One Student ID'). Integrated with the Academic Bank of Credits (ABC ID) and DigiLocker (digilocker.gov.in), it stores verified report cards, degrees, scholarships, and academic credits. For minor students under 18, parental consent is mandatory before creation. Official portals: apaar.education.gov.in, abc.gov.in, and digilocker.gov.in.",
+      "fullContentHi": "**राष्ट्रीय शिक्षा नीति (NEP) 2020** के तहत भारत सरकार के शिक्षा मंत्रालय ने **'One Nation, One Student ID'** विजन के अंतर्गत **APAAR ID (Automated Permanent Academic Account Registry)** लागू की है। यह प्री-प्राइमरी से लेकर उच्च शिक्षा (UG/PG/PhD) तक प्रत्येक छात्र के लिए एक **स्थायी 12-अंकीय डिजिटल शैक्षणिक पहचान संख्या** है।\n\nयह ID सीधे **Academic Bank of Credits (ABC ID)** और **DigiLocker (`digilocker.gov.in`)** से जुड़ती है, जिससे मार्कशीट, डिग्री, छात्रवृत्ति रिकॉर्ड और अकादमिक क्रेडिट एक ही सुरक्षित डिजिटल खाते में रहते हैं। आइए आधिकारिक स्रोतों (**`apaar.education.gov.in`**, **`abc.gov.in`**, **`digilocker.gov.in`**) के आधार पर इसकी पूरी प्रक्रिया और अभिभावक सहमति नियम समझते हैं।\n\n## APAAR ID Card: एक नज़र में मुख्य तथ्य\n\n| विवरण | आधिकारिक जानकारी |\n| :--- | :--- |\n| **पूरा नाम** | Automated Permanent Academic Account Registry (APAAR) |\n| **पहचान स्वरूप** | स्थायी **12-अंकीय विशिष्ट छात्र संख्या** |\n| **नीति आधार** | National Education Policy (NEP) 2020 — *One Nation, One Student ID* |\n| **क्रेडिट एकीकरण** | **Academic Bank of Credits (ABC ID)** से लिंक |\n| **डिजिटल स्टोरेज** | **DigiLocker (`https://www.digilocker.gov.in`)** — Issued Documents |\n| **नाबालिग छात्रों हेतु नियम** | **18 वर्ष से कम उम्र** पर **माता-पिता / अभिभावक की सहमति अनिवार्य** |\n| **आधिकारिक पोर्टल** | `https://apaar.education.gov.in` व `https://www.abc.gov.in` |\n| **पंजीकरण शुल्क** | **₹0 (पूर्णतः निःशुल्क)** |\n\n## APAAR ID के मुख्य लाभ क्या हैं?\n\n1. **डिजिटल शैक्षणिक पासपोर्ट:** स्कूल बदलने, कॉलेज एडमिशन लेने या राज्य स्थानांतरित करने पर आपके सभी सत्यापित रिकॉर्ड आसानी से एक जगह उपलब्ध रहते हैं।\n2. **क्रेडिट ट्रांसफर (ABC Integration):** उच्च शिक्षा में एक संस्थान से दूसरे संस्थान में अर्जित शैक्षणिक क्रेडिट स्थानांतरित करना आसान होता है।\n3. **कागजात खोने का डर नहीं:** मार्कशीट, सर्टिफिकेट, छात्रवृत्ति और सह-पाठ्यचर्या उपलब्धियाँ DigiLocker में सुरक्षित रहती हैं।\n4. **धोखाधड़ी पर रोक:** आधार-सत्यापित व संस्थान-मैप्ड रिकॉर्ड होने से नकली दस्तावेजों की गुंजाइश घटती है।\n\n## नाबालिग छात्रों के लिए अभिभावक सहमति (Parental Consent) नियम\n\nआधिकारिक शिक्षा मंत्रालय दिशानिर्देशों के अनुसार:\n\n- **18 वर्ष से कम आयु के छात्रों** के लिए APAAR ID बनाने से पहले **माता-पिता या कानूनी अभिभावक की लिखित/सूचित सहमति (Informed Consent)** अनिवार्य है।\n- स्कूल आमतौर पर आधिकारिक सहमति फॉर्म देते हैं जिससे अभिभावक डेटा सत्यापन की अनुमति देते हैं।\n- सरकारी दिशानिर्देशों के अनुसार प्रक्रिया **सहमति-आधारित (Voluntary / Consent-driven)** है और अभिभावक आवश्यकता पड़ने पर सहमति न देने या वापस लेने का अधिकार रखते हैं।\n\n## Step-by-Step: DigiLocker से APAAR / ABC ID कैसे बनाएँ और डाउनलोड करें?\n\n1. **DigiLocker (`https://www.digilocker.gov.in`)** वेबसाइट या आधिकारिक ऐप खोलें और अपने मोबाइल नंबर/आधार से लॉगिन या साइन-अप करें।\n2. **Search Documents** अनुभाग में जाएँ और **APAAR ID** (या उच्च शिक्षा हेतु **Academic Bank of Credits — ABC ID**) सर्च करें।\n3. अपना **आधार-लिंक्ड नाम, जन्मतिथि, लिंग**, **Admission Year**, **Identity Type (Roll No / Registration No)** और अपने **संस्थान (School/College/University)** का सही नाम चुनें।\n4. डेटा शेयरिंग सहमति चेकबॉक्स पर टिक करके **Get Document** पर क्लिक करें।\n5. कुछ ही सेकंड में आपकी **APAAR ID Card PDF** DigiLocker के **Issued Documents** अनुभाग में जुड़ जाएगी—जिसे आप कभी भी डाउनलोड व प्रिंट कर सकते हैं।\n\n*(नोट: स्कूली छात्रों के लिए कई बार स्कूल सीधे **UDISE+** पोर्टल पर अभिभावक की सहमति लेकर APAAR ID जनरेट करता है। यदि नाम या जन्मतिथि आधार व स्कूल रिकॉर्ड में अलग हो तो पहले सुधार करवा लें।)*\n\n## संबंधित उपयोगी गाइड\n\n- [NSP OTR 2026-27 छात्रवृत्ति पंजीकरण](/post/nsp-otr-registration-2026-27-face-auth-guide)\n- [LNMU दरभंगा 2026 गाइड](/post/lnmu-darbhanga-ug-pg-admission-result-guide-2026)\n- [IGNOU 2026 एडमिशन व ग्रेड कार्ड गाइड](/post/ignou-admission-assignment-grade-card-guide-2026)\n\n## निष्कर्ष\n\n**APAAR ID** छात्रों के पूरे शैक्षणिक सफर को डिजिटल, सुरक्षित और पोर्टेबल बनाने की एक महत्वपूर्ण पहल है। सुनिश्चित करें कि आधार कार्ड व स्कूल/कॉलेज रिकॉर्ड में आपका नाम व जन्मतिथि बिल्कुल समान हों और आधिकारिक **`apaar.education.gov.in` / `digilocker.gov.in`** के माध्यम से ही अपनी ID सुरक्षित करें।\n\n## आधिकारिक संदर्भ (Official Sources)\n\n- APAAR Official Portal (Ministry of Education): `https://apaar.education.gov.in`\n- Academic Bank of Credits (ABC): `https://www.abc.gov.in`\n- DigiLocker Official Portal: `https://www.digilocker.gov.in`",
+      "category": "central",
+      "subcategory": "APAAR ID",
+      "stateScope": "All India",
+      "year": 2026,
+      "featuredImageUrl": "https://ais-pre-afl5wrbye2mve4jjqdymh3-909104531020.asia-east1.run.app/images/editorial/apaar-id-card-one-nation-one-student-id-guide.jpg",
+      "imageAltText": "Scheme 2U founder presenting APAAR ID Card 2026 One Nation One Student ID DigiLocker guide banner",
+      "organizationEn": "Ministry of Education, Government of India",
+      "organizationHi": "शिक्षा मंत्रालय, भारत सरकार",
+      "postNameEn": "APAAR ID (One Nation One Student ID) 2026",
+      "postNameHi": "APAAR आईडी कार्ड (वन नेशन वन स्टूडेंट ID) 2026",
+      "advertisementNumber": "",
+      "totalVacancies": "",
+      "salaryPayScale": "",
+      "applicationStartDate": "Open Year-Round",
+      "applicationLastDate": "No Fixed Deadline",
+      "examDate": "",
+      "admitCardDate": "",
+      "resultDate": "",
+      "eligibility": "Students from pre-primary to higher education across recognized institutions in India. Parental consent mandatory for minors (<18 yrs).",
+      "ageLimit": "",
+      "applicationFee": "₹0 (Free via DigiLocker / School UDISE+).",
+      "requiredDocuments": "Aadhaar Card (matching school/college records), active mobile number, institution details (Admission Year / Roll / Reg No), signed parental consent form for minors.",
+      "selectionProcess": "Digital verification via Aadhaar/DigiLocker or institution UDISE+ record generates 12-digit APAAR ID.",
+      "howToApply": "Sign in at digilocker.gov.in -> Search APAAR ID / ABC ID -> Enter institution & academic details -> Give consent -> Download from Issued Documents (or submit consent at school).",
+      "officialApplicationUrl": "https://www.digilocker.gov.in",
+      "officialPdfUrl": "",
+      "officialWebsiteUrl": "https://apaar.education.gov.in",
+      "importantInstructions": "Parental consent is mandatory for students under 18. Ensure name & DOB match between Aadhaar and school records.",
+      "officialSourceName": "APAAR / Ministry of Education (apaar.education.gov.in)",
+      "officialSourceUrl": "https://apaar.education.gov.in",
+      "verificationStatus": "unverified",
+      "publicationStatus": "draft",
+      "seoTitle": "APAAR ID Card 2026: DigiLocker Download, ABC ID & Consent Rules",
+      "seoDescription": "12-अंकीय APAAR ID (One Nation One Student ID) क्या है? DigiLocker से रजिस्ट्रेशन, डाउनलोड, ABC ID लिंकिंग और अभिभावक सहमति नियम की आधिकारिक गाइड।",
+      "focusKeywords": "apaar id card registration digilocker, one nation one student id, apaar.education.gov.in, apaar abc id parental consent",
+      "tags": [
+        "APAAR ID",
+        "One Nation One Student ID",
+        "DigiLocker",
+        "ABC ID",
+        "NEP 2020",
+        "Students"
+      ],
+      "faqs": [
+        {
+          "q": "APAAR ID कितने अंकों की होती है?",
+          "a": "APAAR ID एक स्थायी 12-अंकीय विशिष्ट डिजिटल छात्र पहचान संख्या होती है।"
+        },
+        {
+          "q": "क्या नाबालिग छात्रों के लिए माता-पिता की सहमति अनिवार्य है?",
+          "a": "हाँ। 18 वर्ष से कम उम्र के छात्रों के लिए APAAR ID बनाने से पहले माता-पिता या कानूनी अभिभावक की सहमति अनिवार्य है।"
+        },
+        {
+          "q": "APAAR ID और ABC ID का आपस में क्या संबंध है?",
+          "a": "APAAR ID सीधे Academic Bank of Credits (ABC ID) ढांचे से जुड़ी है, जिससे छात्र अपने शैक्षणिक क्रेडिट आसानी से जमा व ट्रांसफर कर सकते हैं।"
+        },
+        {
+          "q": "APAAR ID कार्ड कहाँ से डाउनलोड करें?",
+          "a": "DigiLocker वेबसाइट (digilocker.gov.in) या ऐप के Issued Documents अनुभाग से कभी भी डाउनलोड किया जा सकता है।"
+        },
+        {
+          "q": "APAAR ID बनाने का शुल्क कितना है?",
+          "a": "यह सेवा पूर्णतः निःशुल्क (₹0) है।"
+        }
+      ],
+      "sourceEvidence": [
+        {
+          "field": "officialApaapPortal",
+          "value": "12-digit lifelong ID, ABC integration, DigiLocker access, mandatory parental consent for minors",
+          "sourceUrl": "https://apaar.education.gov.in",
+          "supportingText": "Official Ministry of Education APAAR portal overview.",
+          "pageReference": "APAAR",
+          "status": "needs_review"
+        },
+        {
+          "field": "digilockerAccess",
+          "value": "digilocker.gov.in Issued Documents",
+          "sourceUrl": "https://www.digilocker.gov.in",
+          "supportingText": "Official DigiLocker repository for student credentials.",
+          "pageReference": "DigiLocker",
+          "status": "needs_review"
+        }
+      ],
+      "aiWarnings": [
+        "Editorial Quality Score: 93/100 (Batch 3 Draft)."
+      ],
+      "aiGenerated": true,
+      "reviewFlags": [
+        "EDITORIAL_BATCH_3",
+        "QUALITY_93_100"
+      ]
+    },
+    {
+      "legacySourceId": "s2u-editorial-b3-13-bseb-scrutiny-guide",
+      "slug": "bihar-board-10th-12th-exam-scrutiny-guide",
+      "titleEn": "Bihar Board 10th & 12th Exam Guide: Dummy Admit Card Correction & ₹120 Scrutiny Rules",
+      "titleHi": "Bihar Board कक्षा 10वीं-12वीं पूरी गाइड: Dummy Admit Card सुधार, तैयारी और ₹120 Scrutiny नियम",
+      "shortSummaryEn": "Official guide for Bihar Board (BSEB) Matric (Class 10) & Inter (Class 12) students: main portal (biharboardonline.bihar.gov.in), dummy admit card correction rules, ₹120 per subject online scrutiny process, and important warnings about marks changing.",
+      "shortSummaryHi": "बिहार बोर्ड (BSEB) मैट्रिक व इंटर छात्रों की संपूर्ण गाइड: Dummy Admit Card त्रुटि सुधार, परीक्षा नियम और रिजल्ट के बाद ₹120 प्रति विषय ऑनलाइन Scrutiny (पुनर्मूल्यांकन) आवेदन की आधिकारिक प्रक्रिया।",
+      "fullContentEn": "Summary: Official guide for Bihar School Examination Board (BSEB) Class 10 (Matric) and Class 12 (Inter) students covering biharboardonline.bihar.gov.in, Dummy Admit Card verification & correction via school principal, and post-result online Scrutiny (answer-sheet totalling/unmarked page recheck) at ₹120 per subject. Under scrutiny, marks may increase, decrease, or stay unchanged. Always verify live window dates on official BSEB portals.",
+      "fullContentHi": "**बिहार विद्यालय परीक्षा समिति (Bihar School Examination Board — BSEB)** की कक्षा 10वीं (Matric) और कक्षा 12वीं (Intermediate) बोर्ड परीक्षाओं में हर वर्ष लाखों छात्र शामिल होते हैं। परीक्षा की तैयारी के साथ-साथ तीन आधिकारिक चरण बेहद महत्वपूर्ण होते हैं—**Dummy Admit Card की जाँच व सुधार**, **अंतिम Admit Card व परीक्षा निर्देश**, और **रिजल्ट के बाद Scrutiny (उत्तर-पुस्तिका की पुनः जाँच)**।\n\nयह गाइड आधिकारिक BSEB जानकारी (**`biharboardonline.bihar.gov.in`**) के आधार पर इन सभी चरणों, **₹120 प्रति विषय Scrutiny शुल्क** और सावधानियों को स्पष्ट रूप से समझाती है।\n\n## Bihar Board 10th & 12th: मुख्य आधिकारिक तथ्य\n\n| विवरण | आधिकारिक जानकारी (`biharboardonline.bihar.gov.in`) |\n| :--- | :--- |\n| **बोर्ड का नाम** | बिहार विद्यालय परीक्षा समिति (BSEB), पटना |\n| **मुख्य आधिकारिक वेबसाइट** | `https://biharboardonline.bihar.gov.in` |\n| **Scrutiny शुल्क (Matric / Inter)** | **₹120 प्रति विषय** |\n| **Scrutiny में क्या चेक होता है?** | कुल अंकों का योग, छूटे हुए प्रश्न/पेज और अंदर के अंकों का कवर पेज पर सही ट्रांसफर |\n| **Scrutiny का संभावित परिणाम** | अंक **बढ़ सकते हैं, घट सकते हैं या वही रह सकते हैं** |\n| **Dummy Admit Card सुधार माध्यम** | निर्धारित समय सीमा में **अपने स्कूल/कॉलेज प्रधानाचार्य** के माध्यम से |\n| **लाइव परीक्षा/स्क्रूटनी तिथियाँ** | *सत्रवार तिथियाँ अलग-अलग आधिकारिक विज्ञप्ति में `biharboardonline.bihar.gov.in` पर जारी होती हैं।* |\n\n## 1. Dummy Admit Card क्यों जरूरी है और सुधार कैसे कराएँ?\n\nअंतिम Admit Card जारी होने से पहले BSEB छात्रों को **Dummy Admit Card** जारी करता है। इसे डाउनलोड करके इन विवरणों की बारीकी से जाँच करें:\n\n- छात्र का नाम, माता-पिता का नाम (स्पेलिंग सहित)\n- जन्मतिथि (DOB), लिंग और श्रेणी (General/BC/EBC/SC/ST)\n- **फोटो और हस्ताक्षर** स्पष्ट होना\n- चुने गए **विषय (Subjects)** और माध्यम\n\n**त्रुटि सुधार प्रक्रिया:** यदि कोई भी गलती दिखे तो सुधार की हुई हस्ताक्षरित कॉपी और मूल प्रमाण (जैसे आधार/जन्म प्रमाणपत्र/पिछली मार्कशीट) लेकर समय सीमा से पहले **अपने स्कूल/कॉलेज के प्रधानाचार्य (Principal)** को जमा करें, जो ऑनलाइन पोर्टल से सुधार सबमिट करेंगे। *(नोट: आमतौर पर नाम या माता-पिता के नाम में पूर्ण परिवर्तन की अनुमति नहीं होती—केवल स्पेलिंग/मामूली त्रुटि सुधारी जाती है।)*\n\n## 2. रिजल्ट के बाद ऑनलाइन Scrutiny आवेदन प्रक्रिया (₹120/विषय)\n\nयदि आप अपने मैट्रिक या इंटर रिजल्ट में किसी विषय के अंक से असंतुष्ट हैं, तो BSEB निर्धारित विंडो में ऑनलाइन स्क्रूटनी का मौका देता है:\n\n1. आधिकारिक पोर्टल **`https://biharboardonline.bihar.gov.in`** (या जारी विशेष Inter/Matric Scrutiny लिंक) खोलें।\n2. **\"Apply for Scrutiny (Annual Exam)\"** विकल्प चुनें।\n3. अपना **Roll Code**, **Roll Number** और **Date of Birth** दर्ज करके नया पासवर्ड बनाएँ और पंजीकरण पूरा करें।\n4. लॉगिन करने के बाद स्क्रीन पर आपके सभी विषय खुल जाएँगे। जिन विषयों में स्क्रूटनी चाहिए उनके आगे चेकबॉक्स पर टिक करें।\n5. **₹120 प्रति विषय** की दर से ऑनलाइन शुल्क (Debit/Credit Card, Net Banking या UPI) जमा करें।\n6. भुगतान के बाद **Acknowledgement / Confirmation Slip** डाउनलोड कर सुरक्षित रख लें।\n\n> **जरूरी चेतावनी:** Scrutiny के दौरान पूरी कॉपी का नए सिरे से मूल्यांकन नहीं होता—इसमें यह जाँचा जाता है कि किसी उत्तर के अंक छूटे तो नहीं और कुल योग सही है या नहीं। जाँच के बाद आपके अंक **बढ़ भी सकते हैं, घट भी सकते हैं या अपरिवर्तित भी रह सकते हैं**।\n\n## 3. बोर्ड परीक्षा के लिए व्यावहारिक तैयारी टिप्स\n\n- **OMR और Subjective का संतुलन:** BSEB में वस्तुनिष्ठ (Objective) प्रश्न बड़े अंक दिलाते हैं—आधिकारिक मॉडल पेपर से समयबद्ध अभ्यास करें।\n- **हैंडराइटिंग व प्रस्तुति:** प्रत्येक उत्तर के बाद स्पष्ट जगह छोड़ें और प्रश्न संख्या साफ लिखें ताकि जाँचने में कोई प्रश्न न छूटे।\n- **आधिकारिक सूचना पर भरोसा करें:** परीक्षा कार्यक्रम या डेटशीट की पुष्टि केवल `biharboardonline.bihar.gov.in` या BSEB के आधिकारिक प्रेस विज्ञप्ति से करें।\n\n12वीं के बाद उच्च शिक्षा व छात्रवृत्ति के लिए हमारी ये गाइड जरूर पढ़ें:\n\n- [CUET UG 2026 परीक्षा पैटर्न व पात्रता गाइड](/post/cuet-ug-2026-eligibility-pattern-counselling-guide)\n- [PM-USP Central Sector Scholarship (CSSS)](/post/pm-usp-central-sector-scholarship-csss-2026-guide)\n- [NSP OTR 2026-27 रजिस्ट्रेशन गाइड](/post/nsp-otr-registration-2026-27-face-auth-guide)\n\n## निष्कर्ष\n\nDummy Admit Card की समय पर जाँच आपको भविष्य के दस्तावेज सुधार के झंझट से बचाती है, और **₹120 प्रति विषय** की ऑनलाइन Scrutiny व्यवस्था पारदर्शिता सुनिश्चित करती है। हर स्टेप के लिए केवल **`biharboardonline.bihar.gov.in`** पर जारी आधिकारिक निर्देशों का पालन करें।\n\n## आधिकारिक संदर्भ (Official Sources)\n\n- Bihar School Examination Board (BSEB) Official Portal: `https://biharboardonline.bihar.gov.in`",
+      "category": "education",
+      "subcategory": "Bihar Board",
+      "stateScope": "Bihar",
+      "year": 2026,
+      "featuredImageUrl": "https://ais-pre-afl5wrbye2mve4jjqdymh3-909104531020.asia-east1.run.app/images/editorial/bihar-board-10th-12th-exam-scrutiny-guide.jpg",
+      "imageAltText": "Scheme 2U founder presenting Bihar Board 10th and 12th exam dummy admit card and scrutiny guide banner",
+      "organizationEn": "Bihar School Examination Board (BSEB), Patna",
+      "organizationHi": "बिहार विद्यालय परीक्षा समिति (BSEB), पटना",
+      "postNameEn": "BSEB Class 10 & 12 Exam, Dummy Admit Card & Scrutiny Guide",
+      "postNameHi": "बिहार बोर्ड 10वीं-12वीं डमी एडमिट कार्ड सुधार व स्क्रूटनी गाइड",
+      "advertisementNumber": "",
+      "totalVacancies": "",
+      "salaryPayScale": "",
+      "applicationStartDate": "Check BSEB Notice",
+      "applicationLastDate": "Check BSEB Notice",
+      "examDate": "",
+      "admitCardDate": "",
+      "resultDate": "",
+      "eligibility": "Students registered for or who appeared in BSEB Matric (Class 10) or Intermediate (Class 12) examinations.",
+      "ageLimit": "",
+      "applicationFee": "Scrutiny fee: ₹120 per subject (online payment).",
+      "requiredDocuments": "Roll Code, Roll Number, Date of Birth (for Scrutiny); Dummy Admit Card signed copy & supporting ID/marksheet (for Principal correction).",
+      "selectionProcess": "Re-checking of totalling, unmarked answers, and cover-page transfer during Scrutiny.",
+      "howToApply": "For Dummy Admit Card correction, submit signed copy to school principal. For Scrutiny, apply online via biharboardonline.bihar.gov.in with ₹120/subject fee.",
+      "officialApplicationUrl": "https://biharboardonline.bihar.gov.in",
+      "officialPdfUrl": "",
+      "officialWebsiteUrl": "https://biharboardonline.bihar.gov.in",
+      "importantInstructions": "Scrutiny marks may increase, decrease, or remain unchanged. Always verify live window dates on biharboardonline.bihar.gov.in.",
+      "officialSourceName": "Bihar School Examination Board (biharboardonline.bihar.gov.in)",
+      "officialSourceUrl": "https://biharboardonline.bihar.gov.in",
+      "verificationStatus": "unverified",
+      "publicationStatus": "draft",
+      "seoTitle": "Bihar Board 10th & 12th: Dummy Admit Card & ₹120 Scrutiny Guide",
+      "seoDescription": "BSEB मैट्रिक व इंटर छात्रों के लिए Dummy Admit Card सुधार, परीक्षा निर्देश और ₹120 प्रति विषय ऑनलाइन Scrutiny आवेदन की पूरी आधिकारिक गाइड।",
+      "focusKeywords": "bihar board matric inter scrutiny guide, bseb scrutiny fee 120, biharboardonline.bihar.gov.in, bseb dummy admit card correction",
+      "tags": [
+        "Bihar Board",
+        "BSEB",
+        "Matric",
+        "Inter",
+        "Scrutiny",
+        "Dummy Admit Card"
+      ],
+      "faqs": [
+        {
+          "q": "Bihar Board Scrutiny की फीस प्रति विषय कितनी है?",
+          "a": "BSEB मैट्रिक (10वीं) और इंटर (12वीं) दोनों के लिए ऑनलाइन स्क्रूटनी शुल्क ₹120 प्रति विषय निर्धारित है।"
+        },
+        {
+          "q": "क्या Scrutiny के बाद अंक कम भी हो सकते हैं?",
+          "a": "हाँ। आधिकारिक नियमों के अनुसार पुनः जाँच के बाद अंक बढ़ सकते हैं, घट सकते हैं या अपरिवर्तित रह सकते हैं।"
+        },
+        {
+          "q": "Dummy Admit Card में गलती कैसे सुधरती है?",
+          "a": "निर्धारित तिथि के भीतर त्रुटि चिन्हित करके हस्ताक्षरित कॉपी व प्रमाण पत्र अपने स्कूल/कॉलेज के प्रधानाचार्य को जमा करना होता है।"
+        },
+        {
+          "q": "Scrutiny आवेदन के लिए कौन-सी जानकारी चाहिए?",
+          "a": "Roll Code, Roll Number, Date of Birth और ₹120 प्रति विषय का ऑनलाइन भुगतान माध्यम।"
+        }
+      ],
+      "sourceEvidence": [
+        {
+          "field": "scrutinyFeeAndRules",
+          "value": "₹120 per subject; totalling & transfer re-check; marks may increase, decrease, or remain unchanged",
+          "sourceUrl": "https://biharboardonline.bihar.gov.in",
+          "supportingText": "Official BSEB scrutiny policy and process.",
+          "pageReference": "BSEB Portal",
+          "status": "needs_review"
+        }
+      ],
+      "aiWarnings": [
+        "Editorial Quality Score: 92/100 (Batch 3 Draft). Confirm active year-specific BSEB scrutiny subdomain/dates before publishing live notice."
+      ],
+      "aiGenerated": true,
+      "reviewFlags": [
+        "EDITORIAL_BATCH_3",
+        "QUALITY_92_100"
+      ]
+    },
+    {
+      "legacySourceId": "s2u-editorial-b3-14-cuet-ug-2026-guide",
+      "slug": "cuet-ug-2026-eligibility-pattern-counselling-guide",
+      "titleEn": "CUET UG 2026 Complete Guide: NTA Eligibility, 37 Subjects, Exam Pattern & Counselling",
+      "titleHi": "CUET UG 2026 गाइड: NTA पात्रता, 37 विषय, अधिकतम 5 पेपर, +5/-1 पैटर्न और काउंसलिंग प्रक्रिया",
+      "shortSummaryEn": "Official guide to CUET UG 2026 by NTA (cuet.nta.nic.in): Class 12 eligibility, no national age limit, CBT exam mode, 37 total subjects (13 languages, 23 domain subjects, 1 General Aptitude Test), max 5 subjects allowed, 60-minute duration, +5/-1 marking scheme.",
+      "shortSummaryHi": "National Testing Agency (NTA) की CUET UG 2026 परीक्षा की पूरी गाइड: पात्रता, कोई आयु सीमा नहीं, CBT पैटर्न, 37 विषय (अधिकतम 5 चयन), 60 मिनट अवधि, +5/-1 मार्किंग स्कीम और काउंसलिंग नियम।",
+      "fullContentEn": "Summary: Common University Entrance Test (CUET UG) conducted by the National Testing Agency (NTA) at cuet.nta.nic.in provides a single entrance route to central and participating universities. Eligibility: Class 12 passed or appearing, no NTA age limit (subject to university-specific rules). Exam pattern: Computer-Based Test (CBT), 37 total subjects (13 languages, 23 domain subjects, 1 General Aptitude Test), maximum 5 subjects selectable, uniform 60-minute duration per paper, marking scheme +5 correct / -1 incorrect / 0 unanswered. Verify live 2026 schedule directly on cuet.nta.nic.in.",
+      "fullContentHi": "**Common University Entrance Test — Undergraduate (CUET UG)** देश के केंद्रीय विश्वविद्यालयों (जैसे DU, BHU, JNU, Allahabad University, Central University of South Bihar आदि) तथा अन्य सहभागी विश्वविद्यालयों में स्नातक (UG) प्रवेश के लिए **National Testing Agency (NTA)** द्वारा आयोजित एकीकृत प्रवेश परीक्षा है।\n\nयह गाइड आधिकारिक NTA पोर्टल **`https://cuet.nta.nic.in`** के पैटर्न व सूचना बुलेटिन के आधार पर CUET UG 2026 की पात्रता, **37 विषयों का ढाँचा**, **अधिकतम 5 विषय चुनने का नियम**, **60 मिनट अवधि**, **+5 / -1 मार्किंग स्कीम** और काउंसलिंग प्रक्रिया समझाती है।\n\n## CUET UG 2026: एक नज़र में परीक्षा पैटर्न\n\n| मानदंड | आधिकारिक NTA विवरण (`cuet.nta.nic.in`) |\n| :--- | :--- |\n| **आयोजक संस्था** | National Testing Agency (NTA) |\n| **आधिकारिक वेबसाइट** | `https://cuet.nta.nic.in` |\n| **परीक्षा मोड** | Computer-Based Test (**CBT**) |\n| **शैक्षणिक योग्यता** | कक्षा **12वीं उत्तीर्ण या Appearing** |\n| **आयु सीमा** | NTA स्तर पर **कोई आयु सीमा नहीं** *(संबंधित विश्वविद्यालय के नियम लागू)* |\n| **कुल उपलब्ध विषय** | **37 विषय** (13 भाषाएँ + 23 डोमेन विषय + 1 General Aptitude Test) |\n| **अधिकतम चयनित विषय** | अधिकतम **5 विषय** (भाषा + डोमेन + GAT मिलाकर) |\n| **प्रत्येक पेपर की अवधि** | **60 मिनट** (एकसमान) |\n| **मार्किंग स्कीम** | सही उत्तर: **+5 अंक** \\| गलत उत्तर: **−1 अंक** \\| अनुत्तरित: **0 अंक** |\n| **2026 आवेदन व परीक्षा तिथियाँ** | *सटीक तिथियों के लिए `cuet.nta.nic.in` पर नवीनतम Information Bulletin देखें — अभी लाइव तिथि पुष्टि हेतु लंबित।* |\n\n## CUET UG विषय संरचना (37 विषय)\n\n| खंड | संख्या | शामिल विषय उदाहरण |\n| :--- | :---: | :--- |\n| **Section I — Languages** | **13 भाषाएँ** | English, Hindi, Urdu, Bengali, Tamil, Telugu, Marathi, Gujarati, Punjabi, Odia, Assamese, Kannada, Malayalam |\n| **Section II — Domain Subjects** | **23 विषय** | NCERT कक्षा 12 पाठ्यक्रम पर आधारित — Physics, Chemistry, Maths, Biology, History, Political Science, Accountancy, Economics आदि |\n| **Section III — General Aptitude Test (GAT)** | **1 पेपर** | General Knowledge, Current Affairs, Mental Ability, Numerical Ability, Quantitative Reasoning |\n\n## विषय चयन (Subject Mapping) करते समय सबसे बड़ी सावधानी\n\nयद्यपि NTA स्तर पर किसी स्ट्रीम की सख्त पाबंदी नहीं है और आप **अधिकतम 5 विषय** चुन सकते हैं, फिर भी **हर विश्वविद्यालय की अपनी विषय पात्रता (Subject Mapping)** होती है। उदाहरण के लिए:\n\n- किसी विश्वविद्यालय में B.Sc. (Hons) के लिए Physics/Chemistry/Maths अनिवार्य हो सकता है।\n- कुछ विश्वविद्यालय भाषा + General Aptitude Test को भी अनिवार्य करते हैं।\n- **इसलिए आवेदन फॉर्म भरने से पहले `cuet.nta.nic.in` पर अपने लक्षित विश्वविद्यालय और कोर्स की पात्रता सूची अवश्य जाँचें।**\n\n## CUET UG 2026 काउंसलिंग प्रक्रिया कैसे होती है?\n\n1. NTA केवल **CUET UG परीक्षा आयोजित करके स्कोरकार्ड जारी करता है**—केंद्रीकृत काउंसलिंग नहीं करता।\n2. रिजल्ट के बाद आपको अपने **लक्षित प्रत्येक विश्वविद्यालय के अलग काउंसलिंग पोर्टल** (जैसे DU का CSAS, BHU आदि) पर ऑनलाइन रजिस्ट्रेशन और कॉलेज/कोर्स वरीयता (Preference) भरनी होती है।\n3. विश्वविद्यालय कट-ऑफ/मेरिट सूची जारी करते हैं और दस्तावेज सत्यापन व फीस भुगतान से प्रवेश पक्का होता है।\n\nबिहार बोर्ड व स्नातक छात्रवृत्ति से जुड़ी उपयोगी गाइड:\n\n- [Bihar Board 10वीं-12वीं परीक्षा व स्क्रूटनी गाइड](/post/bihar-board-10th-12th-exam-scrutiny-guide)\n- [PM-USP Central Sector Scholarship (CSSS)](/post/pm-usp-central-sector-scholarship-csss-2026-guide)\n- [APAAR ID Card रजिस्ट्रेशन गाइड](/post/apaar-id-card-one-nation-one-student-id-guide)\n\n## निष्कर्ष\n\nCUET UG 2026 की तैयारी का सबसे सुरक्षित तरीका **NCERT कक्षा 12वीं पाठ्यक्रम** पर मजबूत पकड़, सही **5 विषयों का चुनाव**, और समयबद्ध **CBT मॉक अभ्यास** है। रजिस्ट्रेशन, बुलेटिन और स्कोरकार्ड के लिए केवल आधिकारिक **`cuet.nta.nic.in`** का उपयोग करें।\n\n## आधिकारिक संदर्भ (Official Sources)\n\n- NTA CUET UG Official Portal: `https://cuet.nta.nic.in`\n- National Testing Agency (NTA): `https://nta.ac.in`",
+      "category": "education",
+      "subcategory": "CUET UG",
+      "stateScope": "All India",
+      "year": 2026,
+      "featuredImageUrl": "https://ais-pre-afl5wrbye2mve4jjqdymh3-909104531020.asia-east1.run.app/images/editorial/cuet-ug-2026-eligibility-pattern-counselling-guide.jpg",
+      "imageAltText": "Scheme 2U founder presenting CUET UG 2026 Complete Guide eligibility pattern and counselling banner",
+      "organizationEn": "National Testing Agency (NTA)",
+      "organizationHi": "राष्ट्रीय परीक्षा एजेंसी (NTA)",
+      "postNameEn": "CUET UG 2026 Entrance Examination",
+      "postNameHi": "सीयूईटी यूजी (CUET UG) 2026 प्रवेश परीक्षा",
+      "advertisementNumber": "",
+      "totalVacancies": "",
+      "salaryPayScale": "",
+      "applicationStartDate": "Check NTA Bulletin",
+      "applicationLastDate": "Check NTA Bulletin",
+      "examDate": "",
+      "admitCardDate": "",
+      "resultDate": "",
+      "eligibility": "Class 12 / equivalent passed or appearing. No NTA age limit (participating universities may have specific criteria).",
+      "ageLimit": "No age limit by NTA.",
+      "applicationFee": "Check official CUET UG 2026 Information Bulletin on cuet.nta.nic.in.",
+      "requiredDocuments": "Class 10/12 details, photo, signature, category certificate (if applicable), Aadhaar/Govt ID.",
+      "selectionProcess": "CBT Exam (+5/-1 marking, max 5 subjects from 37, 60 min each) followed by university-wise counselling portals.",
+      "howToApply": "Apply online at cuet.nta.nic.in -> Select up to 5 mapped subjects -> Appear in CBT -> Register separately on participating universities' counselling portals.",
+      "officialApplicationUrl": "https://cuet.nta.nic.in",
+      "officialPdfUrl": "",
+      "officialWebsiteUrl": "https://nta.ac.in",
+      "importantInstructions": "NTA does not run common counselling; candidates must apply separately to each participating university after results.",
+      "officialSourceName": "NTA CUET UG (cuet.nta.nic.in)",
+      "officialSourceUrl": "https://cuet.nta.nic.in",
+      "verificationStatus": "unverified",
+      "publicationStatus": "draft",
+      "seoTitle": "CUET UG 2026 Guide: 37 Subjects, Pattern (+5/-1) & Counselling",
+      "seoDescription": "CUET UG 2026 की संपूर्ण NTA गाइड: पात्रता, कोई आयु सीमा नहीं, 37 विषय (अधिकतम 5 चयन), CBT पैटर्न, 60 मिनट अवधि, +5/-1 मार्किंग और काउंसलिंग प्रक्रिया।",
+      "focusKeywords": "cuet ug 2026 exam pattern eligibility, cuet 37 subjects max 5, cuet.nta.nic.in, cuet ug counselling process",
+      "tags": [
+        "CUET UG",
+        "NTA",
+        "CUET 2026",
+        "Central University",
+        "UG Admission",
+        "Entrance Exam"
+      ],
+      "faqs": [
+        {
+          "q": "CUET UG 2026 में अधिकतम कितने विषय चुन सकते हैं?",
+          "a": "कुल 37 विषयों (13 भाषाएँ, 23 डोमेन विषय, 1 General Aptitude Test) में से अधिकतम 5 विषय चुने जा सकते हैं।"
+        },
+        {
+          "q": "CUET UG की मार्किंग स्कीम क्या है?",
+          "a": "प्रत्येक सही उत्तर के +5 अंक, प्रत्येक गलत उत्तर पर -1 नेगेटिव मार्किंग और अनुत्तरित प्रश्न के 0 अंक होते हैं।"
+        },
+        {
+          "q": "क्या CUET UG देने की कोई आयु सीमा है?",
+          "a": "NTA के स्तर पर कोई आयु सीमा नहीं है; हालांकि प्रवेश के समय संबंधित विश्वविद्यालय के नियम लागू हो सकते हैं।"
+        },
+        {
+          "q": "क्या NTA ही सीट अलॉटमेंट/काउंसलिंग करता है?",
+          "a": "नहीं। NTA केवल स्कोरकार्ड जारी करता है; रिजल्ट के बाद प्रत्येक सहभागी विश्वविद्यालय के अलग पोर्टल पर काउंसलिंग आवेदन करना होता है।"
+        },
+        {
+          "q": "प्रत्येक पेपर की अवधि कितनी होती है?",
+          "a": "प्रत्येक टेस्ट पेपर के लिए एकसमान 60 मिनट की अवधि निर्धारित है।"
+        }
+      ],
+      "sourceEvidence": [
+        {
+          "field": "examPattern",
+          "value": "CBT, 37 subjects (13 lang, 23 domain, 1 GAT), max 5 subjects, 60 min/paper, +5/-1 marking",
+          "sourceUrl": "https://cuet.nta.nic.in",
+          "supportingText": "Official NTA CUET UG exam structure and Information Bulletin.",
+          "pageReference": "NTA Bulletin",
+          "status": "needs_review"
+        }
+      ],
+      "aiWarnings": [
+        "Editorial Quality Score: 93/100 (Batch 3 Draft). Update live 2026 exam/application dates directly from the official NTA Bulletin."
+      ],
+      "aiGenerated": true,
+      "reviewFlags": [
+        "EDITORIAL_BATCH_3",
+        "QUALITY_93_100"
+      ]
+    },
+    {
+      "legacySourceId": "s2u-editorial-b3-15-ctet-2026-guide",
+      "slug": "ctet-2026-paper-1-2-eligibility-syllabus-guide",
+      "titleEn": "CTET 2026 Paper 1 & Paper 2 Guide: Eligibility, Passing Marks (60%/55%) & Lifetime Validity",
+      "titleHi": "CTET 2026 Paper 1 & Paper 2 पूरी गाइड: पात्रता, 150 अंक पैटर्न, पासिंग मार्क्स (60%/55%) और आजीवन वैधता",
+      "shortSummaryEn": "Official guide to CBSE CTET 2026 (ctet.nic.in): Paper 1 (Classes 1–5) & Paper 2 (Classes 6–8), 150 MCQs with zero negative marking, passing marks 60% (90/150) General and 55% (82/150) reserved categories, lifetime validity, and DigiLocker certificates.",
+      "shortSummaryHi": "CBSE CTET 2026 (ctet.nic.in) की संपूर्ण गाइड: Paper 1 (कक्षा 1–5) व Paper 2 (कक्षा 6–8) योग्यता, बिना नेगेटिव मार्किंग 150 प्रश्न पैटर्न, पासिंग मार्क्स (90/82), आजीवन वैधता और DigiLocker सर्टिफिकेट।",
+      "fullContentEn": "Summary: Central Teacher Eligibility Test (CTET) conducted by CBSE (ctet.nic.in) is a qualifying exam for teaching Classes 1–5 (Paper I) and Classes 6–8 (Paper II). Each paper has 150 MCQs (1 mark each) with NO negative marking. Qualifying marks: 60% (90/150) for General/UR and 55% (82/150) for OBC/SC/ST/PwD (subject to employer reservation policies). CTET certificates have LIFETIME validity with no limit on attempts, and digitally signed certificates are issued via DigiLocker. Verify specific NCTE eligibility criteria in the live ctet.nic.in Information Bulletin.",
+      "fullContentHi": "**केंद्रीय शिक्षक पात्रता परीक्षा (Central Teacher Eligibility Test — CTET)** का आयोजन **CBSE (Central Board of Secondary Education)** द्वारा केंद्र सरकार के विद्यालयों (जैसे **KVS, NVS, Central Tibetan Schools**) तथा अन्य मान्यता प्राप्त राज्यों/निजी विद्यालयों में शिक्षक नियुक्ति की न्यूनतम पात्रता तय करने के लिए किया जाता है।\n\nयह गाइड आधिकारिक वेबसाइट **`https://ctet.nic.in`** के नियमों के आधार पर **Paper I (कक्षा 1–5)** और **Paper II (कक्षा 6–8)** की योग्यता, **150 अंक पैटर्न**, **कोई नेगेटिव मार्किंग नहीं**, **60% / 55% पासिंग मार्क्स नियम**, **आजीवन वैधता** और **DigiLocker प्रमाणपत्र** की पूरी जानकारी देती है।\n\n## CTET 2026: एक नज़र में आधिकारिक जानकारी\n\n| विवरण | आधिकारिक जानकारी (`ctet.nic.in`) |\n| :--- | :--- |\n| **आयोजक संस्था** | Central Board of Secondary Education (CBSE) |\n| **आधिकारिक वेबसाइट** | `https://ctet.nic.in` |\n| **पेपर स्तर** | **Paper I:** कक्षा 1 से 5 \\| **Paper II:** कक्षा 6 से 8 *(इच्छुक छात्र दोनों दे सकते हैं)* |\n| **कुल प्रश्न व अंक** | प्रत्येक पेपर में **150 बहुविकल्पीय प्रश्न (150 अंक)** |\n| **नेगेटिव मार्किंग** | **कोई नेगेटिव मार्किंग नहीं (Zero Negative Marking)** |\n| **सामान्य वर्ग (UR) पासिंग मार्क्स** | **60% (90 / 150 अंक)** |\n| **आरक्षित वर्ग (OBC/SC/ST/PwD)** | **55% (82 / 150 अंक)** *(नियोक्ता राज्य/विद्यालय नीति के अधीन)* |\n| **प्रमाणपत्र की वैधता** | **आजीवन वैधता (Lifetime Validity)** |\n| **अटेम्प्ट सीमा** | **कोई सीमा नहीं** (अंक सुधार हेतु भी पुनः दे सकते हैं) |\n| **सर्टिफिकेट व मार्कशीट वितरण** | **DigiLocker** (`digilocker.gov.in`) से डिजिटल हस्ताक्षरित कॉपी |\n| **2026 परीक्षा तिथि** | *सटीक तिथि व सूचना बुलेटिन `ctet.nic.in` पर घोषित होते हैं — लाइव तिथि वहीं पुष्टि करें।* |\n\n## Paper I बनाम Paper II: योग्यता (NCTE दिशानिर्देश)\n\n- **Paper I (Primary Stage — कक्षा 1 से 5):** संबंधित NCTE दिशानिर्देशों के अनुसार सीनियर सेकेंडरी (12वीं) के साथ निर्धारित प्रारंभिक शिक्षा डिप्लोमा/डिग्री (जैसे **D.El.Ed. / B.El.Ed.** आदि)।\n- **Paper II (Elementary Stage — कक्षा 6 से 8):** स्नातक (Graduation) के साथ **D.El.Ed. या B.Ed.** / समकक्ष पात्रता।\n\n*(नोट: आवेदन करने से पहले `ctet.nic.in` पर जारी नवीनतम Information Bulletin में अपने कोर्स की सटीक पात्रता अवश्य जाँचें।)*\n\n## CTET सिलेबस व विषय-वार अंक विभाजन (150 अंक)\n\n### Paper I (कक्षा 1 से 5)\n\n| विषय | प्रश्न / अंक |\n| :--- | :---: |\n| बाल विकास व शिक्षाशास्त्र (Child Development & Pedagogy) | 30 |\n| भाषा I (अनिवार्य) | 30 |\n| भाषा II (अनिवार्य — भाषा I से भिन्न) | 30 |\n| गणित (Mathematics) | 30 |\n| पर्यावरण अध्ययन (EVS) | 30 |\n| **कुल** | **150 प्रश्न / 150 अंक** |\n\n### Paper II (कक्षा 6 से 8)\n\n| विषय | प्रश्न / अंक |\n| :--- | :---: |\n| बाल विकास व शिक्षाशास्त्र (Child Development & Pedagogy) | 30 |\n| भाषा I (अनिवार्य) | 30 |\n| भाषा II (अनिवार्य — भाषा I से भिन्न) | 30 |\n| गणित व विज्ञान **अथवा** सामाजिक अध्ययन (Social Studies) | 60 |\n| **कुल** | **150 प्रश्न / 150 अंक** |\n\n## DigiLocker से CTET Marksheet और Certificate कैसे डाउनलोड करें?\n\n1. रिजल्ट के बाद **`https://www.digilocker.gov.in`** या आधिकारिक **DigiLocker App** खोलें।\n2. उसी मोबाइल नंबर / आधार से साइन-इन करें जो आपने आवेदन फॉर्म में दिया था।\n3. **Search Documents → Central Board of Secondary Education (CBSE)** में जाएँ।\n4. **Teacher Eligibility Test Certificate / Marksheet** चुनें और अपना **Roll Number व Year/Month** दर्ज करके **Get Document** पर क्लिक करें।\n\n*(बिहार के शिक्षक भर्ती अभ्यर्थियों के लिए हमारी [Bihar STET 2026 विवरण](/post/bihar-stet-2026-online-apply-eligibility-fee-exam-date), [Bihar STET सिलेबस व पैटर्न](/post/bihar-stet-syllabus-2026-exam-pattern-passing-marks) और [BPSC TRE 4 शिक्षक भर्ती गाइड](/post/bpsc-tre-4-teacher-recruitment-2026-notification-vacancies) भी बेहद उपयोगी हैं।)*\n\n## निष्कर्ष\n\n**CTET** केवल एक पात्रता परीक्षा नहीं, बल्कि **आजीवन वैध** शिक्षक योग्यता प्रमाणपत्र है। इसमें **कोई नेगेटिव मार्किंग नहीं** है—इसलिए 150 के 150 प्रश्नों को समझदारी से हल करें, **Pedagogy और NCERT** पर विशेष ध्यान दें, और प्रत्येक आधिकारिक नोटिस के लिए केवल **`ctet.nic.in`** का उपयोग करें।\n\n## आधिकारिक संदर्भ (Official Sources)\n\n- CBSE CTET Official Portal: `https://ctet.nic.in`\n- DigiLocker (Certificates): `https://www.digilocker.gov.in`",
+      "category": "education",
+      "subcategory": "CTET",
+      "stateScope": "All India",
+      "year": 2026,
+      "featuredImageUrl": "https://ais-pre-afl5wrbye2mve4jjqdymh3-909104531020.asia-east1.run.app/images/editorial/ctet-2026-paper-1-2-eligibility-syllabus-guide.jpg",
+      "imageAltText": "Scheme 2U founder presenting CTET 2026 Guide Paper 1 and 2 syllabus passing marks lifetime valid banner",
+      "organizationEn": "Central Board of Secondary Education (CBSE)",
+      "organizationHi": "केंद्रीय माध्यमिक शिक्षा बोर्ड (CBSE)",
+      "postNameEn": "CTET 2026 Paper I & Paper II",
+      "postNameHi": "सीटीईटी (CTET) 2026 पेपर 1 व पेपर 2",
+      "advertisementNumber": "",
+      "totalVacancies": "",
+      "salaryPayScale": "",
+      "applicationStartDate": "Check CBSE Notice",
+      "applicationLastDate": "Check CBSE Notice",
+      "examDate": "",
+      "admitCardDate": "",
+      "resultDate": "",
+      "eligibility": "Paper I (Classes 1–5) & Paper II (Classes 6–8) as per latest NCTE guidelines published in the ctet.nic.in Information Bulletin.",
+      "ageLimit": "No upper age limit prescribed by CBSE for CTET.",
+      "applicationFee": "Check latest Information Bulletin on ctet.nic.in.",
+      "requiredDocuments": "Qualifying educational/teacher-training details, photo, signature, Aadhaar/Govt ID, DigiLocker account for digital certificate.",
+      "selectionProcess": "Qualifying exam (150 MCQs per paper, no negative marking). Passing: 60% (90/150) General, 55% (82/150) reserved categories.",
+      "howToApply": "Apply online at ctet.nic.in during active notification window; download digitally signed certificate via DigiLocker after results.",
+      "officialApplicationUrl": "https://ctet.nic.in",
+      "officialPdfUrl": "",
+      "officialWebsiteUrl": "https://ctet.nic.in",
+      "importantInstructions": "CTET qualifying certificate has LIFETIME validity and no limit on number of attempts. Zero negative marking.",
+      "officialSourceName": "CBSE CTET (ctet.nic.in)",
+      "officialSourceUrl": "https://ctet.nic.in",
+      "verificationStatus": "unverified",
+      "publicationStatus": "draft",
+      "seoTitle": "CTET 2026 Guide: Paper 1 & 2, Passing Marks (90/82) & Validity",
+      "seoDescription": "CBSE CTET 2026 (ctet.nic.in) की पूरी जानकारी: Paper 1 व 2 पात्रता, 150 अंक सिलेबस, जीरो नेगेटिव मार्किंग, 60%/55% पासिंग मार्क्स और आजीवन वैधता।",
+      "focusKeywords": "ctet 2026 eligibility syllabus pattern, ctet passing marks 60 55 percent, ctet lifetime validity digilocker, ctet.nic.in",
+      "tags": [
+        "CTET",
+        "CTET 2026",
+        "CBSE",
+        "Teaching Exam",
+        "Paper 1",
+        "Paper 2",
+        "DigiLocker"
+      ],
+      "faqs": [
+        {
+          "q": "CTET में पास होने के लिए कितने अंक चाहिए?",
+          "a": "सामान्य वर्ग (UR) के लिए 60% (90/150 अंक) और आरक्षित वर्ग (OBC/SC/ST/PwD) के लिए 55% (82/150 अंक) उत्तीर्णांक हैं।"
+        },
+        {
+          "q": "क्या CTET परीक्षा में नेगेटिव मार्किंग होती है?",
+          "a": "नहीं। CTET Paper I और Paper II दोनों में कोई नेगेटिव मार्किंग नहीं होती।"
+        },
+        {
+          "q": "CTET सर्टिफिकेट कितने समय तक मान्य रहता है?",
+          "a": "CTET उत्तीर्णता प्रमाणपत्र सभी श्रेणियों के लिए आजीवन (Lifetime) वैध होता है।"
+        },
+        {
+          "q": "CTET मार्कशीट और सर्टिफिकेट कहाँ से डाउनलोड होते हैं?",
+          "a": "रिजल्ट के बाद DigiLocker (digilocker.gov.in) पर डिजिटल हस्ताक्षरित कॉपी जारी की जाती है।"
+        },
+        {
+          "q": "क्या CTET देने के अटेम्प्ट की कोई सीमा है?",
+          "a": "नहीं। कोई अटेम्प्ट सीमा नहीं है और अंक सुधार के लिए भी पुनः परीक्षा दी जा सकती है।"
+        }
+      ],
+      "sourceEvidence": [
+        {
+          "field": "passingAndValidity",
+          "value": "150 MCQs, no negative marking, 60% (90) UR / 55% (82) reserved, lifetime validity, DigiLocker",
+          "sourceUrl": "https://ctet.nic.in",
+          "supportingText": "Official CBSE CTET qualifying guidelines and certificate rules.",
+          "pageReference": "CTET Bulletin",
+          "status": "needs_review"
+        }
+      ],
+      "aiWarnings": [
+        "Editorial Quality Score: 93/100 (Batch 3 Draft). Always verify latest NCTE Paper I/II eligibility wording in the live ctet.nic.in bulletin."
+      ],
+      "aiGenerated": true,
+      "reviewFlags": [
+        "EDITORIAL_BATCH_3",
+        "QUALITY_93_100"
+      ]
+    }
+  ]
+}

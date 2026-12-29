@@ -38,6 +38,11 @@ import {
   type AutoVerifyPostInput
 } from './server/autoVerifyService';
 import {
+  generateCompleteArticleFromUrl,
+  verifyRemoteImageUrl,
+  verifyLocalPublishedRoute
+} from './server/autoPublishService';
+import {
   buildDynamicSitemapXml,
   buildRobotsTxt,
   resolveServerSeoForPath,
@@ -886,6 +891,85 @@ async function startServer() {
     res.status(410).json({
       success: false,
       error: 'Use the AI Post Generator inside Admin Dashboard with an official URL or Notification PDF.'
+    });
+  });
+
+  // --- ONE-CLICK AI AUTO PUBLISH: Generate complete Hindi article + banner copy from ANY article URL ---
+  app.post('/api/ai/auto-generate-from-url', requireMasterAdmin, async (req: AuthenticatedRequest, res) => {
+    const {
+      articleUrl = '',
+      preferredCategory = '',
+      extraNotes = ''
+    } = req.body || {};
+
+    const cleanUrl = typeof articleUrl === 'string' ? articleUrl.trim() : '';
+    if (!cleanUrl) {
+      return res.status(400).json({
+        success: false,
+        stage: 'VALIDATE_URL',
+        error: 'कृपया एक मान्य लेख URL (https://...) पेस्ट करें।'
+      });
+    }
+
+    if (!getGeminiClient()) {
+      return res.status(503).json({
+        success: false,
+        stage: 'CONFIG_CHECK',
+        errorCode: 'MISSING_API_KEY',
+        error:
+          'सर्वर पर GEMINI_API_KEY कॉन्फ़िगर नहीं है। कृपया Settings → Secrets में GEMINI_API_KEY जोड़ें और सर्वर रीस्टार्ट करें।'
+      });
+    }
+
+    try {
+      const article = await generateCompleteArticleFromUrl({
+        articleUrl: cleanUrl,
+        preferredCategory: typeof preferredCategory === 'string' ? preferredCategory.trim() : '',
+        extraNotes: typeof extraNotes === 'string' ? extraNotes : ''
+      });
+      return res.json({
+        success: true,
+        stage: 'ARTICLE_GENERATED',
+        article
+      });
+    } catch (err: unknown) {
+      const e = formatGeminiError(err, 'auto-generate-from-url') as ClassifiedGeminiError;
+      const status =
+        typeof e?.statusCode === 'number' && e.statusCode >= 400 && e.statusCode <= 599
+          ? e.statusCode
+          : 500;
+      return res.status(status).json({
+        success: false,
+        stage: 'AUTO_GENERATE',
+        errorCode: e.errorCode || 'UNKNOWN',
+        error: e.message || 'URL से लेख तैयार नहीं किया जा सका। कृपया URL जाँचकर पुनः प्रयास करें।'
+      });
+    }
+  });
+
+  // --- Verify HTTPS featured banner URL accessibility (SSRF-protected, Admin Only) ---
+  app.post('/api/verify-image-url', requireMasterAdmin, async (req: AuthenticatedRequest, res) => {
+    const rawUrl = typeof req.body?.url === 'string' ? req.body.url.trim() : '';
+    if (!rawUrl) {
+      return res.status(400).json({ success: false, accessible: false, error: 'Image URL is required.' });
+    }
+    const result = await verifyRemoteImageUrl(rawUrl);
+    return res.status(result.accessible ? 200 : 422).json({
+      success: result.accessible,
+      ...result
+    });
+  });
+
+  // --- Verify published article route returns HTTP 200 locally (strict slug allowlist, Admin Only) ---
+  app.post('/api/verify-published-url', requireMasterAdmin, async (req: AuthenticatedRequest, res) => {
+    const slug = typeof req.body?.slug === 'string' ? req.body.slug.trim() : '';
+    if (!slug) {
+      return res.status(400).json({ success: false, live: false, error: 'Article slug is required.' });
+    }
+    const result = await verifyLocalPublishedRoute(slug, PORT);
+    return res.json({
+      success: result.live,
+      ...result
     });
   });
 

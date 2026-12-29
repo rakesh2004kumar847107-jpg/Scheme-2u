@@ -135,6 +135,8 @@ interface FirestoreRunQueryRow {
       organizationHi?: { stringValue?: string };
       featuredImageUrl?: { stringValue?: string };
       imageAltText?: { stringValue?: string };
+      bannerWidth?: { integerValue?: string };
+      bannerHeight?: { integerValue?: string };
       applicationLastDate?: { stringValue?: string };
       officialWebsiteUrl?: { stringValue?: string };
       updatedAt?: { timestampValue?: string; stringValue?: string };
@@ -303,6 +305,8 @@ export interface PublicPostSeoRecord {
   organizationEn: string;
   featuredImageUrl: string;
   imageAltText: string;
+  bannerWidth?: number;
+  bannerHeight?: number;
   applicationLastDate: string;
   officialWebsiteUrl: string;
   publishedAt: string;
@@ -363,6 +367,8 @@ export async function fetchPublicPostSeoBySlug(slug: string): Promise<PublicPost
           { fieldPath: 'organizationEn' },
           { fieldPath: 'featuredImageUrl' },
           { fieldPath: 'imageAltText' },
+          { fieldPath: 'bannerWidth' },
+          { fieldPath: 'bannerHeight' },
           { fieldPath: 'applicationLastDate' },
           { fieldPath: 'officialWebsiteUrl' },
           { fieldPath: 'publishedAt' },
@@ -413,6 +419,8 @@ export async function fetchPublicPostSeoBySlug(slug: string): Promise<PublicPost
       organizationEn: fields.organizationEn?.stringValue || '',
       featuredImageUrl: fields.featuredImageUrl?.stringValue || '',
       imageAltText: fields.imageAltText?.stringValue || '',
+      bannerWidth: fields.bannerWidth?.integerValue ? Number(fields.bannerWidth.integerValue) : undefined,
+      bannerHeight: fields.bannerHeight?.integerValue ? Number(fields.bannerHeight.integerValue) : undefined,
       applicationLastDate: fields.applicationLastDate?.stringValue || '',
       officialWebsiteUrl: fields.officialWebsiteUrl?.stringValue || '',
       publishedAt: fields.publishedAt?.stringValue || fields.publishedAt?.timestampValue || '',
@@ -604,8 +612,16 @@ export async function resolveServerSeoForPath(
       ogType: 'article',
       ogImage,
       ogImageAlt,
-      ogImageWidth: hasCustomImg ? undefined : '1200',
-      ogImageHeight: hasCustomImg ? undefined : '1440',
+      ogImageWidth: hasCustomImg
+        ? post.bannerWidth
+          ? String(post.bannerWidth)
+          : undefined
+        : '1200',
+      ogImageHeight: hasCustomImg
+        ? post.bannerHeight
+          ? String(post.bannerHeight)
+          : undefined
+        : '1440',
       ogLocale: post.titleHi ? 'hi_IN' : 'en_IN',
       articlePublishedTime: datePublished,
       articleModifiedTime: dateModified,

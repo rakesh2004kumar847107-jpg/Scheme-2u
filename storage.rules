@@ -30,6 +30,17 @@ service firebase.storage {
       allow delete: if isMasterAdmin();
     }
 
+    // Publicly readable article featured banners (articles/{articleId}/featured-banner-*.jpg|webp)
+    match /articles/{articleId}/{fileName} {
+      allow read: if true;
+      allow write: if isMasterAdmin()
+        && articleId.matches('^[a-zA-Z0-9._-]+$')
+        && request.resource != null
+        && request.resource.size <= 5 * 1024 * 1024
+        && request.resource.contentType.matches('image/(jpeg|jpg|png|webp)');
+      allow delete: if isMasterAdmin();
+    }
+
     // Publicly readable official notification PDFs; Master Admin only write (max 10 MB, application/pdf)
     match /posts/pdfs/{fileName} {
       allow read: if true;

@@ -117,7 +117,9 @@ const RULE_ALLOWED_POST_KEYS = new Set([
   'seoDescription', 'focusKeywords', 'tags', 'faqs', 'sourceEvidence',
   'aiWarnings', 'aiGenerated', 'lastSourceCheckAt', 'sourceChangedFlag',
   'sourceChangeSummary', 'contentHash', 'editHistory', 'legacySourceId',
-  'reviewFlags', 'publishedAt', 'createdBy', 'createdAt', 'updatedAt', 'updatedBy'
+  'reviewFlags', 'publishedAt', 'createdBy', 'createdAt', 'updatedAt', 'updatedBy',
+  'bannerWidth', 'bannerHeight', 'bannerStoragePath', 'bannerContentType',
+  'bannerHeadlineHi', 'sourceUrls', 'author', 'excerpt'
 ]);
 
 const RULE_REQUIRED_POST_KEYS = [
@@ -137,7 +139,9 @@ const RULE_STRING_MAX_LENGTHS: Record<string, number> = {
   importantInstructions: 6000, officialSourceName: 240, lastVerifiedDate: 60,
   verifiedBy: 128, verifiedByEmail: 254, seoTitle: 200, seoDescription: 400,
   focusKeywords: 500, lastSourceCheckAt: 60, sourceChangeSummary: 4000,
-  contentHash: 128, legacySourceId: 160, publishedAt: 60, updatedBy: 128
+  contentHash: 128, legacySourceId: 160, publishedAt: 60, updatedBy: 128,
+  bannerStoragePath: 300, bannerContentType: 60, bannerHeadlineHi: 200,
+  author: 160, excerpt: 800
 };
 
 const RULE_URL_KEYS = new Set([
@@ -148,7 +152,7 @@ const RULE_URL_KEYS = new Set([
 const RULE_BOOL_KEYS = new Set(['aiGenerated', 'sourceChangedFlag']);
 
 const RULE_LIST_MAX: Record<string, number> = {
-  tags: 20, reviewFlags: 12, faqs: 12, sourceEvidence: 30, aiWarnings: 20, editHistory: 20
+  tags: 20, reviewFlags: 12, faqs: 12, sourceEvidence: 30, aiWarnings: 20, editHistory: 20, sourceUrls: 20
 };
 
 function checkDraftShapeLocally(raw: Record<string, unknown> | null): string[] {

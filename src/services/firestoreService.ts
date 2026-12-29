@@ -1051,6 +1051,41 @@ function buildValidatedPostPayload(input: Partial<CmsPost>, existing?: CmsPost) 
         : new Date().getFullYear(),
     featuredImageUrl,
     imageAltText: sanitizeString(input.imageAltText, 240),
+    ...(typeof input.bannerWidth === 'number' && input.bannerWidth > 0 && input.bannerWidth <= 4096
+      ? { bannerWidth: Math.floor(input.bannerWidth) }
+      : typeof existing?.bannerWidth === 'number'
+      ? { bannerWidth: existing.bannerWidth }
+      : {}),
+    ...(typeof input.bannerHeight === 'number' && input.bannerHeight > 0 && input.bannerHeight <= 4096
+      ? { bannerHeight: Math.floor(input.bannerHeight) }
+      : typeof existing?.bannerHeight === 'number'
+      ? { bannerHeight: existing.bannerHeight }
+      : {}),
+    ...(input.bannerStoragePath !== undefined || existing?.bannerStoragePath !== undefined
+      ? { bannerStoragePath: sanitizeString(input.bannerStoragePath ?? existing?.bannerStoragePath, 300) }
+      : {}),
+    ...(input.bannerContentType !== undefined || existing?.bannerContentType !== undefined
+      ? { bannerContentType: sanitizeString(input.bannerContentType ?? existing?.bannerContentType, 60) }
+      : {}),
+    ...(input.bannerHeadlineHi !== undefined || existing?.bannerHeadlineHi !== undefined
+      ? { bannerHeadlineHi: sanitizeString(input.bannerHeadlineHi ?? existing?.bannerHeadlineHi, 200) }
+      : {}),
+    ...(input.excerpt !== undefined || existing?.excerpt !== undefined
+      ? { excerpt: sanitizeString(input.excerpt ?? existing?.excerpt, 800) }
+      : {}),
+    ...(input.author !== undefined || existing?.author !== undefined
+      ? { author: sanitizeString(input.author ?? existing?.author, 160) }
+      : {}),
+    ...(Array.isArray(input.sourceUrls)
+      ? {
+          sourceUrls: input.sourceUrls
+            .map((u) => sanitizeOptionalUrl(u))
+            .filter(Boolean)
+            .slice(0, 20)
+        }
+      : Array.isArray(existing?.sourceUrls)
+      ? { sourceUrls: existing.sourceUrls.slice(0, 20) }
+      : {}),
     organizationEn: sanitizeString(input.organizationEn, 240),
     organizationHi: sanitizeString(input.organizationHi, 300),
     postNameEn: sanitizeString(input.postNameEn, 240),

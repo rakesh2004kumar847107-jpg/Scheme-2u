@@ -1,197 +1,524 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
-  ChevronRight,
-  ChevronLeft,
+  Bell,
   ArrowRight,
-  Calendar,
-  Clock,
   Youtube,
   Send,
   MessageCircle,
-  ExternalLink,
+  Instagram,
+  Facebook,
   ShieldCheck,
-  CreditCard,
-  Vote,
-  CheckSquare,
   Sparkles,
   Loader2,
   AlertCircle
 } from 'lucide-react';
-import {
-  SarkariJobIcon,
-  LatestJobIcon,
-  AdmitCardIcon,
-  ResultIcon,
-  YojanaIcon,
-  EducationIcon,
-  BiharIcon,
-  ScholarshipIcon,
-  OnlineSevaIcon,
-  AadhaarIcon,
-  RationCardIcon,
-  AyushmanBharatIcon,
-  EShramIcon,
-  RtpsIcon
-} from './PortalIcons';
 import { useApp } from '../context/AppContext';
 import { CategoryType, PostItem } from '../types';
 import { SOCIAL_LINKS } from '../data/social';
 import { isSafeHttpUrl } from '../types/cms';
-import { getCategoryById } from '../data/categories';
 import { getPostDateInfo, parseValidDateMs } from '../utils/postDisplay';
 
-const PAGE_SIZE = 6;
-const MAX_PAGES = 3;
+const LATEST_UPDATES_LIMIT = 10;
+const LATEST_ROW_HEIGHT = 56;
+const LATEST_VISIBLE_ROWS = 5;
+const BOX_POST_LIMIT = 5;
 
-interface CardProps {
-  post: PostItem;
-  isHindi: boolean;
-  onOpen: (slug: string) => void;
-}
-
-const PortalPostCard: React.FC<CardProps> = ({ post, isHindi, onOpen }) => {
-  const cat = getCategoryById(post.category);
-  const title = (isHindi ? post.titleHi : post.titleEn) || post.titleEn || post.titleHi;
-  const summary = (isHindi ? post.shortSummaryHi : post.shortSummaryEn) || post.shortSummaryEn || post.shortSummaryHi || '';
-  const lastDate = post.importantDates?.applicationLastDate?.trim() || '';
+function getDisplayDate(post: PostItem): string {
   const dateInfo = getPostDateInfo({
     publishedDate: post.postedDate,
     updatedDate: post.lastUpdated
   });
-  const fallbackVerifiedDate =
-    !dateInfo.hasPublishedDate && !dateInfo.hasDistinctUpdatedDate ? post.lastVerifiedDate?.trim() || '' : '';
+  return (
+    dateInfo.publishedDate ||
+    dateInfo.updatedDate ||
+    post.lastVerifiedDate?.trim() ||
+    ''
+  );
+}
 
-  const badgeEl =
-    dateInfo.badge === 'NEW' ? (
-      <span className="px-1.5 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 text-[10px] font-extrabold tracking-wide uppercase shrink-0">
-        {isHindi ? 'नया' : 'NEW'}
-      </span>
-    ) : dateInfo.badge === 'UPDATED' ? (
-      <span className="px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800 text-[10px] font-extrabold tracking-wide uppercase shrink-0">
-        {isHindi ? 'अपडेटेड' : 'UPDATED'}
-      </span>
-    ) : null;
+const JOB_CATEGORY_IDS = new Set<string>(['jobs', 'latest-jobs', 'bihar-jobs', 'central-jobs']);
+const EXCLUDED_FROM_SERVICE_KEYWORD_MATCH = new Set<string>([
+  'jobs',
+  'latest-jobs',
+  'bihar-jobs',
+  'central-jobs',
+  'admit-card',
+  'results',
+  'answer-key'
+]);
+
+interface CategoryBoxConfig {
+  id: string;
+  title: string;
+  viewAllLabel: string;
+  targetCategory: CategoryType;
+  matches: (post: PostItem) => boolean;
+}
+
+function matchesService(post: PostItem, serviceId: string, keywords: string[]): boolean {
+  if (post.category === serviceId) return true;
+  if (EXCLUDED_FROM_SERVICE_KEYWORD_MATCH.has(post.category)) return false;
+  const haystack = [
+    post.titleEn,
+    post.titleHi,
+    post.subcategory || '',
+    post.slug,
+    ...(post.tags || [])
+  ]
+    .join(' ')
+    .toLowerCase();
+  return keywords.some((kw) => haystack.includes(kw));
+}
+
+// Original main homepage categories from HomeSections.tsx, arranged 3 per row (zero invented categories)
+const MAIN_CATEGORY_BOXES: CategoryBoxConfig[] = [
+  // Row 1
+  {
+    id: 'latest-jobs',
+    title: 'ALL LATEST JOBS',
+    viewAllLabel: 'View All Latest Jobs →',
+    targetCategory: 'latest-jobs',
+    matches: (p) => JOB_CATEGORY_IDS.has(p.category)
+  },
+  {
+    id: 'results',
+    title: 'RESULTS',
+    viewAllLabel: 'View All Results →',
+    targetCategory: 'results',
+    matches: (p) => p.category === 'results'
+  },
+  {
+    id: 'admit-card',
+    title: 'ADMIT CARD',
+    viewAllLabel: 'View All Admit Cards →',
+    targetCategory: 'admit-card',
+    matches: (p) => p.category === 'admit-card'
+  },
+  // Row 2
+  {
+    id: 'answer-key',
+    title: 'ANSWER KEY',
+    viewAllLabel: 'View All Answer Keys →',
+    targetCategory: 'answer-key',
+    matches: (p) => p.category === 'answer-key'
+  },
+  {
+    id: 'scholarships',
+    title: 'SCHOLARSHIPS',
+    viewAllLabel: 'View All Scholarships →',
+    targetCategory: 'scholarships',
+    matches: (p) =>
+      ['scholarships', 'pms-scholarship', 'nsp-scholarship', 'kanya-utthan'].includes(p.category)
+  },
+  {
+    id: 'admission',
+    title: 'ADMISSION',
+    viewAllLabel: 'View All Admissions →',
+    targetCategory: 'admission',
+    matches: (p) => ['admission', 'deled'].includes(p.category)
+  },
+  // Row 3
+  {
+    id: 'schemes',
+    title: 'GOVT SCHEMES',
+    viewAllLabel: 'View All Govt Schemes →',
+    targetCategory: 'schemes',
+    matches: (p) => ['schemes', 'bihar-yojana', 'farmer-schemes'].includes(p.category)
+  },
+  {
+    id: 'bihar',
+    title: 'BIHAR SPECIAL UPDATES',
+    viewAllLabel: 'View All Bihar Updates →',
+    targetCategory: 'bihar',
+    matches: (p) => p.category === 'bihar' || p.stateScope === 'Bihar'
+  },
+  {
+    id: 'education',
+    title: 'EDUCATION & UNIVERSITY',
+    viewAllLabel: 'View All Education →',
+    targetCategory: 'education',
+    matches: (p) => ['education', 'university', 'bihar-board', 'lnmu'].includes(p.category)
+  }
+];
+
+// Original 7 Online Sarkari Seva service categories from HomeSections.tsx, arranged 3 per row
+const ONLINE_SERVICE_BOXES: CategoryBoxConfig[] = [
+  // Row 1
+  {
+    id: 'aadhaar',
+    title: 'AADHAAR CARD',
+    viewAllLabel: 'View All Aadhaar →',
+    targetCategory: 'aadhaar',
+    matches: (p) => matchesService(p, 'aadhaar', ['aadhaar', 'aadhar', 'uidai', 'myaadhaar', 'आधार'])
+  },
+  {
+    id: 'pan-card',
+    title: 'PAN CARD',
+    viewAllLabel: 'View All PAN Card →',
+    targetCategory: 'pan-card',
+    matches: (p) => matchesService(p, 'pan-card', ['pan card', 'e-pan', 'epan', 'nsdl', 'uti pan', 'पैन कार्ड'])
+  },
+  {
+    id: 'voter-id',
+    title: 'VOTER ID',
+    viewAllLabel: 'View All Voter ID →',
+    targetCategory: 'voter-id',
+    matches: (p) => matchesService(p, 'voter-id', ['voter id', 'voter card', 'e-epic', 'epic', 'nvsp', 'वोटर'])
+  },
+  // Row 2
+  {
+    id: 'ration-card',
+    title: 'RATION CARD',
+    viewAllLabel: 'View All Ration Card →',
+    targetCategory: 'ration-card',
+    matches: (p) => matchesService(p, 'ration-card', ['ration card', 'ration', 'epds', 'rcms', 'राशन कार्ड'])
+  },
+  {
+    id: 'e-shram',
+    title: 'E-SHRAM CARD',
+    viewAllLabel: 'View All E-Shram →',
+    targetCategory: 'e-shram',
+    matches: (p) => matchesService(p, 'e-shram', ['e-shram', 'eshram', 'uan card', 'shramik', 'ई-श्रम'])
+  },
+  {
+    id: 'ayushman-bharat',
+    title: 'AYUSHMAN BHARAT',
+    viewAllLabel: 'View All Ayushman Bharat →',
+    targetCategory: 'ayushman-bharat',
+    matches: (p) =>
+      matchesService(p, 'ayushman-bharat', ['ayushman', 'pm-jay', 'pmjay', 'golden card', 'आयुष्मान'])
+  },
+  // Row 3 (remaining 1 original service)
+  {
+    id: 'rtps',
+    title: 'RTPS BIHAR',
+    viewAllLabel: 'View All RTPS Bihar →',
+    targetCategory: 'rtps',
+    matches: (p) =>
+      matchesService(p, 'rtps', [
+        'rtps',
+        'serviceplus',
+        'serviceonline',
+        'caste certificate',
+        'income certificate',
+        'residence certificate',
+        'domicile certificate',
+        'ncl certificate',
+        'जाति प्रमाण',
+        'आय प्रमाण',
+        'निवास प्रमाण'
+      ])
+  }
+];
+
+interface LatestUpdatesScrollerProps {
+  posts: PostItem[];
+  totalCount: number;
+  hasMore: boolean;
+  isLoading: boolean;
+  loadError: string | null;
+  isHindi: boolean;
+  telegramUrl: string;
+  onOpenPost: (slug: string) => void;
+  onOpenAdmin: () => void;
+}
+
+const LatestUpdatesScroller: React.FC<LatestUpdatesScrollerProps> = ({
+  posts,
+  totalCount,
+  hasMore,
+  isLoading,
+  loadError,
+  isHindi,
+  telegramUrl,
+  onOpenPost,
+  onOpenAdmin
+}) => {
+  const [scrollIndex, setScrollIndex] = useState(0);
+  const [enableTransition, setEnableTransition] = useState(true);
+  const [isPaused, setIsPaused] = useState(false);
+  const [reducedMotion, setReducedMotion] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const update = () => setReducedMotion(mq.matches);
+    update();
+    mq.addEventListener?.('change', update);
+    return () => mq.removeEventListener?.('change', update);
+  }, []);
+
+  const canAutoScroll = !isLoading && !loadError && !reducedMotion && posts.length > LATEST_VISIBLE_ROWS;
+  const displayRows = useMemo(() => {
+    if (!canAutoScroll) return posts;
+    return [...posts, ...posts.slice(0, LATEST_VISIBLE_ROWS)];
+  }, [posts, canAutoScroll]);
+
+  useEffect(() => {
+    setScrollIndex(0);
+    setEnableTransition(true);
+  }, [posts.length]);
+
+  useEffect(() => {
+    if (!canAutoScroll || isPaused) return;
+    const timer = window.setInterval(() => {
+      setEnableTransition(true);
+      setScrollIndex((prev) => prev + 1);
+    }, 2800);
+    return () => window.clearInterval(timer);
+  }, [canAutoScroll, isPaused]);
+
+  const handleTransitionEnd = () => {
+    if (!canAutoScroll) return;
+    if (scrollIndex >= posts.length) {
+      setEnableTransition(false);
+      setScrollIndex(0);
+    }
+  };
+
+  useEffect(() => {
+    if (!enableTransition) {
+      const raf = window.requestAnimationFrame(() => {
+        setEnableTransition(true);
+      });
+      return () => window.cancelAnimationFrame(raf);
+    }
+  }, [enableTransition]);
+
+  const viewportHeight =
+    posts.length > 0
+      ? Math.min(posts.length, LATEST_VISIBLE_ROWS) * LATEST_ROW_HEIGHT
+      : undefined;
 
   return (
-    <article
-      onClick={() => onOpen(post.slug)}
-      className="group w-full min-w-0 h-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-blue-700 dark:hover:border-yellow-400 rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-3.5 transition-all hover:shadow-md cursor-pointer"
+    <section
+      aria-label="Latest Updates"
+      className="w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5 sm:pt-6"
     >
-      <div className="space-y-2.5 min-w-0">
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] font-bold min-w-0">
-          <span className="px-2.5 py-0.5 rounded-md bg-blue-50 dark:bg-blue-950 text-blue-800 dark:text-blue-300 border border-blue-100 dark:border-blue-900/60 break-words">
-            {cat ? (isHindi ? cat.labelHi.split(' (')[0] : cat.labelEn) : post.category}
-          </span>
-          {badgeEl}
-          {post.stateScope && (
-            <span className="text-slate-500 dark:text-slate-400 font-semibold">
-              {post.stateScope}
+      <div
+        className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-sm overflow-hidden"
+        onMouseEnter={() => setIsPaused(true)}
+        onMouseLeave={() => setIsPaused(false)}
+        onFocus={() => setIsPaused(true)}
+        onBlur={() => setIsPaused(false)}
+      >
+        {/* Dark green header bar with bell icon */}
+        <div className="bg-[#0B5D3B] text-white px-4 sm:px-5 py-3 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <Bell className="w-4 h-4 sm:w-5 sm:h-5 text-yellow-300 shrink-0" aria-hidden="true" />
+            <h2 className="text-sm sm:text-base font-extrabold tracking-wide uppercase truncate">
+              LATEST UPDATES
+            </h2>
+          </div>
+          {canAutoScroll && (
+            <span className="text-[11px] font-medium text-emerald-100 whitespace-nowrap shrink-0 hidden sm:inline">
+              {isPaused
+                ? isHindi
+                  ? 'रुका हुआ'
+                  : 'Paused'
+                : isHindi
+                ? 'रोकने के लिए होवर करें'
+                : 'Hover to pause'}
             </span>
           )}
         </div>
 
-        <h3 className="text-[15.5px] sm:text-[17px] font-extrabold text-slate-900 dark:text-white group-hover:text-blue-700 dark:group-hover:text-yellow-300 leading-snug line-clamp-2 break-words transition-colors">
-          {title}
-        </h3>
-
-        {summary && (
-          <p className="text-xs sm:text-[13.5px] text-slate-600 dark:text-slate-400 line-clamp-2 sm:line-clamp-3 leading-relaxed break-words">
-            {summary}
-          </p>
-        )}
-
-        {(dateInfo.hasPublishedDate || dateInfo.hasDistinctUpdatedDate || fallbackVerifiedDate) && (
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500 dark:text-slate-400 font-medium tabular-nums pt-0.5">
-            {dateInfo.hasPublishedDate && (
-              <span className="inline-flex items-center gap-1">
-                <Clock className="w-3 h-3 shrink-0" />
-                <span>
-                  {isHindi ? 'प्रकाशन: ' : 'Published: '}
-                  {dateInfo.publishedDate}
-                </span>
-              </span>
-            )}
-            {dateInfo.hasDistinctUpdatedDate && (
-              <span className="text-slate-600 dark:text-slate-300">
-                {isHindi ? 'अपडेट: ' : 'Updated: '}
-                {dateInfo.updatedDate}
-              </span>
-            )}
-            {fallbackVerifiedDate && (
-              <span className="inline-flex items-center gap-1">
-                <Clock className="w-3 h-3 shrink-0" />
-                <span>
-                  {isHindi ? 'सत्यापित: ' : 'Verified: '}
-                  {fallbackVerifiedDate}
-                </span>
-              </span>
-            )}
+        {/* Body */}
+        {isLoading ? (
+          <div className="p-10 text-center space-y-2">
+            <Loader2 className="w-6 h-6 text-[#0B5D3B] dark:text-yellow-400 animate-spin mx-auto" />
+            <p className="text-sm font-semibold text-slate-600 dark:text-slate-300">
+              {isHindi ? 'ताज़ा सत्यापित अपडेट लोड हो रहे हैं...' : 'Loading verified updates...'}
+            </p>
+          </div>
+        ) : loadError ? (
+          <div className="p-8 text-center space-y-2">
+            <AlertCircle className="w-7 h-7 text-red-500 mx-auto" />
+            <p className="text-sm font-bold text-slate-900 dark:text-white">{loadError}</p>
+          </div>
+        ) : posts.length === 0 ? (
+          <div className="p-8 text-center space-y-3.5">
+            <div className="w-11 h-11 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-[#0B5D3B] dark:text-emerald-300 flex items-center justify-center mx-auto">
+              <Sparkles className="w-5 h-5" />
+            </div>
+            <div className="space-y-1 max-w-lg mx-auto">
+              <h3 className="text-base font-extrabold text-slate-900 dark:text-white">
+                {isHindi ? 'सत्यापित अपडेट्स जल्द प्रकाशित होंगे' : 'Verified Updates Coming Shortly'}
+              </h3>
+              <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+                {isHindi
+                  ? 'हम केवल आधिकारिक वेबसाइट (.gov.in / .nic.in) से सत्यापित सूचनाएं ही प्रकाशित करते हैं।'
+                  : 'We publish only updates verified against official government sources (.gov.in / .nic.in).'}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-2.5">
+              <a
+                href={telegramUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold"
+              >
+                <Send className="w-3.5 h-3.5" />
+                <span>{isHindi ? 'Telegram जॉइन करें' : 'Join Telegram'}</span>
+              </a>
+              <button
+                type="button"
+                onClick={onOpenAdmin}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0B235B] hover:bg-blue-800 text-white text-xs font-bold cursor-pointer"
+              >
+                <ShieldCheck className="w-3.5 h-3.5 text-yellow-300" />
+                <span>{isHindi ? 'एडमिन CMS में पोस्ट जोड़ें' : 'Publish in Admin CMS'}</span>
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div
+            className={
+              reducedMotion
+                ? 'overflow-y-auto overflow-x-hidden'
+                : 'overflow-hidden'
+            }
+            style={{ height: viewportHeight }}
+          >
+            <ul
+              onTransitionEnd={handleTransitionEnd}
+              className="w-full"
+              style={{
+                transform: canAutoScroll
+                  ? `translate3d(0, -${scrollIndex * LATEST_ROW_HEIGHT}px, 0)`
+                  : undefined,
+                transition:
+                  canAutoScroll && enableTransition
+                    ? 'transform 600ms cubic-bezier(0.22, 1, 0.36, 1)'
+                    : 'none'
+              }}
+            >
+              {displayRows.map((post, idx) => {
+                const title = (isHindi ? post.titleHi : post.titleEn) || post.titleEn || post.titleHi;
+                const dateLabel = getDisplayDate(post);
+                const isDuplicate = idx >= posts.length;
+                return (
+                  <li
+                    key={`${post.id}-${idx}`}
+                    aria-hidden={isDuplicate ? true : undefined}
+                    className="border-b border-slate-200/80 dark:border-slate-800 last:border-b-0"
+                    style={{ height: LATEST_ROW_HEIGHT }}
+                  >
+                    <button
+                      type="button"
+                      tabIndex={isDuplicate ? -1 : 0}
+                      onClick={() => onOpenPost(post.slug)}
+                      className="w-full h-full px-4 sm:px-5 flex items-center justify-between gap-3 sm:gap-4 text-left hover:bg-blue-50/60 dark:hover:bg-slate-800/60 transition-colors cursor-pointer min-w-0"
+                    >
+                      <span className="text-[13px] sm:text-sm font-bold text-[#1D4ED8] hover:text-[#0B235B] dark:text-blue-300 dark:hover:text-yellow-300 hover:underline leading-snug line-clamp-1 min-w-0 flex-1">
+                        {title}
+                      </span>
+                      {dateLabel && (
+                        <span className="text-[11px] sm:text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums whitespace-nowrap shrink-0">
+                          {dateLabel}
+                        </span>
+                      )}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
           </div>
         )}
-      </div>
 
-      <div className="mt-auto flex items-center justify-between gap-3 pt-3 border-t border-slate-100 dark:border-slate-800 text-xs min-w-0">
-        {lastDate ? (
-          <span className="inline-flex items-center gap-1.5 text-red-600 dark:text-red-400 font-bold tabular-nums min-w-0 truncate">
-            <Calendar className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate">
-              {isHindi ? 'अंतिम तिथि: ' : 'Last Date: '}
-              {lastDate}
+        {/* Footer with exact loaded counts */}
+        <div className="bg-slate-50 dark:bg-slate-800/60 border-t border-slate-200 dark:border-slate-800 px-4 sm:px-5 py-2.5 flex items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-300">
+          <span className="tabular-nums font-medium">
+            Showing {posts.length} of {totalCount}
+            {hasMore ? '+' : ''} posts
+          </span>
+          {posts.length > 0 && (
+            <span className="text-[11px] text-slate-500 dark:text-slate-400 hidden sm:inline">
+              {isHindi ? 'किसी भी अपडेट पर क्लिक करके पूरी जानकारी देखें' : 'Click any update to open full post'}
             </span>
-          </span>
-        ) : (
-          <span className="text-slate-500 dark:text-slate-400 font-medium min-w-0 truncate">
-            {isHindi ? post.organizationHi || post.organizationEn : post.organizationEn || post.organizationHi}
-          </span>
-        )}
-        <span className="inline-flex items-center gap-1 font-extrabold text-[#0B235B] dark:text-yellow-400 whitespace-nowrap shrink-0 group-hover:translate-x-0.5 transition-transform">
-          <span>{isHindi ? 'पूरी जानकारी' : 'Read More'}</span>
-          <ChevronRight className="w-3.5 h-3.5" />
-        </span>
+          )}
+        </div>
       </div>
-    </article>
+    </section>
   );
 };
 
-interface SectionHeaderProps {
+interface CategoryBoxCardProps {
   title: string;
-  subtitle?: string;
-  icon: React.ComponentType<{ className?: string }>;
+  posts: PostItem[];
+  viewAllLabel: string;
+  isLoading: boolean;
+  isHindi: boolean;
+  onOpenPost: (slug: string) => void;
   onViewAll: () => void;
-  viewAllLabel?: string;
 }
 
-const SectionHeader: React.FC<SectionHeaderProps> = ({
+const CategoryBoxCard: React.FC<CategoryBoxCardProps> = ({
   title,
-  subtitle,
-  icon: Icon,
-  onViewAll,
-  viewAllLabel = 'View All'
+  posts,
+  viewAllLabel,
+  isLoading,
+  isHindi,
+  onOpenPost,
+  onViewAll
 }) => (
-  <div className="flex items-start sm:items-end justify-between gap-3 sm:gap-4 border-b border-slate-200 dark:border-slate-800 pb-3 mb-5">
-    <div className="flex items-start sm:items-center gap-3 min-w-0 flex-1">
-      <div className="w-9 h-9 rounded-xl bg-[#0B235B] dark:bg-blue-700 text-yellow-300 flex items-center justify-center shrink-0 mt-0.5 sm:mt-0">
-        <Icon className="w-4 h-4 sm:w-5 sm:h-5" />
-      </div>
-      <div className="min-w-0 flex-1">
-        <h2 className="text-[17px] sm:text-xl font-extrabold text-slate-900 dark:text-white tracking-tight leading-snug break-words">
-          {title}
-        </h2>
-        {subtitle && (
-          <p className="text-xs sm:text-[13px] text-slate-500 dark:text-slate-400 leading-snug mt-0.5 break-words">
-            {subtitle}
-          </p>
-        )}
-      </div>
+  <div className="w-full min-w-0 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-sm overflow-hidden flex flex-col">
+    {/* Dark Green Heading Bar */}
+    <div className="bg-[#0B5D3B] text-white px-4 py-3 text-center">
+      <h3 className="text-sm sm:text-[15px] font-extrabold tracking-wide uppercase">
+        {title}
+      </h3>
     </div>
-    <button
-      type="button"
-      onClick={onViewAll}
-      className="inline-flex items-center gap-0.5 sm:gap-1 text-xs font-bold text-blue-700 dark:text-yellow-400 hover:underline whitespace-nowrap shrink-0 cursor-pointer pt-1 sm:pt-0 sm:pb-0.5"
-    >
-      <span>{viewAllLabel}</span>
-      <ChevronRight className="w-4 h-4" />
-    </button>
+
+    {/* Post List */}
+    <div className="flex-1 divide-y divide-slate-200/90 dark:divide-slate-800">
+      {isLoading ? (
+        <div className="p-8 text-center">
+          <Loader2 className="w-5 h-5 text-[#0B5D3B] dark:text-yellow-400 animate-spin mx-auto" />
+        </div>
+      ) : posts.length === 0 ? (
+        <p className="p-6 text-center text-xs sm:text-sm text-slate-500 dark:text-slate-400">
+          {isHindi
+            ? 'इस श्रेणी में अभी कोई प्रकाशित पोस्ट नहीं है।'
+            : 'No published posts in this category yet.'}
+        </p>
+      ) : (
+        posts.map((post) => {
+          const postTitle =
+            (isHindi ? post.titleHi : post.titleEn) || post.titleEn || post.titleHi;
+          const dateLabel = getDisplayDate(post);
+          return (
+            <article key={post.id} className="w-full">
+              <button
+                type="button"
+                onClick={() => onOpenPost(post.slug)}
+                className="w-full px-4 py-3.5 text-left hover:bg-blue-50/60 dark:hover:bg-slate-800/60 transition-colors cursor-pointer space-y-1 min-w-0"
+              >
+                {dateLabel && (
+                  <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400 tabular-nums">
+                    {dateLabel}
+                  </p>
+                )}
+                <h4 className="text-[13.5px] sm:text-sm font-bold text-[#1D4ED8] hover:text-[#0B235B] dark:text-blue-300 dark:hover:text-yellow-300 hover:underline leading-snug break-words">
+                  {postTitle}
+                </h4>
+              </button>
+            </article>
+          );
+        })
+      )}
+    </div>
+
+    {/* Bottom Golden/Yellow View All Link */}
+    <div className="mt-auto border-t border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-800/40 px-4 py-3 text-center">
+      <button
+        type="button"
+        onClick={onViewAll}
+        className="text-xs sm:text-[13px] font-extrabold text-amber-600 hover:text-amber-700 dark:text-yellow-400 dark:hover:text-yellow-300 hover:underline transition-colors cursor-pointer whitespace-nowrap"
+      >
+        {viewAllLabel}
+      </button>
+    </div>
   </div>
 );
 
@@ -200,6 +527,7 @@ export const HomeSections: React.FC = () => {
     language,
     posts,
     isLoadingPosts,
+    hasMorePublicPosts,
     postsLoadError,
     navigateToCategory,
     navigateToPost,
@@ -208,367 +536,124 @@ export const HomeSections: React.FC = () => {
   } = useApp();
   const isHindi = language === 'hi';
 
-  const [currentPage, setCurrentPage] = useState(1);
   const [ytThumbSrc, setYtThumbSrc] = useState('/images/scheme2u-founder.png');
 
-  const youtubeUrl = isSafeHttpUrl(siteSettings.youtubeUrl) ? siteSettings.youtubeUrl : SOCIAL_LINKS.youtube.url;
-  const telegramUrl = isSafeHttpUrl(siteSettings.telegramUrl) ? siteSettings.telegramUrl : SOCIAL_LINKS.telegram.url;
-  const whatsappUrl = isSafeHttpUrl(siteSettings.whatsappUrl) ? siteSettings.whatsappUrl : SOCIAL_LINKS.whatsapp.url;
+  const youtubeUrl = isSafeHttpUrl(siteSettings.youtubeUrl) ? siteSettings.youtubeUrl.trim() : SOCIAL_LINKS.youtube.url.trim();
+  const telegramUrl = isSafeHttpUrl(siteSettings.telegramUrl) ? siteSettings.telegramUrl.trim() : SOCIAL_LINKS.telegram.url.trim();
+  const whatsappUrl = isSafeHttpUrl(siteSettings.whatsappUrl) ? siteSettings.whatsappUrl.trim() : SOCIAL_LINKS.whatsapp.url.trim();
+  const instagramUrl = isSafeHttpUrl(siteSettings.instagramUrl) ? siteSettings.instagramUrl.trim() : SOCIAL_LINKS.instagram.url.trim();
+  const facebookUrl = isSafeHttpUrl(siteSettings.facebookUrl) ? siteSettings.facebookUrl.trim() : SOCIAL_LINKS.facebook.url.trim();
 
-  const sortLatest = (list: PostItem[]) =>
-    [...list].sort((a, b) => {
+  // Deduplicate published posts by id and sort newest first
+  const uniqueSortedPosts = useMemo(() => {
+    const publishedOnly = posts.filter((p) => !p.postStatus || p.postStatus === 'published');
+    const sorted = [...publishedOnly].sort((a, b) => {
       const aMs = parseValidDateMs(a.lastUpdated) ?? parseValidDateMs(a.postedDate) ?? 0;
       const bMs = parseValidDateMs(b.lastUpdated) ?? parseValidDateMs(b.postedDate) ?? 0;
       if (bMs !== aMs) return bMs - aMs;
       return (b.lastUpdated || b.postedDate || '').localeCompare(a.lastUpdated || a.postedDate || '');
     });
+    return Array.from(new Map(sorted.map((p) => [p.id, p])).values());
+  }, [posts]);
 
-  // Deduplicate by id across paginated listings
-  const uniqueSortedPosts = Array.from(
-    new Map(sortLatest(posts).map((p) => [p.id, p])).values()
+  // Full-width Latest Updates (10 latest published posts)
+  const latestUpdatesTen = useMemo(
+    () => uniqueSortedPosts.slice(0, LATEST_UPDATES_LIMIT),
+    [uniqueSortedPosts]
   );
 
-  // Strict max 3-page pagination
-  const cappedPosts = uniqueSortedPosts.slice(0, PAGE_SIZE * MAX_PAGES);
-  const totalPages = Math.min(MAX_PAGES, Math.max(1, Math.ceil(cappedPosts.length / PAGE_SIZE)));
-  const safePage = Math.min(currentPage, totalPages);
-  const paginatedLatest = cappedPosts.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
+  // Main categories (3 per row, original homepage categories only)
+  const mainCategoryBoxes = useMemo(
+    () =>
+      MAIN_CATEGORY_BOXES.map((cfg) => ({
+        ...cfg,
+        posts: uniqueSortedPosts.filter(cfg.matches).slice(0, BOX_POST_LIMIT)
+      })),
+    [uniqueSortedPosts]
+  );
 
-  // Strict homepage deduplication: never repeat the same post across multiple homepage sections.
-  // All posts remain available in Latest Updates pagination, Category pages, and Search.
-  const usedIds = new Set<string>(paginatedLatest.map((p) => p.id));
-  const takeUnique = (predicate: (p: PostItem) => boolean, limit = 4): PostItem[] => {
-    const picked: PostItem[] = [];
-    for (const p of uniqueSortedPosts) {
-      if (usedIds.has(p.id)) continue;
-      if (predicate(p)) {
-        picked.push(p);
-        usedIds.add(p.id);
-        if (picked.length >= limit) break;
-      }
-    }
-    return picked;
-  };
-
-  // Category slices (no repeated posts; empty sections hide gracefully)
-  const latestJobs = takeUnique((p) => ['jobs', 'latest-jobs', 'bihar-jobs', 'central-jobs'].includes(p.category));
-  const biharSpecial = takeUnique((p) => p.stateScope === 'Bihar');
-  const centralUpdates = takeUnique((p) => p.stateScope === 'Central' || p.stateScope === 'All India');
-  const schemes = takeUnique((p) => ['schemes', 'bihar-yojana', 'farmer-schemes'].includes(p.category));
-  const scholarships = takeUnique((p) => ['scholarships', 'pms-scholarship', 'nsp-scholarship', 'kanya-utthan'].includes(p.category));
-  const admitCards = takeUnique((p) => p.category === 'admit-card');
-  const resultsAndKeys = takeUnique((p) => ['results', 'answer-key'].includes(p.category));
-  const educationUpdates = takeUnique((p) => ['education', 'university', 'bihar-board', 'lnmu', 'deled', 'admission'].includes(p.category));
-
-  const quickCategories: {
-    id: CategoryType;
-    labelHi: string;
-    labelEn: string;
-    icon: React.ComponentType<{ className?: string }>;
-  }[] = [
-    { id: 'latest-jobs', labelHi: 'सरकारी नौकरी', labelEn: 'Govt Jobs', icon: SarkariJobIcon },
-    { id: 'admit-card', labelHi: 'एडमिट कार्ड', labelEn: 'Admit Card', icon: AdmitCardIcon },
-    { id: 'results', labelHi: 'रिजल्ट', labelEn: 'Results', icon: ResultIcon },
-    { id: 'answer-key', labelHi: 'उत्तर कुंजी', labelEn: 'Answer Key', icon: CheckSquare },
-    { id: 'schemes', labelHi: 'सरकारी योजनाएं', labelEn: 'Govt Schemes', icon: YojanaIcon },
-    { id: 'scholarships', labelHi: 'छात्रवृत्ति', labelEn: 'Scholarships', icon: ScholarshipIcon },
-    { id: 'education', labelHi: 'शिक्षा अपडेट', labelEn: 'Education', icon: EducationIcon },
-    { id: 'services', labelHi: 'ऑनलाइन सेवाएं', labelEn: 'Online Services', icon: OnlineSevaIcon }
-  ];
-
-  const onlineServices: {
-    id: CategoryType;
-    title: string;
-    titleHi: string;
-    portal: string;
-    icon: React.ComponentType<{ className?: string }>;
-  }[] = [
-    { id: 'aadhaar', title: 'Aadhaar Card', titleHi: 'आधार कार्ड सेवा', portal: 'myaadhaar.uidai.gov.in', icon: AadhaarIcon },
-    { id: 'pan-card', title: 'PAN Card', titleHi: 'पैन कार्ड / e-PAN', portal: 'incometax.gov.in', icon: CreditCard },
-    { id: 'voter-id', title: 'Voter ID', titleHi: 'वोटर कार्ड / e-EPIC', portal: 'voters.eci.gov.in', icon: Vote },
-    { id: 'ration-card', title: 'Ration Card', titleHi: 'बिहार राशन कार्ड', portal: 'epds.bihar.gov.in', icon: RationCardIcon },
-    { id: 'ayushman-bharat', title: 'Ayushman Bharat', titleHi: 'आयुष्मान कार्ड', portal: 'beneficiary.nha.gov.in', icon: AyushmanBharatIcon },
-    { id: 'rtps', title: 'RTPS Bihar', titleHi: 'जाति / आय / निवास', portal: 'serviceonline.bihar.gov.in', icon: RtpsIcon },
-    { id: 'e-shram', title: 'E-Shram Card', titleHi: 'ई-श्रम कार्ड सेवा', portal: 'eshram.gov.in', icon: EShramIcon }
-  ];
-
-  const renderSection = (
-    title: string,
-    subtitle: string,
-    icon: React.ComponentType<{ className?: string }>,
-    categoryId: CategoryType,
-    items: PostItem[]
-  ) => {
-    if (items.length === 0) return null;
-    const gridCls = items.length === 1 ? 'grid grid-cols-1 gap-4' : 'grid grid-cols-1 md:grid-cols-2 gap-4';
-    return (
-      <section className="w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-7 border-t border-slate-200/70 dark:border-slate-800/70">
-        <SectionHeader
-          title={title}
-          subtitle={subtitle}
-          icon={icon}
-          onViewAll={() => navigateToCategory(categoryId)}
-          viewAllLabel={isHindi ? 'सभी देखें' : 'View All'}
-        />
-        <div className={gridCls}>
-          {items.map((post) => (
-            <PortalPostCard key={post.id} post={post} isHindi={isHindi} onOpen={navigateToPost} />
-          ))}
-        </div>
-      </section>
-    );
-  };
+  // Online Sarkari Seva service boxes (3 per row, original 7 services only)
+  const onlineServiceBoxes = useMemo(
+    () =>
+      ONLINE_SERVICE_BOXES.map((cfg) => ({
+        ...cfg,
+        posts: uniqueSortedPosts.filter(cfg.matches).slice(0, BOX_POST_LIMIT)
+      })),
+    [uniqueSortedPosts]
+  );
 
   return (
     <div className="w-full bg-slate-50 dark:bg-slate-950 overflow-x-clip">
-      {/* Quick Access Category Cards */}
-      <section className="w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-4 sm:pt-7 sm:pb-5">
-        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2.5 sm:gap-3">
-          {quickCategories.map((cat) => {
-            const Icon = cat.icon;
-            return (
-              <button
-                key={cat.id}
-                type="button"
-                onClick={() => navigateToCategory(cat.id)}
-                className="group w-full min-w-0 h-full min-h-[100px] sm:min-h-[108px] flex flex-col items-center justify-center text-center px-2.5 py-3 sm:p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-[#0B235B] dark:hover:border-yellow-400 hover:shadow-sm active:scale-[0.98] transition-all cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-blue-700 dark:focus-visible:ring-yellow-400"
-              >
-                <div className="w-10 h-10 rounded-xl bg-[#0B235B] dark:bg-blue-700 text-yellow-300 group-hover:bg-blue-700 group-hover:text-white flex items-center justify-center mb-2 transition-colors shrink-0">
-                  <Icon className="w-5 h-5" />
-                </div>
-                <span className="text-xs font-bold text-slate-900 dark:text-white leading-snug break-words">
-                  {isHindi ? cat.labelHi : cat.labelEn}
-                </span>
-              </button>
-            );
-          })}
+      {/* Section 1: Preserved Full-Width Auto-Scrolling Latest Updates */}
+      <LatestUpdatesScroller
+        posts={latestUpdatesTen}
+        totalCount={uniqueSortedPosts.length}
+        hasMore={hasMorePublicPosts}
+        isLoading={isLoadingPosts}
+        loadError={postsLoadError}
+        isHindi={isHindi}
+        telegramUrl={telegramUrl}
+        onOpenPost={navigateToPost}
+        onOpenAdmin={navigateToAdmin}
+      />
+
+      {/* Section 2: Main Categories — 3-Column Layout (Rows of 3) */}
+      <section
+        aria-label="Main Categories"
+        className="w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-7"
+      >
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 items-stretch">
+          {mainCategoryBoxes.map((box) => (
+            <CategoryBoxCard
+              key={box.id}
+              title={box.title}
+              posts={box.posts}
+              viewAllLabel={box.viewAllLabel}
+              isLoading={isLoadingPosts}
+              isHindi={isHindi}
+              onOpenPost={navigateToPost}
+              onViewAll={() => navigateToCategory(box.targetCategory)}
+            />
+          ))}
         </div>
       </section>
 
-      {/* Section A: Latest Updates with Strict 3-Page Pagination */}
-      <section className="w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
-        <div className="flex items-start sm:items-end justify-between gap-3 sm:gap-4 border-b border-slate-200 dark:border-slate-800 pb-3.5 mb-5">
-          <div className="flex items-start sm:items-center gap-3 min-w-0 flex-1">
-            <div className="w-1.5 h-8 sm:h-9 rounded-full bg-[#0B235B] dark:bg-yellow-400 shrink-0 mt-0.5 sm:mt-0" aria-hidden="true" />
-            <div className="min-w-0 flex-1">
-              <h2 className="text-[18px] sm:text-2xl font-extrabold text-slate-900 dark:text-white tracking-tight leading-snug break-words">
-                {isHindi ? 'ताज़ा अपडेट्स (Latest Updates)' : 'Latest Updates'}
-              </h2>
-              <p className="text-xs sm:text-[13px] text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
-                {isHindi ? 'केवल आधिकारिक स्रोत से सत्यापित व प्रकाशित अपडेट्स' : 'Only officially verified & published updates'}
-              </p>
-            </div>
-          </div>
-          {cappedPosts.length > 0 && (
-            <span className="text-xs font-bold text-slate-500 dark:text-slate-400 whitespace-nowrap shrink-0 pt-1 sm:pt-0 tabular-nums">
-              {isHindi ? `पेज ${safePage} / ${totalPages}` : `Page ${safePage} of ${totalPages}`}
-            </span>
-          )}
+      {/* Section 3: Online Sarkari Seva — Same 3-Column System */}
+      <section
+        aria-label="Online Sarkari Seva"
+        className="w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-6 sm:pb-8"
+      >
+        <div className="bg-[#0B5D3B] text-white px-4 sm:px-5 py-3 rounded-xl shadow-sm flex items-center justify-between gap-3 mb-5">
+          <h2 className="text-sm sm:text-base font-extrabold tracking-wide uppercase truncate min-w-0">
+            ONLINE SARKARI SEVA
+          </h2>
+          <button
+            type="button"
+            onClick={() => navigateToCategory('services')}
+            className="text-xs sm:text-[13px] font-extrabold text-yellow-300 hover:text-yellow-200 hover:underline transition-colors cursor-pointer whitespace-nowrap shrink-0"
+          >
+            View All Services →
+          </button>
         </div>
 
-        {isLoadingPosts ? (
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-10 text-center space-y-2">
-            <Loader2 className="w-7 h-7 text-blue-700 animate-spin mx-auto" />
-            <p className="text-sm font-semibold text-slate-600 dark:text-slate-300">
-              {isHindi ? 'ताज़ा सत्यापित अपडेट लोड हो रहे हैं...' : 'Loading verified updates...'}
-            </p>
-          </div>
-        ) : postsLoadError ? (
-          <div className="bg-white dark:bg-slate-900 border border-red-200 dark:border-red-900 rounded-2xl p-8 text-center space-y-2">
-            <AlertCircle className="w-8 h-8 text-red-500 mx-auto" />
-            <p className="text-sm font-bold text-slate-900 dark:text-white">{postsLoadError}</p>
-          </div>
-        ) : paginatedLatest.length === 0 ? (
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-8 sm:p-10 text-center space-y-4">
-            <div className="w-12 h-12 rounded-2xl bg-blue-50 dark:bg-blue-950 text-blue-700 dark:text-yellow-400 flex items-center justify-center mx-auto">
-              <Sparkles className="w-6 h-6" />
-            </div>
-            <div className="space-y-1.5 max-w-lg mx-auto">
-              <h3 className="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white">
-                {isHindi ? 'सत्यापित अपडेट्स जल्द प्रकाशित होंगे' : 'Verified Updates Coming Shortly'}
-              </h3>
-              <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
-                {isHindi
-                  ? 'हम केवल आधिकारिक वेबसाइट (.gov.in / .nic.in) से सत्यापित सूचनाएं ही प्रकाशित करते हैं। ताज़ा अपडेट्स के लिए Telegram व WhatsApp चैनल से जुड़ें।'
-                  : 'We publish only updates manually verified against official government sources (.gov.in / .nic.in). Join Telegram & WhatsApp for instant alerts.'}
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
-              <a
-                href={telegramUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold"
-              >
-                <Send className="w-3.5 h-3.5" />
-                <span>{isHindi ? 'Telegram जॉइन करें' : 'Join Telegram'}</span>
-              </a>
-              <button
-                type="button"
-                onClick={navigateToAdmin}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0B235B] hover:bg-blue-800 text-white text-xs font-bold cursor-pointer"
-              >
-                <ShieldCheck className="w-3.5 h-3.5 text-yellow-300" />
-                <span>{isHindi ? 'एडमिन CMS में पोस्ट जोड़ें' : 'Publish in Admin CMS'}</span>
-              </button>
-            </div>
-          </div>
-        ) : (
-          <>
-            <div className={paginatedLatest.length === 1 ? 'grid grid-cols-1 gap-4' : 'grid grid-cols-1 md:grid-cols-2 gap-4'}>
-              {paginatedLatest.map((post) => (
-                <PortalPostCard key={post.id} post={post} isHindi={isHindi} onOpen={navigateToPost} />
-              ))}
-            </div>
-
-            {/* Max 3-Page Pagination Controls */}
-            {totalPages > 1 && (
-              <nav aria-label="Latest updates pagination" className="flex items-center justify-center gap-2 pt-7">
-                <button
-                  type="button"
-                  disabled={safePage <= 1}
-                  onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                  className="inline-flex items-center gap-1 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold text-slate-700 dark:text-slate-200 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed hover:border-blue-600"
-                >
-                  <ChevronLeft className="w-4 h-4" />
-                  <span>{isHindi ? 'पिछला' : 'Previous'}</span>
-                </button>
-
-                {Array.from({ length: totalPages }, (_, i) => i + 1).map((pageNum) => (
-                  <button
-                    key={pageNum}
-                    type="button"
-                    aria-current={safePage === pageNum ? 'page' : undefined}
-                    onClick={() => setCurrentPage(pageNum)}
-                    className={`w-9 h-9 rounded-xl text-xs font-extrabold cursor-pointer transition-colors ${
-                      safePage === pageNum
-                        ? 'bg-[#0B235B] text-yellow-300 shadow-sm'
-                        : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-blue-600'
-                    }`}
-                  >
-                    {pageNum}
-                  </button>
-                ))}
-
-                <button
-                  type="button"
-                  disabled={safePage >= totalPages}
-                  onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                  className="inline-flex items-center gap-1 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold text-slate-700 dark:text-slate-200 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed hover:border-blue-600"
-                >
-                  <span>{isHindi ? 'अगला' : 'Next'}</span>
-                  <ChevronRight className="w-4 h-4" />
-                </button>
-              </nav>
-            )}
-          </>
-        )}
-      </section>
-
-      {/* Sections B–I (dynamic from Firestore; only rendered when verified posts exist) */}
-      {renderSection(
-        isHindi ? 'ताज़ा सरकारी नौकरियां' : 'Latest Government Jobs',
-        isHindi ? 'बिहार एवं अखिल भारतीय सक्रिय भर्तियां' : 'Active Bihar & All-India recruitments',
-        LatestJobIcon,
-        'latest-jobs',
-        latestJobs
-      )}
-      {renderSection(
-        isHindi ? 'बिहार स्पेशल अपडेट्स' : 'Bihar Special Updates',
-        isHindi ? 'बिहार राज्य की भर्तियां, योजनाएं व सेवाएं' : 'Bihar First — jobs, yojana & services',
-        BiharIcon,
-        'bihar',
-        biharSpecial
-      )}
-      {renderSection(
-        isHindi ? 'अखिल भारतीय व केंद्र अपडेट्स' : 'All India & Central Updates',
-        isHindi ? 'SSC, रेलवे, UPSC एवं केंद्रीय योजनाएं' : 'National ministries, exams & schemes',
-        BiharIcon,
-        'central',
-        centralUpdates
-      )}
-      {renderSection(
-        isHindi ? 'सरकारी योजनाएं' : 'Government Schemes',
-        isHindi ? 'कल्याणकारी एवं DBT योजनाएं' : 'State & central welfare schemes',
-        YojanaIcon,
-        'schemes',
-        schemes
-      )}
-      {renderSection(
-        isHindi ? 'छात्रवृत्ति अपडेट्स' : 'Scholarship Updates',
-        isHindi ? 'PMS, NSP एवं कन्या उत्थान छात्रवृत्ति' : 'Student scholarship & DBT updates',
-        ScholarshipIcon,
-        'scholarships',
-        scholarships
-      )}
-      {renderSection(
-        isHindi ? 'एडमिट कार्ड' : 'Admit Cards',
-        isHindi ? 'हॉल टिकट एवं परीक्षा शहर पर्ची' : 'Hall tickets & exam schedules',
-        AdmitCardIcon,
-        'admit-card',
-        admitCards
-      )}
-      {renderSection(
-        isHindi ? 'रिजल्ट एवं उत्तर कुंजी' : 'Results & Answer Keys',
-        isHindi ? 'मेरिट लिस्ट, स्कोरकार्ड व कट-ऑफ' : 'Scorecards, merit lists & keys',
-        ResultIcon,
-        'results',
-        resultsAndKeys
-      )}
-      {renderSection(
-        isHindi ? 'शिक्षा एवं विश्वविद्यालय अपडेट्स' : 'Education & University Updates',
-        isHindi ? 'BSEB, LNMU, DElEd एवं एडमिशन' : 'Board exams, university notices & admissions',
-        EducationIcon,
-        'education',
-        educationUpdates
-      )}
-
-      {/* Section J: Online Government Services */}
-      <section className="w-full bg-white dark:bg-slate-900/60 border-y border-slate-200 dark:border-slate-800 py-8 sm:py-10 mt-2">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <SectionHeader
-            title={isHindi ? 'ऑनलाइन सरकारी सेवाएं' : 'Online Government Services'}
-            subtitle={isHindi ? 'आधार, पैन, वोटर आईडी, राशन कार्ड, आयुष्मान, RTPS व ई-श्रम' : 'Direct citizen service guides & verified .gov.in portals'}
-            icon={OnlineSevaIcon}
-            onViewAll={() => navigateToCategory('services')}
-            viewAllLabel={isHindi ? 'सभी सेवाएं' : 'All Services'}
-          />
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-            {onlineServices.map((svc) => {
-              const Icon = svc.icon;
-              return (
-                <button
-                  key={svc.id}
-                  type="button"
-                  onClick={() => navigateToCategory(svc.id)}
-                  className="group w-full min-w-0 h-full p-4 rounded-2xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-[#0B235B] dark:hover:border-yellow-400 hover:bg-white dark:hover:bg-slate-800/80 active:scale-[0.98] text-left transition-all cursor-pointer flex flex-col justify-between gap-3 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-blue-700 dark:focus-visible:ring-yellow-400"
-                >
-                  <div className="flex items-start gap-3 min-w-0">
-                    <div className="w-9 h-9 rounded-xl bg-[#0B235B] dark:bg-blue-700 text-yellow-300 group-hover:bg-blue-700 group-hover:text-white flex items-center justify-center shrink-0 transition-colors">
-                      <Icon className="w-4 h-4" />
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <h3 className="text-sm font-bold text-slate-900 dark:text-white group-hover:text-[#0B235B] dark:group-hover:text-yellow-300 break-words leading-snug">
-                        {isHindi ? svc.titleHi : svc.title}
-                      </h3>
-                      <p className="text-[11px] text-slate-500 dark:text-slate-400 font-mono truncate mt-0.5">
-                        {svc.portal}
-                      </p>
-                    </div>
-                  </div>
-                  <div className="mt-auto flex items-center justify-between text-xs font-bold text-[#0B235B] dark:text-yellow-400 pt-2.5 border-t border-slate-200/80 dark:border-slate-800">
-                    <span>{isHindi ? 'गाइड खोलें' : 'Open Guide'}</span>
-                    <ExternalLink className="w-3.5 h-3.5 shrink-0" />
-                  </div>
-                </button>
-              );
-            })}
-          </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 items-stretch">
+          {onlineServiceBoxes.map((box) => (
+            <CategoryBoxCard
+              key={box.id}
+              title={box.title}
+              posts={box.posts}
+              viewAllLabel={box.viewAllLabel}
+              isLoading={isLoadingPosts}
+              isHindi={isHindi}
+              onOpenPost={navigateToPost}
+              onViewAll={() => navigateToCategory(box.targetCategory)}
+            />
+          ))}
         </div>
       </section>
 
-      {/* Sections K & L: YouTube Channel + Telegram & WhatsApp Promotion */}
-      <section className="w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10">
+      {/* YouTube Channel + Telegram & WhatsApp Promotion */}
+      <section className="w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-2 pb-8 sm:pb-10">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 items-stretch">
           <div className="lg:col-span-7 w-full min-w-0 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden flex flex-col sm:flex-row">
             <div className="sm:w-52 shrink-0 bg-[#071535] flex items-center justify-center p-6">
@@ -622,7 +707,7 @@ export const HomeSections: React.FC = () => {
             <div className="space-y-2">
               <p className="text-xs font-bold text-yellow-300 flex items-center gap-1.5">
                 <Send className="w-4 h-4" />
-                <span>Telegram &amp; WhatsApp</span>
+                <span>Telegram · WhatsApp · Instagram · Facebook</span>
               </p>
               <h2 className="text-xl font-extrabold tracking-tight">
                 {isHindi ? 'सबसे पहले अपडेट पाएं' : 'Get Instant Verified Alerts'}
@@ -651,6 +736,24 @@ export const HomeSections: React.FC = () => {
               >
                 <MessageCircle className="w-4 h-4 text-emerald-300" />
                 <span>WhatsApp</span>
+              </a>
+              <a
+                href={instagramUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-white text-sm font-bold transition-colors"
+              >
+                <Instagram className="w-4 h-4 text-pink-300" />
+                <span>Instagram</span>
+              </a>
+              <a
+                href={facebookUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-white text-sm font-bold transition-colors"
+              >
+                <Facebook className="w-4 h-4 text-blue-300" />
+                <span>Facebook</span>
               </a>
             </div>
           </div>

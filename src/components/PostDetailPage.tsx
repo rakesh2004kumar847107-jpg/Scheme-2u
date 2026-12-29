@@ -517,6 +517,13 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
   const hasWebsiteUrl = isSafeHttpUrl(post.officialWebsiteUrl);
   const hasOfficialSourceUrl = isSafeHttpUrl(post.officialSourceUrl);
   const hasFeaturedImage = isSafeHttpUrl(post.featuredImageUrl) && !featuredImgFailed;
+  const isComposited16by9Banner =
+    hasFeaturedImage &&
+    typeof post.bannerWidth === 'number' &&
+    typeof post.bannerHeight === 'number' &&
+    post.bannerWidth > 0 &&
+    post.bannerHeight > 0 &&
+    Math.abs(post.bannerWidth / post.bannerHeight - 16 / 9) < 0.08;
 
   const hasVacancies = Boolean(post.totalVacancies?.trim()) && !isMissingConfirmationText(post.totalVacancies);
   const hasSalaryOrBenefit = Boolean(post.salaryPayScale?.trim()) && !isMissingConfirmationText(post.salaryPayScale);
@@ -584,12 +591,45 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
 
   return (
     <div className="max-w-[1400px] mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6 space-y-5">
-      {/* 1. EXISTING PRESENTER IMAGE BANNER (absolute top of every post, original photo untouched) */}
-      <PostPresenterBanner
-        isHindi={isHindi}
-        tagline={siteSettings.tagline}
-        onBrandClick={navigateToHome}
-      />
+      {/* 1. TOP BANNER: Show 16:9 composited featured banner at very top (no duplicate), or existing Presenter Banner */}
+      {isComposited16by9Banner ? (
+        <figure className="no-print space-y-2">
+          <button
+            type="button"
+            onClick={() => setShowImageZoom(true)}
+            className="group relative w-full aspect-video rounded-2xl border border-blue-900/40 bg-[#061433] overflow-hidden block shadow-md cursor-zoom-in"
+            aria-label={isHindi ? 'बैनर बड़ा करके देखें' : 'Zoom featured banner'}
+          >
+            <img
+              src={post.featuredImageUrl}
+              width={post.bannerWidth}
+              height={post.bannerHeight}
+              alt={post.imageAltText || title}
+              loading="eager"
+              fetchPriority="high"
+              decoding="async"
+              referrerPolicy="no-referrer"
+              onError={() => setFeaturedImgFailed(true)}
+              className="w-full h-full object-cover object-top block"
+            />
+            <span className="no-print opacity-0 group-hover:opacity-100 transition-opacity absolute bottom-3 right-3 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-950/80 text-white text-[11px] font-semibold">
+              <ZoomIn className="w-3.5 h-3.5" />
+              <span>{isHindi ? 'ज़ूम' : 'Zoom'}</span>
+            </span>
+          </button>
+          {post.imageAltText?.trim() && (
+            <figcaption className="text-xs text-slate-500 dark:text-slate-400 text-center">
+              {post.imageAltText}
+            </figcaption>
+          )}
+        </figure>
+      ) : (
+        <PostPresenterBanner
+          isHindi={isHindi}
+          tagline={siteSettings.tagline}
+          onBrandClick={navigateToHome}
+        />
+      )}
 
       {/* Main 70 / 30 Desktop Split (Article first on mobile, Sidebar below) */}
       <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,7fr)_minmax(290px,3fr)] xl:grid-cols-[minmax(0,70%)_minmax(0,30%)] gap-6 lg:gap-7 items-start">
@@ -668,7 +708,13 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
             <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-slate-600 dark:text-slate-400 tabular-nums">
                 <span className="font-semibold text-slate-800 dark:text-slate-200">
-                  {isHindi ? 'लेखक: Scheme 2U टीम' : 'By Scheme 2U Team'}
+                  {post.author?.trim()
+                    ? isHindi
+                      ? `लेखक: ${post.author}`
+                      : `By ${post.author}`
+                    : isHindi
+                    ? 'लेखक: Scheme 2U टीम'
+                    : 'By Scheme 2U Team'}
                 </span>
                 {dateInfo.hasPublishedDate && (
                   <span className="inline-flex items-center gap-1">
@@ -726,8 +772,8 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
             </div>
           </header>
 
-          {/* 3. Featured Image (16:9 ratio frame, full readability, zoomable) */}
-          {hasFeaturedImage && (
+          {/* 3. Featured Image (skip when already shown as top 16:9 hero banner) */}
+          {hasFeaturedImage && !isComposited16by9Banner && (
             <figure className="space-y-2">
               <button
                 type="button"
