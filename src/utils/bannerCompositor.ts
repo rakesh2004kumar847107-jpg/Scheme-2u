@@ -2,15 +2,16 @@
  * Scheme 2U — Pixel-Exact 1280×720 (16:9) Featured Banner Compositor
  *
  * STRICT FACE PRESERVATION:
- * - Loads ONLY the original studio presenter photograph (/images/scheme2u-founder.png, 1200×1440, 5:6).
- * - Composites untouched original pixels with exact 5:6 aspect ratio (500×600 frame) —
+ * - Loads ONLY the original Hero Banner presenter photograph (/assets/aistudio/file_000000006908821183350f9a9c065704_734b3b7f.png, 1536×1024, 3:2).
+ * - Composites untouched original pixels with exact 3:2 aspect ratio (up to 744×496 frame) —
  *   ZERO stretching, ZERO cropping of head/face, ZERO AI redraw, ZERO skin smoothing/filters.
  * - Throws an explicit error and halts banner generation if the original photo cannot be loaded.
  */
 
 export const BANNER_WIDTH = 1280;
 export const BANNER_HEIGHT = 720;
-export const ORIGINAL_PRESENTER_PHOTO_URL = '/images/scheme2u-founder.png';
+export const ORIGINAL_PRESENTER_PHOTO_URL =
+  '/assets/aistudio/file_000000006908821183350f9a9c065704_734b3b7f.png';
 
 /**
  * Strict Safe-Area geometry for 1280×720 (16:9) banners.
@@ -18,21 +19,21 @@ export const ORIGINAL_PRESENTER_PHOTO_URL = '/images/scheme2u-founder.png';
  * so ZERO words, letters, numbers, or edges are clipped or overlap.
  */
 export const BANNER_SAFE_AREA = {
-  padX: 44,
-  padY: 40,
-  leftX: 44,
-  leftMaxX: 668,
-  headlineX: 68,
-  headlineMaxWidth: 590,
+  padX: 32,
+  padY: 32,
+  leftX: 32,
+  leftMaxX: 468,
+  headlineX: 50,
+  headlineMaxWidth: 414,
   contentTopY: 108,
-  maxHeadlineHeight: 308,
-  headlineSublineGap: 22,
+  maxHeadlineHeight: 312,
+  headlineSublineGap: 20,
   sublineBottomGap: 18,
   footerTopY: 618,
-  presenterMinX: 700,
-  presenterMaxX: 1244,
-  presenterMinY: 44,
-  presenterMaxY: 676
+  presenterMinX: 492,
+  presenterMaxX: 1252,
+  presenterMinY: 48,
+  presenterMaxY: 672
 } as const;
 
 export interface BannerVisibilityAudit {
@@ -611,21 +612,21 @@ export async function compositeScheme2uBanner(
     }
   }
 
-  // 4. Clean diagonal geometric ribbons (positioned clear of the left text safe zone x <= 668)
+  // 4. Clean diagonal geometric panel separating editorial side & large presenter frame
   ctx.save();
   ctx.beginPath();
-  ctx.moveTo(718, 0);
+  ctx.moveTo(494, 0);
   ctx.lineTo(1280, 0);
   ctx.lineTo(1280, 720);
-  ctx.lineTo(676, 720);
+  ctx.lineTo(476, 720);
   ctx.closePath();
   ctx.fillStyle = 'rgba(7, 21, 53, 0.34)';
   ctx.fill();
 
   // Thin crisp gold diagonal accent line separating editorial panel & presenter studio side
   ctx.beginPath();
-  ctx.moveTo(718, 0);
-  ctx.lineTo(676, 720);
+  ctx.moveTo(494, 0);
+  ctx.lineTo(476, 720);
   ctx.strokeStyle = 'rgba(250, 204, 21, 0.48)';
   ctx.lineWidth = 3;
   ctx.stroke();
@@ -649,7 +650,7 @@ export async function compositeScheme2uBanner(
   ctx.restore();
 
   // 5. Subtle topic-relevant vector motif behind text
-  drawTopicMotif(ctx, palette.motif, 520, 470);
+  drawTopicMotif(ctx, palette.motif, 340, 470);
 
   // 6. Top gold accent strip
   ctx.fillStyle = palette.accentGold;
@@ -797,20 +798,20 @@ export async function compositeScheme2uBanner(
   ctx.fillText('Bihar First · All India Second', BANNER_SAFE_AREA.leftX, BANNER_SAFE_AREA.footerTopY + 48);
   ctx.restore();
 
-  // 11. RIGHT SIDE: STRICT PIXEL-EXACT PRESENTER PHOTO COMPOSITING
-  // Exact 5:6 portrait frame (510×612) filling the right studio panel inside safe area (x: 716..1234, y: 54..666) —
-  // ZERO crop of head/face, ZERO stretch, ZERO filters, ZERO empty wide side bars!
+  // 11. RIGHT SIDE: STRICT PIXEL-EXACT HERO PRESENTER PHOTO COMPOSITING
+  // Exact 3:2 landscape frame (up to 744×496) prominently filling the right studio panel —
+  // ZERO crop of head/face, ZERO stretch, ZERO filters, minimal dead empty space!
   const naturalRatio = presenterImg.naturalWidth / presenterImg.naturalHeight;
-  const maxFrameW = 510;
-  const maxFrameH = 612;
+  const maxFrameW = 744;
+  const maxFrameH = 560;
   let drawW = maxFrameW;
   let drawH = Math.round(drawW / naturalRatio);
   if (drawH > maxFrameH) {
     drawH = maxFrameH;
     drawW = Math.round(drawH * naturalRatio);
   }
-  const frameX = Math.round(722 + (512 - drawW) / 2);
-  const frameY = Math.round(54 + (612 - drawH) / 2);
+  const frameX = Math.round(502 + (748 - drawW) / 2);
+  const frameY = Math.round(54 + (580 - drawH) / 2);
 
   const visibilityAudit = evaluateBannerSafeAreaLayout({
     width: BANNER_WIDTH,
@@ -864,6 +865,15 @@ export async function compositeScheme2uBanner(
     drawW,
     drawH
   );
+  ctx.restore();
+
+  // Subtle caption line below presenter frame so the right studio panel feels balanced and complete
+  ctx.save();
+  ctx.font = `700 18px ${hindiFont}`;
+  ctx.fillStyle = 'rgba(250, 204, 21, 0.92)';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'top';
+  ctx.fillText('Scheme 2U · बिहार और भारत के ताज़ा अपडेट · @Scheme2U', frameX + drawW / 2, Math.min(656, frameY + drawH + 18));
   ctx.restore();
 
   // Thin bottom gold strip at bottom edge of the entire 1280×720 banner

@@ -176,6 +176,10 @@ const FEE_AGE_HEADING_RE = /(आवेदन शुल्क|शुल्क व
 const SELECTION_HEADING_RE = /(चयन प्रक्रिया|सत्यापन एवं भुगतान|संस्थान सत्यापन|selection process|verification process)/i;
 const FAQ_HEADING_RE = /(अक्सर पूछे जाने वाले|faqs?|frequently asked)/i;
 const CONCLUSION_HEADING_RE = /(निष्कर्ष|conclusion|अंतिम सलाह)/i;
+const REFERENCES_HEADING_RE =
+  /^(?:[\d०-९]+[.)]\s*)?(?:आधिकारिक\s+)?(?:संदर्भ(?:\s*(?:लिंक|स्रोत|सूची))?(?:\s*(?:एवं|व|और|&)\s*(?:लिंक|स्रोत|आधिकारिक\s*स्रोत))?|references?(?:\s*links?)?(?:\s*(?:and|&)\s*(?:links?|sources?))?|official\s+sources?(?:\s*(?:and|&)\s*references?)?|sources?\s*(?:and|&)\s*references?)(?:\s*\([^)]{0,40}\))?\s*[:\-–—]?\s*$/i;
+const VERIFICATION_NOTES_HEADING_RE =
+  /^(?:[\d०-९]+[.)]\s*)?(?:(?:संपादित|संपादकीय)(?:\s*(?:एवं|व|और|&)\s*सत्यापन)?\s*नोट्स?|(?:edited|editorial)(?:\s*(?:and|&)\s*verification)?\s*notes?)(?:\s*\([^)]{0,45}\))?\s*[:\-–—]?\s*$/i;
 
 /**
  * Deduplicates redundant markdown sections in legacy, AI-generated, and draft posts
@@ -198,6 +202,11 @@ export function deduplicateArticleContent(
     const isEmptyOrPlaceholder =
       !b ||
       /^(अभी आधिकारिक पुष्टि उपलब्ध नहीं है।?|official confirmation not available\.?)$/i.test(b);
+
+    // Drop separate References / Official Sources & Edited/Verification Notes sections at render time only
+    if (h && (REFERENCES_HEADING_RE.test(h) || VERIFICATION_NOTES_HEADING_RE.test(h))) {
+      continue;
+    }
 
     // Drop duplicate intro if nearly identical to the top Introduction box
     if (

@@ -1835,17 +1835,6 @@ export const OneClickAutoPublish: React.FC<OneClickAutoPublishProps> = ({
                   </div>
                 </div>
 
-                {article.warnings.length > 0 && (
-                  <div className="p-3.5 rounded-xl bg-[#FACC15]/15 border border-[#FACC15] text-xs text-[#071535] space-y-1">
-                    <p className="font-extrabold">संपादकीय एवं सत्यापन नोट्स:</p>
-                    <ul className="list-disc pl-4 space-y-0.5">
-                      {article.warnings.map((w, i) => (
-                        <li key={i}>{w}</li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-
                 {/* 5. Complete Detailed Article */}
                 <div className="max-w-none text-black bg-white">
                   <RichMarkdownArticle content={article.fullContentHi} />

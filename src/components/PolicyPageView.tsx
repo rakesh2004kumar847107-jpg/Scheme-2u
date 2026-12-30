@@ -6,8 +6,7 @@ import {
   Mail,
   MapPin,
   Send,
-  CheckCircle2,
-  ChevronDown
+  CheckCircle2
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { getPolicyContent } from '../data/policies';
@@ -30,14 +29,6 @@ export const PolicyPageView: React.FC<PolicyPageViewProps> = ({ pageType }) => {
   const [subject, setSubject] = useState('');
   const [message, setMessage] = useState('');
   const [submitted, setSubmitted] = useState(false);
-
-  const [openFaqIndices, setOpenFaqIndices] = useState<number[]>([0, 1]);
-
-  const toggleFaq = (idx: number) => {
-    setOpenFaqIndices((prev) =>
-      prev.includes(idx) ? prev.filter((i) => i !== idx) : [...prev, idx]
-    );
-  };
 
   const handleContactSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -244,32 +235,16 @@ export const PolicyPageView: React.FC<PolicyPageViewProps> = ({ pageType }) => {
                 aEn: 'Join our Telegram channel (@scheme2u) or WhatsApp community using the official links in the footer.',
                 aHi: 'हमारे आधिकारिक टेलीग्राम (@scheme2u) या व्हाट्सएप चैनल से जुड़कर तुरंत अपडेट प्राप्त करें।'
               }
-            ].map((faq, idx) => {
-              const isOpen = openFaqIndices.includes(idx);
-              return (
-                <div key={idx} className="border border-slate-200 dark:border-slate-700 rounded-xl overflow-hidden">
-                  <button
-                    type="button"
-                    onClick={() => toggleFaq(idx)}
-                    className="w-full p-4 text-left flex items-center justify-between gap-3 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors cursor-pointer"
-                  >
-                    <span className="text-sm font-bold text-slate-900 dark:text-white">
-                      {isHindi ? faq.qHi : faq.qEn}
-                    </span>
-                    <ChevronDown
-                      className={`w-4 h-4 text-slate-500 shrink-0 transition-transform ${
-                        isOpen ? 'rotate-180 text-blue-700 dark:text-yellow-400' : ''
-                      }`}
-                    />
-                  </button>
-                  {isOpen && (
-                    <div className="p-4 text-xs sm:text-sm text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-700">
-                      {isHindi ? faq.aHi : faq.aEn}
-                    </div>
-                  )}
+            ].map((faq, idx) => (
+              <div key={idx} className="border border-slate-200 dark:border-slate-700 rounded-xl overflow-hidden">
+                <h3 className="w-full p-4 text-left text-sm font-bold text-slate-900 dark:text-white bg-slate-50 dark:bg-slate-800">
+                  {isHindi ? faq.qHi : faq.qEn}
+                </h3>
+                <div className="p-4 text-xs sm:text-sm text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-700 leading-relaxed">
+                  {isHindi ? faq.aHi : faq.aEn}
                 </div>
-              );
-            })}
+              </div>
+            ))}
           </div>
         )}
 

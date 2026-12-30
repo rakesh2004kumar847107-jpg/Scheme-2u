@@ -28,6 +28,9 @@ export const SCHEME2U_DESIGN = {
     'text-[15.5px] sm:text-[16.5px] text-black leading-[1.85] break-words'
 } as const;
 
+const HERO_PRESENTER_BANNER_PHOTO =
+  '/assets/aistudio/file_000000006908821183350f9a9c065704_734b3b7f.png';
+
 export interface Scheme2uPresenterBannerProps {
   title: string;
   badgeLabel?: string;
@@ -45,11 +48,11 @@ export interface Scheme2uPresenterBannerProps {
 }
 
 /**
- * Permanent Scheme 2U #1 Presenter Banner (16:9 proportioned on desktop, responsive on mobile).
+ * Permanent Scheme 2U #1 Presenter Banner (16:9 canvas on desktop, responsive on mobile).
  * STRICT PRESENTER PHOTO INTEGRITY:
- * - Always uses untouched /images/scheme2u-founder.png (natural 1200×1440, 5:6 ratio).
+ * - Reuses the exact Home Page Hero Banner presenter photo (1536×1024, 3:2 ratio).
  * - Uses object-contain with zero crop, zero zoom, zero stretch, zero distortion.
- * - Background/graphics strictly follow Navy #0B235B, White #FFFFFF, Yellow #FACC15.
+ * - Photo fills the prominent right panel (~62–64% width) so the presenter is large & clear.
  */
 export const Scheme2uPresenterBanner: React.FC<Scheme2uPresenterBannerProps> = ({
   title,
@@ -67,7 +70,7 @@ export const Scheme2uPresenterBanner: React.FC<Scheme2uPresenterBannerProps> = (
 }) => {
   const [presenterFailed, setPresenterFailed] = useState(false);
 
-  // If a custom topic-verified 1280×720 banner exists (NOT a mismatched editorial JPG), show it cleanly with object-contain
+  // If a custom topic-verified 1280×720 banner exists (NOT a mismatched editorial JPG), show it cleanly
   if (verifiedTopicBannerUrl) {
     return (
       <figure className="no-print space-y-2" data-section="presenter-banner">
@@ -89,7 +92,7 @@ export const Scheme2uPresenterBanner: React.FC<Scheme2uPresenterBannerProps> = (
             decoding="async"
             referrerPolicy="no-referrer"
             onError={onBannerError}
-            className="w-full h-full object-cover object-center block"
+            className="w-full h-full object-contain object-center block"
           />
           {onZoom && (
             <span className="no-print opacity-0 group-hover:opacity-100 transition-opacity absolute bottom-3 right-3 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#071535]/85 text-[#FACC15] text-[11px] font-bold">
@@ -107,56 +110,65 @@ export const Scheme2uPresenterBanner: React.FC<Scheme2uPresenterBannerProps> = (
     );
   }
 
+  const activePhotoSrc = presenterFailed ? ORIGINAL_PRESENTER_ASSET_PATH : HERO_PRESENTER_BANNER_PHOTO;
+
   return (
     <section
       aria-label="Scheme 2U Presenter Banner"
       data-section="presenter-banner"
-      className="no-print relative w-full overflow-hidden rounded-2xl bg-gradient-to-br from-[#071535] via-[#0B235B] to-[#0F2E75] text-white border-2 border-[#0B235B] shadow-md"
+      className="no-print relative w-full md:aspect-video overflow-hidden rounded-2xl bg-gradient-to-br from-[#071535] via-[#0B235B] to-[#0F2E75] text-white border-2 border-[#0B235B] shadow-md flex items-center"
     >
       {/* Top & bottom permanent Scheme 2U yellow accent strips */}
       <div className="absolute top-0 inset-x-0 h-1.5 bg-[#FACC15]" aria-hidden="true" />
       <div className="absolute bottom-0 inset-x-0 h-1 bg-[#FACC15]" aria-hidden="true" />
 
-      {/* Subtle architectural dot texture */}
+      {/* Subtle ambient glow & architectural dot texture */}
+      <div
+        className="pointer-events-none absolute -top-24 -left-24 w-72 h-72 rounded-full bg-[#FACC15]/14 blur-3xl"
+        aria-hidden="true"
+      />
+      <div
+        className="pointer-events-none absolute -bottom-24 right-12 w-80 h-80 rounded-full bg-[#FACC15]/12 blur-3xl"
+        aria-hidden="true"
+      />
       <div
         className="pointer-events-none absolute inset-0 opacity-[0.06] bg-[radial-gradient(#FFFFFF_1px,transparent_1px)] [background-size:22px_22px]"
         aria-hidden="true"
       />
 
-      <div className="relative px-5 py-5 sm:px-7 sm:py-6 lg:px-10 lg:py-6 flex flex-col md:flex-row items-center justify-between gap-5 lg:gap-8">
-        {/* LEFT: Topic-exact editorial lockup */}
-        <div className="flex-1 min-w-0 text-center md:text-left space-y-3 order-2 md:order-1">
-          <div className="flex flex-wrap items-center justify-center md:justify-start gap-2.5">
+      <div className="relative w-full h-full px-4 py-5 sm:px-6 sm:py-6 lg:px-8 lg:py-6 flex flex-col md:flex-row items-center justify-between gap-4 sm:gap-6 lg:gap-7">
+        {/* LEFT: Compact, high-contrast topic editorial lockup */}
+        <div className="w-full md:w-[36%] lg:w-[35%] min-w-0 text-center md:text-left space-y-2.5 sm:space-y-3 order-2 md:order-1">
+          <div className="flex flex-wrap items-center justify-center md:justify-start gap-2">
             {onBrandClick ? (
               <button
                 type="button"
                 onClick={onBrandClick}
-                className="text-xl sm:text-2xl font-extrabold tracking-tight text-white leading-none cursor-pointer hover:opacity-95 transition-opacity"
+                className="text-lg sm:text-xl lg:text-2xl font-extrabold tracking-tight text-white leading-none cursor-pointer hover:opacity-95 transition-opacity"
               >
                 SCHEME <span className="text-[#FACC15]">2U</span>
               </button>
             ) : (
-              <span className="text-xl sm:text-2xl font-extrabold tracking-tight text-white leading-none">
+              <span className="text-lg sm:text-xl lg:text-2xl font-extrabold tracking-tight text-white leading-none">
                 SCHEME <span className="text-[#FACC15]">2U</span>
               </span>
             )}
-            <span className="hidden sm:inline-block h-5 w-0.5 bg-white/30" aria-hidden="true" />
             <span className={SCHEME2U_DESIGN.highlightBadge}>
               {badgeLabel || (isHindi ? 'सरकारी अपडेट' : 'Official Update')}
             </span>
           </div>
 
-          <h2 className="text-xl sm:text-2xl lg:text-[28px] xl:text-[32px] font-extrabold text-white leading-[1.28] md:border-l-4 md:border-[#FACC15] md:pl-4 [text-wrap:balance] break-words line-clamp-3">
+          <h2 className="text-lg sm:text-xl lg:text-[26px] xl:text-[30px] font-extrabold text-white leading-[1.28] md:border-l-4 md:border-[#FACC15] md:pl-3.5 [text-wrap:balance] break-words line-clamp-4">
             {title}
           </h2>
 
-          <div className="inline-flex max-w-full items-center gap-2 px-3.5 py-2 rounded-xl bg-white/10 border border-white/20 text-xs sm:text-[13px] font-semibold text-white/95">
-            <ShieldCheck className="w-4 h-4 text-[#FACC15] shrink-0" />
-            <span className="break-words">
+          <div className="inline-flex max-w-full items-center gap-2 px-3 py-1.5 sm:py-2 rounded-xl bg-white/10 border border-white/20 text-[11px] sm:text-xs font-semibold text-white/95">
+            <ShieldCheck className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#FACC15] shrink-0" />
+            <span className="break-words line-clamp-2">
               {subline ||
                 (isHindi
-                  ? 'पात्रता • महत्वपूर्ण तिथियाँ • आधिकारिक लिंक व आवेदन प्रक्रिया'
-                  : 'Eligibility • Important Dates • Official Links & Guide')}
+                  ? 'पात्रता • महत्वपूर्ण तिथियाँ • आधिकारिक लिंक'
+                  : 'Eligibility • Important Dates • Official Links')}
             </span>
           </div>
 
@@ -165,15 +177,17 @@ export const Scheme2uPresenterBanner: React.FC<Scheme2uPresenterBannerProps> = (
           </p>
         </div>
 
-        {/* RIGHT: Untouched Original Presenter Photo (exact 5:6 ratio, large & clear, ZERO crop/distortion) */}
-        <div className="shrink-0 order-1 md:order-2 w-[170px] sm:w-[200px] md:w-[220px] lg:w-[250px]">
-          <div className="w-full aspect-[5/6] rounded-2xl p-1 bg-gradient-to-br from-[#FACC15] via-white to-[#EAB308] shadow-[0_14px_30px_-10px_rgba(2,8,23,0.75)]">
-            <div className="w-full h-full rounded-[13px] overflow-hidden bg-[#071535] flex items-center justify-center">
+        {/* RIGHT: Large Original Hero Banner Presenter Photo (exact 3:2 ratio, ZERO crop/stretch/distortion) */}
+        <div className="w-full md:w-[62%] lg:w-[63%] shrink-0 order-1 md:order-2 flex flex-col items-center justify-center">
+          <div className="w-full aspect-[3/2] rounded-2xl p-1 sm:p-1.5 bg-gradient-to-br from-[#FACC15] via-white to-[#EAB308] shadow-[0_16px_38px_-10px_rgba(2,8,23,0.78)]">
+            <div className="w-full h-full rounded-[12px] overflow-hidden bg-[#071535] flex items-center justify-center">
               <img
-                src={presenterFailed ? '/assets/aistudio/file_000000006908821183350f9a9c065704_734b3b7f.png' : ORIGINAL_PRESENTER_ASSET_PATH}
-                width={1200}
-                height={1440}
-                onError={() => setPresenterFailed(true)}
+                src={activePhotoSrc}
+                width={presenterFailed ? 1200 : 1536}
+                height={presenterFailed ? 1440 : 1024}
+                onError={() => {
+                  if (!presenterFailed) setPresenterFailed(true);
+                }}
                 alt="Founder and Presenter of Scheme 2U"
                 referrerPolicy="no-referrer"
                 fetchPriority="high"
@@ -182,6 +196,11 @@ export const Scheme2uPresenterBanner: React.FC<Scheme2uPresenterBannerProps> = (
               />
             </div>
           </div>
+          <p className="mt-2 hidden md:block text-[11px] font-semibold text-[#FACC15]/95 tracking-wide">
+            {isHindi
+              ? 'आधिकारिक स्रोत आधारित जानकारी · @Scheme2U'
+              : 'Official Source-Based Updates · @Scheme2U'}
+          </p>
         </div>
       </div>
     </section>

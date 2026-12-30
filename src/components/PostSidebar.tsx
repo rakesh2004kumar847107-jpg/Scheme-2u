@@ -7,7 +7,6 @@ import {
   ExternalLink,
   Clock,
   FolderOpen,
-  Sparkles,
   Mail,
   ChevronRight,
   BookmarkCheck
@@ -18,8 +17,8 @@ import { CATEGORIES, getCategoryById } from '../data/categories';
 import { SOCIAL_LINKS } from '../data/social';
 import { parseValidDateMs } from '../utils/postDisplay';
 
-const PRESENTER_PRIMARY_SRC = '/assets/aistudio/file_000000006908821183350f9a9c065704_734b3b7f.png';
-const PRESENTER_FALLBACK_SRC = '/images/scheme2u-founder.png';
+const PODCAST_PHOTO_PRIMARY_SRC = '/images/scheme2u-founder.png';
+const PODCAST_PHOTO_FALLBACK_SRC = '/assets/aistudio/file_000000006908821183350f9a9c065704_734b3b7f.png';
 
 const IMPORTANT_SIDEBAR_CATEGORIES: CategoryType[] = [
   'latest-jobs',
@@ -75,7 +74,7 @@ export const PostSidebar: React.FC<PostSidebarProps> = ({
   onNavigatePost,
   onNavigateCategory
 }) => {
-  const [avatarSrc, setAvatarSrc] = useState(PRESENTER_PRIMARY_SRC);
+  const [avatarSrc, setAvatarSrc] = useState(PODCAST_PHOTO_PRIMARY_SRC);
 
   const youtubeUrl = isSafeHttpUrl(siteSettings.youtubeUrl)
     ? siteSettings.youtubeUrl
@@ -115,7 +114,7 @@ export const PostSidebar: React.FC<PostSidebarProps> = ({
     };
     return [...otherVerifiedPosts]
       .sort((a, b) => toMs(b) - toMs(a))
-      .slice(0, 5);
+      .slice(0, 4);
   }, [otherVerifiedPosts]);
 
   // Featured / Important Active Updates (NO fake views — prioritized by real upcoming deadlines, then Bihar scope & recency)
@@ -138,7 +137,7 @@ export const PostSidebar: React.FC<PostSidebarProps> = ({
         if (aBihar !== bBihar) return bBihar - aBihar;
         return 0;
       })
-      .slice(0, 4);
+      .slice(0, 3);
   }, [otherVerifiedPosts, latestUpdates]);
 
   const sidebarCategories = useMemo(
@@ -150,120 +149,104 @@ export const PostSidebar: React.FC<PostSidebarProps> = ({
   );
 
   const cardCls =
-    'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5';
+    'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 sm:p-4';
   const headingCls =
-    'text-sm font-extrabold text-[#0B235B] dark:text-yellow-300 flex items-center gap-2 pb-2.5 mb-3 border-b border-slate-100 dark:border-slate-800';
+    'text-sm font-extrabold text-[#0B235B] dark:text-yellow-300 flex items-center gap-2 pb-2 mb-2.5 border-b border-slate-100 dark:border-slate-800';
 
   return (
     <aside
       aria-label={isHindi ? 'साइडबार जानकारी' : 'Article sidebar'}
-      className="space-y-5 lg:sticky lg:top-20 self-start no-print min-w-0"
+      className="w-full space-y-4 lg:sticky lg:top-20 self-start no-print min-w-0"
     >
-      {/* 1. Author / Brand Profile (EXACT original design, photo asset, size & position preserved) */}
+      {/* 1. Compact Author / Brand Profile using the original 5:6 podcast photo (ZERO crop/distortion) */}
       <section className={cardCls}>
-        <div className="flex items-center gap-3.5">
-          <div className="w-16 h-16 rounded-full p-0.5 bg-gradient-to-br from-yellow-400 to-[#0B235B] shrink-0 overflow-hidden">
+        <div className="flex items-start gap-3">
+          <div className="w-[82px] sm:w-[88px] aspect-[5/6] rounded-xl p-0.5 bg-gradient-to-br from-yellow-400 to-[#0B235B] shrink-0 overflow-hidden shadow-xs">
             <img
               src={avatarSrc}
-              alt="Scheme 2U Founder & Editorial Team"
+              width={1200}
+              height={1440}
+              alt="Scheme 2U Founder Podcast Photo"
               onError={() => {
-                if (avatarSrc !== PRESENTER_FALLBACK_SRC) {
-                  setAvatarSrc(PRESENTER_FALLBACK_SRC);
+                if (avatarSrc !== PODCAST_PHOTO_FALLBACK_SRC) {
+                  setAvatarSrc(PODCAST_PHOTO_FALLBACK_SRC);
                 }
               }}
               referrerPolicy="no-referrer"
               loading="lazy"
-              className="w-full h-full rounded-full object-cover object-top bg-[#0A1D47]"
+              className="w-full h-full rounded-[10px] object-contain bg-[#0A1D47] block"
             />
           </div>
-          <div className="min-w-0">
-            <h2 className="text-base font-extrabold text-[#0B235B] dark:text-white leading-tight truncate">
+          <div className="min-w-0 flex-1 space-y-1">
+            <h2 className="text-sm sm:text-[15px] font-extrabold text-[#0B235B] dark:text-white leading-tight truncate">
               {siteSettings.websiteName || 'Scheme 2U'}
             </h2>
-            <p className="text-xs font-semibold text-amber-700 dark:text-yellow-400 mt-0.5">
+            <p className="text-[11px] font-semibold text-amber-700 dark:text-yellow-400">
               {isHindi ? 'संपादकीय टीम · @Scheme2U' : 'Editorial Team · @Scheme2U'}
             </p>
+            <p className="text-xs text-slate-600 dark:text-slate-300 leading-snug">
+              {isHindi
+                ? 'सरकारी नौकरी, योजना, छात्रवृत्ति, रिजल्ट और ऑनलाइन सेवाओं की सरल व सत्यापित जानकारी।'
+                : 'Verified updates on Govt Jobs, Schemes, Scholarships, Results & Online Services.'}
+            </p>
+            <a
+              href={`mailto:${contactEmail}`}
+              className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#0B235B] dark:text-sky-400 hover:underline break-all pt-0.5"
+            >
+              <Mail className="w-3 h-3 shrink-0" />
+              <span>{contactEmail}</span>
+            </a>
           </div>
         </div>
-        <p className="mt-3 text-xs sm:text-[13px] text-slate-600 dark:text-slate-300 leading-relaxed">
-          {isHindi
-            ? 'बिहार और भारत की सरकारी नौकरी, छात्रवृत्ति, योजना, एडमिट कार्ड, रिजल्ट और ऑनलाइन सेवाओं की आधिकारिक स्रोत आधारित सरल जानकारी।'
-            : 'Source-checked updates on Bihar & India Government Jobs, Scholarships, Schemes, Admit Cards, Results & Online Services.'}
-        </p>
-        <a
-          href={`mailto:${contactEmail}`}
-          className="mt-3 inline-flex items-center gap-1.5 text-xs font-semibold text-[#0B235B] dark:text-sky-400 hover:underline break-all"
-        >
-          <Mail className="w-3.5 h-3.5 shrink-0" />
-          <span>{contactEmail}</span>
-        </a>
-      </section>
 
-      {/* 2. Social Channels (YouTube, Instagram, Telegram + WhatsApp — preserved identically) */}
-      <section className={cardCls}>
-        <h2 className={headingCls}>
-          <Sparkles className="w-4 h-4 text-amber-600 dark:text-yellow-400" />
-          <span>{isHindi ? 'ताज़ा अपडेट्स के लिए जुड़ें' : 'Follow Scheme 2U'}</span>
-        </h2>
-        <div className="space-y-2.5">
+        {/* Compact Social Buttons right inside the profile card */}
+        <div className="mt-3 pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2">
           <a
             href={youtubeUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="w-full min-h-[44px] flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-[#CC0000] hover:bg-[#B30000] text-white text-xs font-bold transition-colors"
+            className="w-full min-h-[40px] flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-[#CC0000] hover:bg-[#B30000] text-white text-xs font-bold transition-colors"
           >
-            <span className="flex items-center gap-2.5 min-w-0">
-              <Youtube className="w-4 h-4 shrink-0" />
-              <span className="truncate">
-                {isHindi ? 'YouTube सब्सक्राइब करें' : 'Subscribe on YouTube'}
-              </span>
+            <Youtube className="w-4 h-4 shrink-0" />
+            <span className="truncate">
+              {isHindi ? 'YouTube सब्सक्राइब करें' : 'Subscribe on YouTube'}
             </span>
             <ExternalLink className="w-3.5 h-3.5 opacity-90 shrink-0" />
           </a>
 
-          <a
-            href={instagramUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="w-full min-h-[44px] flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-[#833AB4] via-[#C13584] to-[#E1306C] hover:opacity-95 text-white text-xs font-bold transition-opacity"
-          >
-            <span className="flex items-center gap-2.5 min-w-0">
-              <Instagram className="w-4 h-4 shrink-0" />
-              <span className="truncate">
-                {isHindi ? 'Instagram पर फॉलो करें' : 'Follow on Instagram'}
-              </span>
-            </span>
-            <ExternalLink className="w-3.5 h-3.5 opacity-90 shrink-0" />
-          </a>
+          <div className="grid grid-cols-2 gap-2">
+            <a
+              href={telegramUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="min-h-[38px] flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl bg-[#0088CC] hover:bg-[#0077B3] text-white text-xs font-bold transition-colors"
+            >
+              <Send className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">Telegram</span>
+            </a>
 
-          <a
-            href={telegramUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="w-full min-h-[44px] flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-[#0088CC] hover:bg-[#0077B3] text-white text-xs font-bold transition-colors"
-          >
-            <span className="flex items-center gap-2.5 min-w-0">
-              <Send className="w-4 h-4 shrink-0" />
-              <span className="truncate">
-                {isHindi ? 'Telegram चैनल जॉइन करें' : 'Join Telegram Channel'}
-              </span>
-            </span>
-            <ExternalLink className="w-3.5 h-3.5 opacity-90 shrink-0" />
-          </a>
+            <a
+              href={instagramUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="min-h-[38px] flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl bg-gradient-to-r from-[#833AB4] via-[#C13584] to-[#E1306C] hover:opacity-95 text-white text-xs font-bold transition-opacity"
+            >
+              <Instagram className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">Instagram</span>
+            </a>
+          </div>
 
           <a
             href={whatsappUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="w-full min-h-[42px] flex items-center justify-between gap-2 px-3.5 py-2 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-bold transition-colors"
+            className="w-full min-h-[38px] flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-bold transition-colors"
           >
-            <span className="flex items-center gap-2.5 min-w-0">
-              <MessageCircle className="w-4 h-4 shrink-0" />
-              <span className="truncate">
-                {isHindi ? 'WhatsApp चैनल' : 'WhatsApp Channel'}
-              </span>
+            <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">
+              {isHindi ? 'WhatsApp चैनल जॉइन करें' : 'Join WhatsApp Channel'}
             </span>
-            <ExternalLink className="w-3.5 h-3.5 opacity-90 shrink-0" />
+            <ExternalLink className="w-3 h-3 opacity-90 shrink-0" />
           </a>
         </div>
       </section>

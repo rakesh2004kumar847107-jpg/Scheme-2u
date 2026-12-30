@@ -526,18 +526,10 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
     ? siteSettings.instagramUrl
     : SOCIAL_LINKS.instagram.url;
   const contactEmail = (siteSettings.contactEmail || 'schemeofficialinfo@gmail.com').trim();
-  const extraSourceUrls = (post.sourceUrls || []).filter(
-    (u) =>
-      isSafeHttpUrl(u) &&
-      u !== post.officialApplicationUrl &&
-      u !== post.officialPdfUrl &&
-      u !== post.officialWebsiteUrl &&
-      u !== post.officialSourceUrl
-  ).slice(0, 3);
 
   return (
     <div className="max-w-[1400px] mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6 space-y-5">
-      {/* 1. PERMANENT PRESENTER BANNER (Topic-exact; rejects mismatched editorial JPGs & preserves original presenter photo ratio) */}
+      {/* 1. PERMANENT PRESENTER BANNER (Topic-exact; rejects mismatched editorial JPGs & preserves original Hero presenter photo ratio) */}
       <Scheme2uPresenterBanner
         title={post.bannerHeadlineHi?.trim() || title}
         badgeLabel={isHindi ? profile.badgeHi : profile.badgeEn}
@@ -558,7 +550,7 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
       />
 
       {/* Main 70 / 30 Desktop Split (Article first on mobile, Sidebar below) */}
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,7fr)_minmax(290px,3fr)] xl:grid-cols-[minmax(0,70%)_minmax(0,30%)] gap-6 lg:gap-7 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,7fr)_minmax(290px,3fr)] xl:grid-cols-[minmax(0,7fr)_minmax(310px,3fr)] gap-6 lg:gap-7 items-start">
         {/* LEFT: Main Article Column (~70%) */}
         <article
           data-article-theme="permanent-light"
@@ -1057,7 +1049,7 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
           )}
 
           {/* 7. Important Links & Notification PDF (ALWAYS immediately above FAQs) */}
-          {(hasApplyUrl || hasPdfUrl || hasWebsiteUrl || hasOfficialSourceUrl || extraSourceUrls.length > 0) && (
+          {(hasApplyUrl || hasPdfUrl || hasWebsiteUrl || hasOfficialSourceUrl) && (
             <section
               id="sec-official-links"
               data-section="important-links"
@@ -1151,27 +1143,11 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
                   </div>
                 )}
 
-                {extraSourceUrls.map((srcUrl, idx) => (
-                  <div key={srcUrl} className="p-3 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-                    <span className="font-semibold text-[#374151]">
-                      {isHindi ? `संदर्भ लिंक ${idx + 1}` : `Reference Link ${idx + 1}`}
-                    </span>
-                    <a
-                      href={srcUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 font-bold text-[#0B235B] hover:underline break-all"
-                    >
-                      <span>{isHindi ? 'लिंक खोलें' : 'Open Link'}</span>
-                      <ExternalLink className="w-3 h-3 shrink-0" />
-                    </a>
-                  </div>
-                ))}
               </div>
             </section>
           )}
 
-          {/* 8. FAQs Accordion */}
+          {/* 8. FAQs — All answers displayed open by default (no click required) */}
           {validFaqs.length > 0 && (
             <section id="sec-faqs" data-section="faqs" className="scroll-mt-24 space-y-3">
               <h2 className={SCHEME2U_DESIGN.sectionTitle}>
@@ -1180,19 +1156,17 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
               </h2>
               <div className="space-y-2.5">
                 {validFaqs.map((faq, idx) => (
-                  <details
+                  <div
                     key={idx}
-                    open={idx === 0}
-                    className="group rounded-xl border border-[#CBD5E1] bg-[#F8FAFC] overflow-hidden"
+                    className="rounded-xl border border-[#CBD5E1] bg-[#F8FAFC] overflow-hidden"
                   >
-                    <summary className="px-4 py-3.5 text-sm font-bold text-[#0B235B] cursor-pointer flex items-center justify-between gap-3 list-none">
-                      <span className="break-words">{stripRawMarkdownSymbols(faq.q)}</span>
-                      <ChevronDown className="w-4 h-4 text-[#0B235B] shrink-0 transition-transform group-open:rotate-180" />
-                    </summary>
+                    <h3 className="px-4 py-3 text-sm font-bold text-[#0B235B] break-words leading-snug">
+                      {stripRawMarkdownSymbols(faq.q)}
+                    </h3>
                     <div className="px-4 pb-3.5 pt-2.5 text-sm text-black bg-white leading-relaxed border-t border-[#E2E8F0] break-words">
                       {renderInlineFormatted(faq.a)}
                     </div>
-                  </details>
+                  </div>
                 ))}
               </div>
             </section>
