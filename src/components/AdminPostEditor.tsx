@@ -36,10 +36,10 @@ import {
   createCmsPost,
   updateCmsPost,
   deleteCmsPost,
-  uploadPostAsset,
-  getSafeFirestoreErrorMessage,
-  getSafeStorageErrorMessage
+  getSafeFirestoreErrorMessage
 } from '../services/firestoreService';
+import { FreeImageManager } from './FreeImageManager';
+import { toFirestoreSafeImageUrl } from '../utils/localAssets';
 import {
   runAiEditorAction,
   recheckOfficialSource,
@@ -177,8 +177,9 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
   const [faqs, setFaqs] = useState<PostFaqItem[]>(existingPost?.faqs || []);
 
   const [isSaving, setIsSaving] = useState(false);
-  const [isUploadingImg, setIsUploadingImg] = useState(false);
-  const [isUploadingPdf, setIsUploadingPdf] = useState(false);
+  const [inlineImgOpen, setInlineImgOpen] = useState(false);
+  const [inlineImgUrl, setInlineImgUrl] = useState('');
+  const [inlineImgCaption, setInlineImgCaption] = useState('');
   const [aiBusyAction, setAiBusyAction] = useState<EditorAiAction | ArticlePartMode | 'recheck' | null>(null);
   const [aiStatusMsg, setAiStatusMsg] = useState<string | null>(null);
   const [recheckResult, setRecheckResult] = useState<{
@@ -208,67 +209,15 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
     }, 0);
   };
 
-  const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setErrorMsg(null);
-    setIsUploadingImg(true);
-    try {
-      const url = await uploadPostAsset(file, 'image');
-      if (!url || !url.startsWith('https://')) {
-        throw new Error('अपलोड के बाद वैध HTTPS URL प्राप्त नहीं हुआ। कृपया पुनः प्रयास करें।');
-      }
-      setFeaturedImageUrl(url);
-      if (!imageAltText) setImageAltText(titleEn || titleHi || file.name.replace(/\.[^.]+$/, ''));
-    } catch (err) {
-      const safeErr = getSafeStorageErrorMessage(err);
-      setErrorMsg(safeErr.messageHi);
-    } finally {
-      setIsUploadingImg(false);
-      e.target.value = '';
-    }
-  };
-
-  const handleInlineImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setErrorMsg(null);
-    setIsUploadingImg(true);
-    try {
-      const url = await uploadPostAsset(file, 'image');
-      if (!url || !url.startsWith('https://')) {
-        throw new Error('अपलोड के बाद वैध HTTPS URL प्राप्त नहीं हुआ। कृपया पुनः प्रयास करें।');
-      }
-      const label = file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim() || 'नोटिस छवि';
-      insertFormat(`\n\n![${label}|${label}](${url})\n\n`);
-      setAiStatusMsg('छवि लेख में जोड़ दी गई है। आप नीचे कैप्शन और टेक्स्ट को एडिट कर सकते हैं।');
-    } catch (err) {
-      const safeErr = getSafeStorageErrorMessage(err);
-      setErrorMsg(safeErr.messageHi);
-    } finally {
-      setIsUploadingImg(false);
-      e.target.value = '';
-    }
-  };
-
-  const handlePdfUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setErrorMsg(null);
-    setIsUploadingPdf(true);
-    try {
-      const url = await uploadPostAsset(file, 'pdf');
-      setOfficialPdfUrl(url);
-    } catch (err) {
-      setErrorMsg(
-        err instanceof Error
-          ? `${err.message} (You can also paste an official HTTPS PDF URL.)`
-          : 'PDF upload failed.'
-      );
-    } finally {
-      setIsUploadingPdf(false);
-      e.target.value = '';
-    }
+  const handleInsertInlineImage = () => {
+    const clean = inlineImgUrl.trim();
+    if (!clean) return;
+    const caption = inlineImgCaption.trim() || 'नोटिस छवि';
+    insertFormat(`\n\n![${caption}|${caption}](${clean})\n\n`);
+    setInlineImgUrl('');
+    setInlineImgCaption('');
+    setInlineImgOpen(false);
+    setAiStatusMsg('छवि URL लेख में जोड़ दिया गया है। आप नीचे कैप्शन और टेक्स्ट को एडिट कर सकते हैं।');
   };
 
   const handleAiAssist = async (action: EditorAiAction) => {
@@ -428,7 +377,7 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
       subcategory: subcategory.trim().slice(0, 80),
       stateScope,
       year: existingPost?.year || new Date().getFullYear(),
-      featuredImageUrl: featuredImageUrl.trim(),
+      featuredImageUrl: toFirestoreSafeImageUrl(featuredImageUrl) || featuredImageUrl.trim(),
       imageAltText: imageAltText.trim(),
       organizationEn: organizationEn.trim(),
       organizationHi: organizationHi.trim(),
@@ -1056,18 +1005,43 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
                     {tool.label}
                   </button>
                 ))}
-                <label className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#0B235B] hover:bg-[#071535] text-white text-[11px] font-bold cursor-pointer">
-                  {isUploadingImg ? <Loader2 className="w-3 h-3 animate-spin" /> : <Upload className="w-3 h-3 text-yellow-400" />}
-                  <span>+ Image</span>
-                  <input
-                    type="file"
-                    accept="image/jpeg,image/jpg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
-                    className="hidden"
-                    onChange={handleInlineImageUpload}
-                  />
-                </label>
+                <button
+                  type="button"
+                  onClick={() => setInlineImgOpen((v) => !v)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#0B235B] hover:bg-[#071535] text-white text-[11px] font-bold cursor-pointer"
+                >
+                  <Upload className="w-3 h-3 text-yellow-400" />
+                  <span>+ Image URL</span>
+                </button>
               </div>
             </div>
+            {inlineImgOpen && (
+              <div className="mb-2 p-3 rounded-xl bg-slate-50 border border-slate-300 space-y-2">
+                <FreeImageManager
+                  value={inlineImgUrl}
+                  onChange={setInlineImgUrl}
+                  label="Insert Article Image (HTTPS URL or /public/images/ Asset)"
+                  compact
+                />
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="text"
+                    value={inlineImgCaption}
+                    onChange={(e) => setInlineImgCaption(e.target.value)}
+                    placeholder="छवि कैप्शन (Optional)"
+                    className={`${inputCls} flex-1`}
+                  />
+                  <button
+                    type="button"
+                    disabled={!inlineImgUrl.trim()}
+                    onClick={handleInsertInlineImage}
+                    className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold cursor-pointer disabled:opacity-50"
+                  >
+                    Insert into Article
+                  </button>
+                </div>
+              </div>
+            )}
             <textarea
               ref={hiEditorRef}
               rows={12}
@@ -1086,34 +1060,19 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
             <textarea rows={4} value={fullContentEn} onChange={(e) => setFullContentEn(e.target.value)} className={inputCls} />
           </div>
 
-          <div>
-            <label className={labelCls}>Featured Image 16:9 (HTTPS URL or Upload JPG/PNG/WebP ≤ 5 MB)</label>
-            <div className="flex flex-col sm:flex-row gap-2">
-              <input
-                type="url"
-                value={featuredImageUrl}
-                onChange={(e) => setFeaturedImageUrl(e.target.value)}
-                placeholder="https://..."
-                className={inputCls}
-              />
-              <label className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-slate-100 hover:bg-blue-50 border border-slate-300 text-xs font-bold text-slate-800 cursor-pointer whitespace-nowrap shrink-0">
-                {isUploadingImg ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
-                <span>Upload</span>
-                <input type="file" accept="image/jpeg,image/jpg,image/png,image/webp,.jpg,.jpeg,.png,.webp" className="hidden" onChange={handleImageUpload} />
-              </label>
-            </div>
-            {isSafeHttpUrl(featuredImageUrl) && (
-              <div className="mt-2 w-full max-w-xs aspect-video rounded-xl border border-slate-200 bg-slate-50 overflow-hidden flex items-center justify-center">
-                <img
-                  src={featuredImageUrl}
-                  alt={imageAltText || titleEn || titleHi || 'Featured image preview'}
-                  className="w-full h-full object-contain block"
-                />
-              </div>
-            )}
+          <div className="md:col-span-2">
+            <FreeImageManager
+              value={featuredImageUrl}
+              onChange={setFeaturedImageUrl}
+              label="Featured Banner / Thumbnail (HTTPS URL या Existing /public/images/ Assets — Free)"
+              altText={imageAltText || titleEn || titleHi || 'Featured image preview'}
+              onSelectLocal={(_path, label) => {
+                if (!imageAltText) setImageAltText(label);
+              }}
+            />
           </div>
 
-          <div>
+          <div className="md:col-span-2">
             <label className={labelCls}>Featured Image ALT Text (SEO)</label>
             <input
               type="text"
@@ -1299,15 +1258,17 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
             <input type="url" value={officialWebsiteUrl} onChange={(e) => setOfficialWebsiteUrl(e.target.value)} placeholder="https://..." className={inputCls} />
           </div>
           <div className="md:col-span-2">
-            <label className={labelCls}>{profile.fields.officialPdfUrl.labelEn} (URL or Upload ≤ 10 MB)</label>
-            <div className="flex flex-col sm:flex-row gap-2">
-              <input type="url" value={officialPdfUrl} onChange={(e) => setOfficialPdfUrl(e.target.value)} placeholder="https://...pdf" className={inputCls} />
-              <label className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-slate-100 hover:bg-blue-50 border border-slate-300 text-xs font-bold text-slate-800 cursor-pointer whitespace-nowrap shrink-0">
-                {isUploadingPdf ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
-                <span>Upload PDF</span>
-                <input type="file" accept="application/pdf" className="hidden" onChange={handlePdfUpload} />
-              </label>
-            </div>
+            <label className={labelCls}>{profile.fields.officialPdfUrl.labelEn} (Official HTTPS PDF URL)</label>
+            <input
+              type="url"
+              value={officialPdfUrl}
+              onChange={(e) => setOfficialPdfUrl(e.target.value)}
+              placeholder="https://...pdf"
+              className={inputCls}
+            />
+            <p className="text-[11px] text-slate-500 mt-1">
+              Firebase Starter Tier में सीधे आधिकारिक सरकारी वेबसाइट के PDF का HTTPS URL पेस्ट करें (कोई Storage अपलोड आवश्यक नहीं)।
+            </p>
           </div>
           <div className="md:col-span-2">
             <label className={labelCls}>Important Instructions</label>
@@ -1618,10 +1579,12 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
             </div>
             <div className="flex-1 overflow-y-auto p-4 sm:p-6 flex justify-center">
               <div className={`bg-white border border-slate-200 rounded-2xl p-5 space-y-4 w-full ${previewMode === 'mobile' ? 'max-w-[375px]' : 'max-w-3xl'}`}>
-                {isSafeHttpUrl(featuredImageUrl) && (
+                {(isSafeHttpUrl(featuredImageUrl) ||
+                  featuredImageUrl.trim().startsWith('/images/') ||
+                  featuredImageUrl.trim().startsWith('/assets/')) && (
                   <div className="w-full bg-slate-50 rounded-xl border border-slate-100 flex items-center justify-center overflow-hidden">
                     <img
-                      src={featuredImageUrl}
+                      src={featuredImageUrl.trim()}
                       alt={imageAltText || titleEn}
                       className="block w-auto max-w-full h-auto max-h-[380px] object-contain mx-auto"
                     />

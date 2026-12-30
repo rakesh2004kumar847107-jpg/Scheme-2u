@@ -17,9 +17,14 @@ service cloud.firestore {
 
     function isBootstrapAdmin() {
       return isSignedIn()
-        && request.auth.token.email_verified == true
-        && request.auth.token.email is string
-        && request.auth.token.email.lower() == 'rahulkumarhanumanji@gmail.com';
+        && (
+          request.auth.uid == 'g96R4Llu14YkNIbZKRdxGkCXpDc2'
+          || (
+            request.auth.token.email_verified == true
+            && request.auth.token.email is string
+            && request.auth.token.email.lower() == 'rahulkumarhanumanji@gmail.com'
+          )
+        );
     }
 
     function isMasterAdmin() {
@@ -183,13 +188,15 @@ service cloud.firestore {
     // 3. Posts Collection
     match /posts/{postId} {
       allow get: if isValidId(postId) && (
-        (resource.data.publicationStatus == 'published' && resource.data.verificationStatus == 'verified')
-        || isMasterAdmin()
+        isMasterAdmin()
+        || (resource != null
+          && resource.data.publicationStatus == 'published'
+          && resource.data.verificationStatus == 'verified')
       );
-      allow list: if (
-        (resource.data.publicationStatus == 'published' && resource.data.verificationStatus == 'verified')
-        || isMasterAdmin()
-      );
+      allow list: if isMasterAdmin()
+        || (resource != null
+          && resource.data.publicationStatus == 'published'
+          && resource.data.verificationStatus == 'verified');
       allow create: if isMasterAdmin()
         && isValidId(postId)
         && isValidPost(request.resource.data)

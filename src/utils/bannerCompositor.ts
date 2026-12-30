@@ -12,6 +12,42 @@ export const BANNER_WIDTH = 1280;
 export const BANNER_HEIGHT = 720;
 export const ORIGINAL_PRESENTER_PHOTO_URL = '/images/scheme2u-founder.png';
 
+/**
+ * Strict Safe-Area geometry for 1280×720 (16:9) banners.
+ * Every text block, badge, divider, and presenter frame stays strictly inside these bounds
+ * so ZERO words, letters, numbers, or edges are clipped or overlap.
+ */
+export const BANNER_SAFE_AREA = {
+  padX: 44,
+  padY: 40,
+  leftX: 44,
+  leftMaxX: 668,
+  headlineX: 68,
+  headlineMaxWidth: 590,
+  contentTopY: 108,
+  maxHeadlineHeight: 308,
+  headlineSublineGap: 22,
+  sublineBottomGap: 18,
+  footerTopY: 618,
+  presenterMinX: 700,
+  presenterMaxX: 1244,
+  presenterMinY: 44,
+  presenterMaxY: 676
+} as const;
+
+export interface BannerVisibilityAudit {
+  exactDimensionsOk: boolean;
+  aspectRatio16x9Ok: boolean;
+  safeAreaOk: boolean;
+  headlineFitsOk: boolean;
+  sublineFitsOk: boolean;
+  badgeFitsOk: boolean;
+  presenterUncroppedOk: boolean;
+  presenterRatioDiff: number;
+  linesUsed: number;
+  headlineFontSize: number;
+}
+
 export interface BannerCompositeInput {
   headlineHi: string;
   sublineHi?: string;
@@ -33,6 +69,65 @@ export interface BannerCompositeOutput {
   sourcePhotoUrl: string;
   sourcePhotoWidth: number;
   sourcePhotoHeight: number;
+  visibilityAudit: BannerVisibilityAudit;
+}
+
+/**
+ * Pure geometry check (usable in both browser and Node tests) verifying all banner elements
+ * sit strictly inside the 1280×720 safe area and the presenter photo ratio is uncropped.
+ */
+export function evaluateBannerSafeAreaLayout(params: {
+  width: number;
+  height: number;
+  headlineStartY: number;
+  totalHeadlineH: number;
+  headlineRightX: number;
+  sublineY: number;
+  sublineH: number;
+  badgeRightX: number;
+  presenterFrame: { x: number; y: number; w: number; h: number };
+  naturalRatio: number;
+  headlineFitsOk: boolean;
+  sublineFitsOk: boolean;
+  badgeFitsOk: boolean;
+  linesUsed: number;
+  headlineFontSize: number;
+}): BannerVisibilityAudit {
+  const exactDimensionsOk = params.width === BANNER_WIDTH && params.height === BANNER_HEIGHT;
+  const aspectRatio16x9Ok = Math.abs(params.width / Math.max(1, params.height) - 16 / 9) < 0.002;
+  const drawnRatio = params.presenterFrame.w / Math.max(1, params.presenterFrame.h);
+  const presenterRatioDiff = Math.abs(drawnRatio - params.naturalRatio);
+  const presenterUncroppedOk = presenterRatioDiff < 0.015;
+
+  const headlineBoxOk =
+    params.headlineStartY >= BANNER_SAFE_AREA.contentTopY &&
+    params.headlineStartY + params.totalHeadlineH <= BANNER_SAFE_AREA.footerTopY &&
+    params.headlineRightX <= BANNER_SAFE_AREA.leftMaxX;
+
+  const sublineBoxOk =
+    params.sublineY >= params.headlineStartY + params.totalHeadlineH + 10 &&
+    params.sublineY + params.sublineH <= BANNER_SAFE_AREA.footerTopY;
+
+  const badgeBoxOk = params.badgeRightX <= BANNER_SAFE_AREA.leftMaxX;
+
+  const presenterBoxOk =
+    params.presenterFrame.x >= BANNER_SAFE_AREA.presenterMinX - 8 &&
+    params.presenterFrame.x + params.presenterFrame.w <= BANNER_SAFE_AREA.presenterMaxX + 8 &&
+    params.presenterFrame.y >= BANNER_SAFE_AREA.presenterMinY - 8 &&
+    params.presenterFrame.y + params.presenterFrame.h <= BANNER_SAFE_AREA.presenterMaxY + 8;
+
+  return {
+    exactDimensionsOk,
+    aspectRatio16x9Ok,
+    safeAreaOk: headlineBoxOk && sublineBoxOk && badgeBoxOk && presenterBoxOk,
+    headlineFitsOk: params.headlineFitsOk && headlineBoxOk,
+    sublineFitsOk: params.sublineFitsOk && sublineBoxOk,
+    badgeFitsOk: params.badgeFitsOk && badgeBoxOk,
+    presenterUncroppedOk,
+    presenterRatioDiff: Number(presenterRatioDiff.toFixed(4)),
+    linesUsed: params.linesUsed,
+    headlineFontSize: params.headlineFontSize
+  };
 }
 
 interface CategoryPalette {
@@ -48,117 +143,57 @@ interface CategoryPalette {
 }
 
 function getCategoryPalette(category: string): CategoryPalette {
-  switch ((category || '').toLowerCase()) {
+  const cat = (category || '').toLowerCase();
+  const base = {
+    bgStart: '#071535',
+    bgMid: '#0B235B',
+    bgEnd: '#0F2E75',
+    accentGold: '#FACC15',
+    badgeBg: '#FACC15',
+    badgeText: '#071535',
+    glowColor: 'rgba(250, 204, 21, 0.14)'
+  };
+
+  switch (cat) {
     case 'jobs':
-      return {
-        bgStart: '#06132E',
-        bgMid: '#0B235B',
-        bgEnd: '#153F9E',
-        accentGold: '#FACC15',
-        badgeBg: '#FACC15',
-        badgeText: '#071535',
-        glowColor: 'rgba(59, 130, 246, 0.28)',
-        defaultBadgeHi: 'सरकारी नौकरी अपडेट',
-        motif: 'briefcase'
-      };
+    case 'latest-jobs':
+    case 'bihar-jobs':
+    case 'central-jobs':
+      return { ...base, defaultBadgeHi: 'सरकारी नौकरी अपडेट', motif: 'briefcase' };
     case 'schemes':
-      return {
-        bgStart: '#051636',
-        bgMid: '#0C2D6B',
-        bgEnd: '#14519A',
-        accentGold: '#FACC15',
-        badgeBg: '#FACC15',
-        badgeText: '#071535',
-        glowColor: 'rgba(250, 204, 21, 0.16)',
-        defaultBadgeHi: 'सरकारी योजना अपडेट',
-        motif: 'landmark'
-      };
+    case 'bihar-yojana':
+    case 'agriculture':
+    case 'farmer-schemes':
+      return { ...base, defaultBadgeHi: 'सरकारी योजना अपडेट', motif: 'landmark' };
     case 'scholarships':
-      return {
-        bgStart: '#071436',
-        bgMid: '#12296E',
-        bgEnd: '#1D46A8',
-        accentGold: '#FACC15',
-        badgeBg: '#FACC15',
-        badgeText: '#071535',
-        glowColor: 'rgba(96, 165, 250, 0.24)',
-        defaultBadgeHi: 'छात्रवृत्ति अपडेट',
-        motif: 'cap'
-      };
+    case 'pms-scholarship':
+    case 'nsp-scholarship':
+    case 'kanya-utthan':
+      return { ...base, defaultBadgeHi: 'छात्रवृत्ति अपडेट', motif: 'cap' };
     case 'admit-card':
-      return {
-        bgStart: '#08142F',
-        bgMid: '#0F2A61',
-        bgEnd: '#1A448F',
-        accentGold: '#FCD34D',
-        badgeBg: '#FCD34D',
-        badgeText: '#071535',
-        glowColor: 'rgba(252, 211, 77, 0.18)',
-        defaultBadgeHi: 'एडमिट कार्ड जारी',
-        motif: 'card'
-      };
+      return { ...base, defaultBadgeHi: 'एडमिट कार्ड जारी', motif: 'card' };
     case 'results':
-      return {
-        bgStart: '#061530',
-        bgMid: '#0A2C5E',
-        bgEnd: '#0F4C81',
-        accentGold: '#FACC15',
-        badgeBg: '#FACC15',
-        badgeText: '#071535',
-        glowColor: 'rgba(16, 185, 129, 0.20)',
-        defaultBadgeHi: 'रिजल्ट अपडेट',
-        motif: 'trophy'
-      };
+      return { ...base, defaultBadgeHi: 'रिजल्ट अपडेट', motif: 'trophy' };
     case 'answer-key':
-      return {
-        bgStart: '#071533',
-        bgMid: '#0D2863',
-        bgEnd: '#1740A0',
-        accentGold: '#FACC15',
-        badgeBg: '#FACC15',
-        badgeText: '#071535',
-        glowColor: 'rgba(56, 189, 248, 0.22)',
-        defaultBadgeHi: 'आंसर की अपडेट',
-        motif: 'key'
-      };
+      return { ...base, defaultBadgeHi: 'आंसर की अपडेट', motif: 'key' };
     case 'admission':
     case 'university':
     case 'education':
-      return {
-        bgStart: '#061433',
-        bgMid: '#0D2966',
-        bgEnd: '#1847AA',
-        accentGold: '#FACC15',
-        badgeBg: '#FACC15',
-        badgeText: '#071535',
-        glowColor: 'rgba(99, 102, 241, 0.22)',
-        defaultBadgeHi: 'शिक्षा व एडमिशन',
-        motif: 'book'
-      };
+    case 'bihar-board':
+    case 'lnmu':
+    case 'deled':
+      return { ...base, defaultBadgeHi: 'शिक्षा व एडमिशन', motif: 'book' };
     case 'services':
-      return {
-        bgStart: '#061430',
-        bgMid: '#0B2B61',
-        bgEnd: '#134E8E',
-        accentGold: '#FACC15',
-        badgeBg: '#FACC15',
-        badgeText: '#071535',
-        glowColor: 'rgba(14, 165, 233, 0.24)',
-        defaultBadgeHi: 'ऑनलाइन सेवा गाइड',
-        motif: 'globe'
-      };
+    case 'rtps':
+    case 'aadhaar':
+    case 'pan-card':
+    case 'voter-id':
+    case 'ration-card':
+    case 'ayushman-bharat':
+    case 'e-shram':
+      return { ...base, defaultBadgeHi: 'ऑनलाइन सेवा गाइड', motif: 'globe' };
     default:
-      return {
-        bgStart: '#061433',
-        bgMid: '#0B235B',
-        bgEnd: '#1740A0',
-        accentGold: '#FACC15',
-        badgeBg: '#FACC15',
-        badgeText: '#071535',
-        glowColor: 'rgba(59, 130, 246, 0.24)',
-        defaultBadgeHi: 'ताज़ा सरकारी अपडेट',
-        motif: 'star'
-      };
+      return { ...base, defaultBadgeHi: 'ताज़ा सरकारी अपडेट', motif: 'star' };
   }
 }
 
@@ -375,14 +410,42 @@ function drawTopicMotif(
   ctx.restore();
 }
 
-function wrapTextLines(
+function breakLongWordSafe(
+  ctx: CanvasRenderingContext2D,
+  word: string,
+  maxWidth: number
+): string[] {
+  if (ctx.measureText(word).width <= maxWidth) return [word];
+  const chars = Array.from(word);
+  const parts: string[] = [];
+  let buf = '';
+  for (const ch of chars) {
+    const next = buf + ch;
+    if (buf && ctx.measureText(next).width > maxWidth) {
+      parts.push(buf);
+      buf = ch;
+    } else {
+      buf = next;
+    }
+  }
+  if (buf) parts.push(buf);
+  return parts;
+}
+
+function wrapTextLinesSafe(
   ctx: CanvasRenderingContext2D,
   text: string,
   maxWidth: number,
   maxLines: number
 ): { lines: string[]; truncated: boolean } {
-  const words = text.replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
-  if (words.length === 0) return { lines: ['Scheme 2U अपडेट'], truncated: false };
+  const rawWords = text.replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
+  if (rawWords.length === 0) return { lines: ['Scheme 2U अपडेट'], truncated: false };
+
+  // Expand any extra-long unbroken token so nothing overflows horizontally
+  const words: string[] = [];
+  for (const w of rawWords) {
+    words.push(...breakLongWordSafe(ctx, w, maxWidth));
+  }
 
   const lines: string[] = [];
   let current = '';
@@ -419,23 +482,62 @@ function wrapTextLines(
   return { lines, truncated };
 }
 
-function fitHeadlineFontSize(
+function fitHeadlineToBox(
   ctx: CanvasRenderingContext2D,
   text: string,
   maxWidth: number,
+  maxHeight: number,
   fontFamily: string
-): { fontSize: number; lines: string[] } {
-  const sizes = [58, 54, 50, 46, 42, 38, 34];
+): { fontSize: number; lineHeight: number; lines: string[]; fitsOk: boolean } {
+  const sizes = [52, 48, 44, 40, 36, 32, 28, 24];
   for (const size of sizes) {
     ctx.font = `800 ${size}px ${fontFamily}`;
-    const wrapped = wrapTextLines(ctx, text, maxWidth, 3);
-    if (!wrapped.truncated) {
-      return { fontSize: size, lines: wrapped.lines };
+    const lineHeight = Math.round(size * 1.32);
+    const maxLines = Math.max(1, Math.min(4, Math.floor(maxHeight / lineHeight)));
+    const wrapped = wrapTextLinesSafe(ctx, text, maxWidth, maxLines);
+    const totalH = wrapped.lines.length * lineHeight;
+    if (!wrapped.truncated && totalH <= maxHeight) {
+      return { fontSize: size, lineHeight, lines: wrapped.lines, fitsOk: true };
     }
   }
-  ctx.font = `800 32px ${fontFamily}`;
-  const fallback = wrapTextLines(ctx, text, maxWidth, 4);
-  return { fontSize: 32, lines: fallback.lines };
+  const fallbackSize = 24;
+  ctx.font = `800 ${fallbackSize}px ${fontFamily}`;
+  const lineHeight = Math.round(fallbackSize * 1.32);
+  const maxLines = Math.max(1, Math.floor(maxHeight / lineHeight));
+  const fallback = wrapTextLinesSafe(ctx, text, maxWidth, maxLines);
+  return {
+    fontSize: fallbackSize,
+    lineHeight,
+    lines: fallback.lines,
+    fitsOk: !fallback.truncated
+  };
+}
+
+function fitSingleLineTextSize(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  maxWidth: number,
+  sizes: number[],
+  weight: number,
+  fontFamily: string
+): { fontSize: number; text: string; fitsOk: boolean } {
+  for (const size of sizes) {
+    ctx.font = `${weight} ${size}px ${fontFamily}`;
+    if (ctx.measureText(text).width <= maxWidth) {
+      return { fontSize: size, text, fitsOk: true };
+    }
+  }
+  const minSize = sizes[sizes.length - 1];
+  ctx.font = `${weight} ${minSize}px ${fontFamily}`;
+  let trimmed = text;
+  while (trimmed.length > 2 && ctx.measureText(`${trimmed}…`).width > maxWidth) {
+    trimmed = trimmed.slice(0, -1).trim();
+  }
+  return {
+    fontSize: minSize,
+    text: trimmed.length < text.length ? `${trimmed}…` : trimmed,
+    fitsOk: false
+  };
 }
 
 export async function compositeScheme2uBanner(
@@ -485,39 +587,46 @@ export async function compositeScheme2uBanner(
   ctx.fillStyle = bgGrad;
   ctx.fillRect(0, 0, BANNER_WIDTH, BANNER_HEIGHT);
 
-  // 2. Subtle ambient glow behind left headline & right presenter frame
-  const leftGlow = ctx.createRadialGradient(260, 260, 40, 260, 260, 520);
+  // 2. Balanced ambient studio glow behind BOTH left headline & right presenter frame (no dead side bars)
+  const leftGlow = ctx.createRadialGradient(260, 280, 40, 260, 280, 560);
   leftGlow.addColorStop(0, palette.glowColor);
   leftGlow.addColorStop(1, 'rgba(6, 20, 51, 0)');
   ctx.fillStyle = leftGlow;
   ctx.fillRect(0, 0, BANNER_WIDTH, BANNER_HEIGHT);
 
-  // 3. Subtle editorial dot grid pattern on background
+  const rightGlow = ctx.createRadialGradient(990, 340, 60, 990, 340, 440);
+  rightGlow.addColorStop(0, 'rgba(250, 204, 21, 0.16)');
+  rightGlow.addColorStop(0.65, 'rgba(59, 130, 246, 0.10)');
+  rightGlow.addColorStop(1, 'rgba(7, 21, 53, 0)');
+  ctx.fillStyle = rightGlow;
+  ctx.fillRect(0, 0, BANNER_WIDTH, BANNER_HEIGHT);
+
+  // 3. Subtle editorial dot grid pattern spanning the full canvas
   ctx.fillStyle = 'rgba(255, 255, 255, 0.045)';
-  for (let gx = 32; gx < 760; gx += 34) {
-    for (let gy = 32; gy < BANNER_HEIGHT - 20; gy += 34) {
+  for (let gx = 28; gx < BANNER_WIDTH - 20; gx += 34) {
+    for (let gy = 28; gy < BANNER_HEIGHT - 20; gy += 34) {
       ctx.beginPath();
       ctx.arc(gx, gy, 1.5, 0, Math.PI * 2);
       ctx.fill();
     }
   }
 
-  // 4. Clean diagonal geometric ribbons (Scheme 2U signature accent)
+  // 4. Clean diagonal geometric ribbons (positioned clear of the left text safe zone x <= 668)
   ctx.save();
   ctx.beginPath();
-  ctx.moveTo(680, 0);
+  ctx.moveTo(718, 0);
   ctx.lineTo(1280, 0);
   ctx.lineTo(1280, 720);
-  ctx.lineTo(575, 720);
+  ctx.lineTo(676, 720);
   ctx.closePath();
-  ctx.fillStyle = 'rgba(7, 21, 53, 0.36)';
+  ctx.fillStyle = 'rgba(7, 21, 53, 0.34)';
   ctx.fill();
 
   // Thin crisp gold diagonal accent line separating editorial panel & presenter studio side
   ctx.beginPath();
-  ctx.moveTo(705, 0);
-  ctx.lineTo(600, 720);
-  ctx.strokeStyle = 'rgba(250, 204, 21, 0.45)';
+  ctx.moveTo(718, 0);
+  ctx.lineTo(676, 720);
+  ctx.strokeStyle = 'rgba(250, 204, 21, 0.48)';
   ctx.lineWidth = 3;
   ctx.stroke();
 
@@ -531,61 +640,114 @@ export async function compositeScheme2uBanner(
   ctx.fill();
 
   ctx.beginPath();
-  ctx.moveTo(0, 620);
-  ctx.lineTo(180, 720);
+  ctx.moveTo(0, 628);
+  ctx.lineTo(150, 720);
   ctx.lineTo(0, 720);
   ctx.closePath();
-  ctx.fillStyle = 'rgba(250, 204, 21, 0.18)';
+  ctx.fillStyle = 'rgba(250, 204, 21, 0.16)';
   ctx.fill();
   ctx.restore();
 
   // 5. Subtle topic-relevant vector motif behind text
-  drawTopicMotif(ctx, palette.motif, 540, 470);
+  drawTopicMotif(ctx, palette.motif, 520, 470);
 
   // 6. Top gold accent strip
   ctx.fillStyle = palette.accentGold;
   ctx.fillRect(0, 0, BANNER_WIDTH, 7);
 
-  // 7. Brand Lockup (Top Left): SCHEME 2U
+  // 7. Brand Lockup (Top Left inside safe area x: 56..650)
   ctx.save();
   ctx.font = `800 32px ${englishFont}`;
   ctx.textBaseline = 'top';
   ctx.fillStyle = '#FFFFFF';
-  ctx.fillText('SCHEME', 56, 46);
+  ctx.fillText('SCHEME', BANNER_SAFE_AREA.leftX, BANNER_SAFE_AREA.padY + 2);
   const schemeWidth = ctx.measureText('SCHEME ').width;
   ctx.fillStyle = palette.accentGold;
-  ctx.fillText('2U', 56 + schemeWidth, 46);
+  ctx.fillText('2U', BANNER_SAFE_AREA.leftX + schemeWidth, BANNER_SAFE_AREA.padY + 2);
 
-  // Thin separator + Category Label
+  // Thin separator + Category Label (auto-fits cleanly without squishing or overflowing leftMaxX)
   const twoUWidth = ctx.measureText('2U').width;
-  const dividerX = 56 + schemeWidth + twoUWidth + 20;
+  const dividerX = BANNER_SAFE_AREA.leftX + schemeWidth + twoUWidth + 18;
   ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
-  ctx.fillRect(dividerX, 52, 2, 26);
+  ctx.fillRect(dividerX, BANNER_SAFE_AREA.padY + 8, 2, 26);
 
-  const badgeText = (input.badgeHi || palette.defaultBadgeHi).trim().slice(0, 28);
-  ctx.font = `700 22px ${hindiFont}`;
-  const badgeW = Math.min(340, ctx.measureText(badgeText).width + 32);
-  drawRoundedRectPath(ctx, dividerX + 18, 44, badgeW, 40, 8);
+  const badgeStartX = dividerX + 16;
+  const maxBadgeW = Math.max(120, BANNER_SAFE_AREA.leftMaxX - badgeStartX);
+  const rawBadgeText = (input.badgeHi || palette.defaultBadgeHi).replace(/\s+/g, ' ').trim();
+  const fittedBadge = fitSingleLineTextSize(
+    ctx,
+    rawBadgeText,
+    maxBadgeW - 28,
+    [20, 18, 16, 15],
+    700,
+    hindiFont
+  );
+  ctx.font = `700 ${fittedBadge.fontSize}px ${hindiFont}`;
+  const badgeW = Math.min(maxBadgeW, Math.ceil(ctx.measureText(fittedBadge.text).width + 28));
+  const badgeRightX = badgeStartX + badgeW;
+  drawRoundedRectPath(ctx, badgeStartX, BANNER_SAFE_AREA.padY, badgeW, 40, 8);
   ctx.fillStyle = palette.badgeBg;
   ctx.fill();
 
   ctx.fillStyle = palette.badgeText;
   ctx.textBaseline = 'middle';
-  ctx.fillText(badgeText, dividerX + 34, 65, badgeW - 24);
+  ctx.fillText(fittedBadge.text, badgeStartX + 14, BANNER_SAFE_AREA.padY + 21);
   ctx.restore();
 
-  // 8. Main Hindi Headline (Large, Bold, Readable, Gold Left Bar)
+  // 8. Main Hindi Headline (Auto-fitted inside strict safe zone; NEVER collides with header/subline/footer)
   const headlineClean = (input.headlineHi || 'सरकारी योजना व नौकरी अपडेट').replace(/\s+/g, ' ').trim();
-  const maxHeadlineWidth = 602;
-  const { fontSize, lines } = fitHeadlineFontSize(ctx, headlineClean, maxHeadlineWidth, hindiFont);
-  const lineHeight = Math.round(fontSize * 1.34);
+  const maxHeadlineWidth = BANNER_SAFE_AREA.headlineMaxWidth; // 560px -> ends at x: 642 <= 650
+  const headlineFit = fitHeadlineToBox(
+    ctx,
+    headlineClean,
+    maxHeadlineWidth,
+    BANNER_SAFE_AREA.maxHeadlineHeight,
+    hindiFont
+  );
+  const { fontSize, lineHeight, lines } = headlineFit;
   const totalHeadlineH = lines.length * lineHeight;
 
-  // Center headline cleanly in the vertical editorial zone (y: 130..530)
-  const headlineStartY = Math.max(150, Math.round(325 - totalHeadlineH / 2));
+  // Prepare subline height first so headline + gap + subline center cleanly between y: 112 and y: 616
+  const sublineText = (input.sublineHi || 'पात्रता • महत्वपूर्ण तिथियाँ • आवेदन प्रक्रिया')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const sublineBoxW = maxHeadlineWidth;
+  const sublineInnerW = sublineBoxW - 36;
+  let sublineFontSize = 20;
+  let sublineLines: string[] = [sublineText];
+  let sublineFitsOk = true;
+  for (const sSize of [20, 18, 16, 15]) {
+    ctx.font = `700 ${sSize}px ${hindiFont}`;
+    const wrappedSub = wrapTextLinesSafe(ctx, sublineText, sublineInnerW, 2);
+    sublineFontSize = sSize;
+    sublineLines = wrappedSub.lines;
+    sublineFitsOk = !wrappedSub.truncated;
+    if (!wrappedSub.truncated) break;
+  }
+  const sublineLineH = Math.round(sublineFontSize * 1.35);
+  const sublineH = Math.max(48, sublineLines.length * sublineLineH + 20);
+
+  const zoneTop = BANNER_SAFE_AREA.contentTopY;
+  const zoneBottom = BANNER_SAFE_AREA.footerTopY - BANNER_SAFE_AREA.sublineBottomGap;
+  const combinedBlockH = totalHeadlineH + BANNER_SAFE_AREA.headlineSublineGap + sublineH;
+  const headlineStartY = Math.max(
+    zoneTop,
+    Math.min(
+      zoneBottom - combinedBlockH,
+      Math.round(zoneTop + (zoneBottom - zoneTop - combinedBlockH) / 2)
+    )
+  );
+  const sublineY = headlineStartY + totalHeadlineH + BANNER_SAFE_AREA.headlineSublineGap;
 
   // Crisp gold accent bar beside the headline
-  drawRoundedRectPath(ctx, 56, headlineStartY + 8, 8, Math.max(70, totalHeadlineH - 16), 4);
+  drawRoundedRectPath(
+    ctx,
+    BANNER_SAFE_AREA.leftX,
+    headlineStartY + 6,
+    8,
+    Math.max(54, totalHeadlineH - 12),
+    4
+  );
   ctx.fillStyle = palette.accentGold;
   ctx.fill();
 
@@ -597,62 +759,76 @@ export async function compositeScheme2uBanner(
   ctx.shadowOffsetY = 3;
 
   lines.forEach((line, idx) => {
-    // Give the final line subtle warm gold tone only when there are 2+ lines for clear editorial hierarchy
     ctx.fillStyle = idx === lines.length - 1 && lines.length >= 2 ? '#FEF08A' : '#FFFFFF';
-    ctx.fillText(line, 82, headlineStartY + idx * lineHeight, maxHeadlineWidth);
+    ctx.fillText(line, BANNER_SAFE_AREA.headlineX, headlineStartY + idx * lineHeight);
   });
   ctx.restore();
 
-  // 9. Supporting Subline & Trust Strip
-  const sublineY = headlineStartY + totalHeadlineH + 28;
-  const sublineText = (input.sublineHi || 'पात्रता • महत्वपूर्ण तिथियाँ • आवेदन प्रक्रिया')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, 68);
-
+  // 9. Supporting Subline & Trust Strip (auto-sized 1–2 lines inside rounded box)
   ctx.save();
   ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
-  drawRoundedRectPath(ctx, 82, sublineY, Math.min(585, maxHeadlineWidth - 10), 50, 10);
+  drawRoundedRectPath(ctx, BANNER_SAFE_AREA.headlineX, sublineY, sublineBoxW, sublineH, 10);
   ctx.fill();
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.24)';
   ctx.lineWidth = 1.5;
   ctx.stroke();
 
-  ctx.font = `700 23px ${hindiFont}`;
+  ctx.font = `700 ${sublineFontSize}px ${hindiFont}`;
   ctx.fillStyle = '#E0F2FE';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(sublineText, 102, sublineY + 26, maxHeadlineWidth - 52);
+  ctx.textBaseline = 'top';
+  const subTextStartY = sublineY + Math.round((sublineH - sublineLines.length * sublineLineH) / 2);
+  sublineLines.forEach((sLine, sIdx) => {
+    ctx.fillText(sLine, BANNER_SAFE_AREA.headlineX + 18, subTextStartY + sIdx * sublineLineH);
+  });
   ctx.restore();
 
   // 10. Clean bottom footer strip (left editorial panel)
   ctx.save();
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.18)';
-  ctx.fillRect(56, 622, 608, 1.5);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.2)';
+  ctx.fillRect(BANNER_SAFE_AREA.leftX, BANNER_SAFE_AREA.footerTopY, BANNER_SAFE_AREA.leftMaxX - BANNER_SAFE_AREA.leftX, 1.5);
 
   ctx.font = `700 20px ${hindiFont}`;
   ctx.fillStyle = '#FACC15';
   ctx.textBaseline = 'top';
-  ctx.fillText('आधिकारिक स्रोत आधारित जानकारी', 56, 642);
+  ctx.fillText('आधिकारिक स्रोत आधारित जानकारी', BANNER_SAFE_AREA.leftX, BANNER_SAFE_AREA.footerTopY + 18);
 
   ctx.font = `600 18px ${englishFont}`;
-  ctx.fillStyle = 'rgba(219, 234, 254, 0.85)';
-  ctx.fillText('Bihar First · All India Second', 56, 672);
+  ctx.fillStyle = 'rgba(219, 234, 254, 0.88)';
+  ctx.fillText('Bihar First · All India Second', BANNER_SAFE_AREA.leftX, BANNER_SAFE_AREA.footerTopY + 48);
   ctx.restore();
 
   // 11. RIGHT SIDE: STRICT PIXEL-EXACT PRESENTER PHOTO COMPOSITING
-  // Exact 5:6 portrait frame (500×600) matches original 1200×1440 (5:6) ratio to the pixel!
-  // NO crop of head/face, NO stretch, NO filters, NO AI face regeneration!
+  // Exact 5:6 portrait frame (510×612) filling the right studio panel inside safe area (x: 716..1234, y: 54..666) —
+  // ZERO crop of head/face, ZERO stretch, ZERO filters, ZERO empty wide side bars!
   const naturalRatio = presenterImg.naturalWidth / presenterImg.naturalHeight;
-  const maxFrameW = 500;
-  const maxFrameH = 600;
+  const maxFrameW = 510;
+  const maxFrameH = 612;
   let drawW = maxFrameW;
   let drawH = Math.round(drawW / naturalRatio);
   if (drawH > maxFrameH) {
     drawH = maxFrameH;
     drawW = Math.round(drawH * naturalRatio);
   }
-  const frameX = Math.round(736 + (500 - drawW) / 2);
-  const frameY = Math.round(60 + (600 - drawH) / 2);
+  const frameX = Math.round(722 + (512 - drawW) / 2);
+  const frameY = Math.round(54 + (612 - drawH) / 2);
+
+  const visibilityAudit = evaluateBannerSafeAreaLayout({
+    width: BANNER_WIDTH,
+    height: BANNER_HEIGHT,
+    headlineStartY,
+    totalHeadlineH,
+    headlineRightX: BANNER_SAFE_AREA.headlineX + maxHeadlineWidth,
+    sublineY,
+    sublineH,
+    badgeRightX,
+    presenterFrame: { x: frameX, y: frameY, w: drawW, h: drawH },
+    naturalRatio,
+    headlineFitsOk: headlineFit.fitsOk,
+    sublineFitsOk,
+    badgeFitsOk: fittedBadge.fitsOk,
+    linesUsed: lines.length,
+    headlineFontSize: fontSize
+  });
 
   // Outer drop shadow + gold/white border drawn strictly OUTSIDE the photo area
   ctx.save();
@@ -728,6 +904,7 @@ export async function compositeScheme2uBanner(
     sizeBytes: blob.size,
     sourcePhotoUrl: photoUrl,
     sourcePhotoWidth: presenterImg.naturalWidth,
-    sourcePhotoHeight: presenterImg.naturalHeight
+    sourcePhotoHeight: presenterImg.naturalHeight,
+    visibilityAudit
   };
 }

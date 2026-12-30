@@ -24,7 +24,10 @@ import {
   Import,
   UploadCloud,
   ClipboardCheck,
-  Zap
+  Zap,
+  ChevronDown,
+  ChevronUp,
+  Rocket
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import {
@@ -48,20 +51,20 @@ import { AiPostGenerator } from './AiPostGenerator';
 import { AdminBulkImportPanel } from './AdminBulkImportPanel';
 import { AdminSmartVerifyPanel } from './AdminSmartVerifyPanel';
 import { OneClickAutoPublish } from './OneClickAutoPublish';
+import { publishExistingLibraryPost } from '../services/autoPublishService';
 import { analyzeArticleQuality } from '../utils/articleQuality';
 
 type AdminTab =
-  | 'dashboard'
   | 'auto-publish'
-  | 'ai-generator'
-  | 'bulk-import'
-  | 'smart-verify'
-  | 'all'
-  | 'draft'
+  | 'library'
   | 'published'
+  | 'dashboard'
   | 'categories'
   | 'seo'
-  | 'settings';
+  | 'settings'
+  | 'ai-generator'
+  | 'bulk-import'
+  | 'smart-verify';
 
 const CORE_CATEGORIES = [
   { id: 'jobs', label: 'Government Jobs', labelHi: 'सरकारी नौकरी' },
@@ -93,14 +96,16 @@ export const AdminDashboard: React.FC = () => {
     showToast
   } = useApp();
 
-  const [activeTab, setActiveTab] = useState<AdminTab>('dashboard');
+  const [activeTab, setActiveTab] = useState<AdminTab>('auto-publish');
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
   const [editingPost, setEditingPost] = useState<CmsPost | null>(null);
   const [creatingManual, setCreatingManual] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<CmsPost | null>(null);
+  const [publishTarget, setPublishTarget] = useState<CmsPost | null>(null);
   const [searchText, setSearchText] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
-  const [statusFilter, setStatusFilter] = useState<string>('all');
+  const [libraryFilter, setLibraryFilter] = useState<'unpublished' | 'published' | 'all'>('unpublished');
   const [isBusy, setIsBusy] = useState(false);
   const [logs, setLogs] = useState<ActivityLog[]>([]);
   const [settingsForm, setSettingsForm] = useState<SiteSettings>(siteSettings);
@@ -126,16 +131,8 @@ export const AdminDashboard: React.FC = () => {
 
   const counts = useMemo(() => {
     const published = adminCmsPosts.filter((p) => p.publicationStatus === 'published').length;
-    const draft = adminCmsPosts.filter(
-      (p) => p.publicationStatus === 'draft' || p.publicationStatus === 'unpublished'
-    ).length;
-    const pending = adminCmsPosts.filter(
-      (p) =>
-        p.publicationStatus === 'pending_verification' ||
-        p.publicationStatus === 'review_required' ||
-        p.publicationStatus === 'ready_for_approval' ||
-        p.verificationStatus === 'needs_review'
-    ).length;
+    // Unified unpublished count preserves every non-published internal status without deleting or migrating data
+    const unpublished = adminCmsPosts.filter((p) => p.publicationStatus !== 'published').length;
     const sevenDaysAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
     const recentlyUpdated = adminCmsPosts.filter((p) => {
       const ds = formatFirestoreDate(p.updatedAt);
@@ -145,36 +142,21 @@ export const AdminDashboard: React.FC = () => {
 
     return {
       total: adminCmsPosts.length,
-      draft,
+      unpublished,
       published,
-      recentlyUpdated,
-      pending
+      recentlyUpdated
     };
   }, [adminCmsPosts]);
 
   const filteredPosts = useMemo(() => {
     let list = adminCmsPosts;
-    if (activeTab === 'draft') {
-      list = list.filter(
-        (p) => p.publicationStatus === 'draft' || p.publicationStatus === 'unpublished'
-      );
-    } else if (activeTab === 'published') {
+    if (activeTab === 'published') {
       list = list.filter((p) => p.publicationStatus === 'published');
-    } else if (activeTab === 'all') {
-      if (statusFilter === 'pending') {
-        list = list.filter(
-          (p) =>
-            p.publicationStatus === 'pending_verification' ||
-            p.publicationStatus === 'review_required' ||
-            p.publicationStatus === 'ready_for_approval' ||
-            p.verificationStatus === 'needs_review'
-        );
-      } else if (statusFilter === 'expired') {
-        list = list.filter(
-          (p) => p.publicationStatus === 'expired' || isPostDateExpired(p.applicationLastDate)
-        );
-      } else if (statusFilter !== 'all') {
-        list = list.filter((p) => p.publicationStatus === statusFilter);
+    } else if (activeTab === 'library') {
+      if (libraryFilter === 'unpublished') {
+        list = list.filter((p) => p.publicationStatus !== 'published');
+      } else if (libraryFilter === 'published') {
+        list = list.filter((p) => p.publicationStatus === 'published');
       }
       if (categoryFilter !== 'all') {
         list = list.filter((p) => p.category === categoryFilter);
@@ -192,7 +174,7 @@ export const AdminDashboard: React.FC = () => {
       );
     }
     return list;
-  }, [adminCmsPosts, activeTab, statusFilter, categoryFilter, searchText]);
+  }, [adminCmsPosts, activeTab, libraryFilter, categoryFilter, searchText]);
 
   const seoIssues = useMemo(() => {
     return adminCmsPosts.map((p) => {
@@ -222,6 +204,27 @@ export const AdminDashboard: React.FC = () => {
       showToast('Post unpublished and removed from public site.');
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Unpublish failed.');
+    } finally {
+      setIsBusy(false);
+    }
+  };
+
+  const handlePublishConfirm = async () => {
+    if (!publishTarget) return;
+    setIsBusy(true);
+    try {
+      await publishExistingLibraryPost(publishTarget);
+      await Promise.all([refreshAdminPosts(), refreshPublicPosts()]);
+      showToast(`"${publishTarget.titleHi || publishTarget.titleEn}" published successfully!`);
+      setPublishTarget(null);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Publish failed.';
+      showToast(msg);
+      const target = publishTarget;
+      setPublishTarget(null);
+      if (msg.includes('Edit')) {
+        setEditingPost(target);
+      }
     } finally {
       setIsBusy(false);
     }
@@ -282,24 +285,32 @@ export const AdminDashboard: React.FC = () => {
     );
   }
 
-  const navItems: {
+  const primaryNavItems: {
     id: AdminTab;
     label: string;
     icon: React.ComponentType<{ className?: string }>;
     badge?: number;
   }[] = [
-    { id: 'dashboard', label: 'Dashboard Overview', icon: LayoutDashboard },
-    { id: 'auto-publish', label: 'One-Click Auto Publish', icon: Zap },
-    { id: 'ai-generator', label: 'AI Post Generator', icon: Sparkles },
-    { id: 'bulk-import', label: 'Bulk Import', icon: UploadCloud },
-    { id: 'smart-verify', label: 'Smart Verify & Publish', icon: ClipboardCheck, badge: counts.draft },
-    { id: 'all', label: 'All Posts', icon: Files, badge: counts.total },
-    { id: 'draft', label: 'Draft Posts', icon: FileEdit, badge: counts.draft },
+    { id: 'auto-publish', label: 'One-URL AI Publisher', icon: Zap },
+    { id: 'library', label: 'Post Library', icon: Files, badge: counts.unpublished },
     { id: 'published', label: 'Published Posts', icon: CheckCircle2, badge: counts.published },
+    { id: 'dashboard', label: 'Overview', icon: LayoutDashboard },
     { id: 'categories', label: 'Categories', icon: FolderTree },
     { id: 'seo', label: 'SEO Management', icon: SearchCheck },
     { id: 'settings', label: 'Website Settings', icon: Settings }
   ];
+
+  const advancedNavItems: {
+    id: AdminTab;
+    label: string;
+    icon: React.ComponentType<{ className?: string }>;
+  }[] = [
+    { id: 'ai-generator', label: 'Legacy AI Generator', icon: Sparkles },
+    { id: 'bulk-import', label: 'Bulk Import', icon: UploadCloud },
+    { id: 'smart-verify', label: 'Legacy Verify Queue', icon: ClipboardCheck }
+  ];
+
+  const navItems = [...primaryNavItems, ...advancedNavItems];
 
   const selectTab = (tab: AdminTab) => {
     setEditingPost(null);
@@ -363,9 +374,19 @@ export const AdminDashboard: React.FC = () => {
                       </p>
                     </td>
                     <td className="px-4 py-3">
-                      <span className={`px-2 py-0.5 rounded-md font-bold ${statusInfo.badge}`}>
-                        {statusInfo.en}
+                      <span
+                        title={`Internal status preserved: ${statusInfo.en}`}
+                        className={`px-2 py-0.5 rounded-md font-bold ${
+                          post.publicationStatus === 'published'
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : 'bg-amber-100 text-amber-900'
+                        }`}
+                      >
+                        {post.publicationStatus === 'published' ? 'Published' : 'Unpublished'}
                       </span>
+                      {post.publicationStatus !== 'published' && isPostDateExpired(post.applicationLastDate) && (
+                        <span className="ml-1 text-[10px] font-bold text-red-700">Expired</span>
+                      )}
                     </td>
                     <td className="px-4 py-3">
                       <span className={`px-2 py-0.5 rounded border text-[10px] font-extrabold whitespace-nowrap ${quality.verificationBadge.colorClass}`}>
@@ -383,7 +404,15 @@ export const AdminDashboard: React.FC = () => {
                       >
                         <Edit3 className="w-3.5 h-3.5" /> Edit
                       </button>
-                      {post.publicationStatus === 'published' && (
+                      {post.publicationStatus !== 'published' ? (
+                        <button
+                          type="button"
+                          onClick={() => setPublishTarget(post)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-bold cursor-pointer hover:bg-emerald-700"
+                        >
+                          <Rocket className="w-3 h-3" /> Publish
+                        </button>
+                      ) : (
                         <button
                           type="button"
                           onClick={() => handleUnpublish(post)}
@@ -444,7 +473,7 @@ export const AdminDashboard: React.FC = () => {
         </div>
 
         <nav className="p-3 space-y-1">
-          {navItems.map((item) => {
+          {primaryNavItems.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id && !editingPost && !creatingManual;
             return (
@@ -475,6 +504,37 @@ export const AdminDashboard: React.FC = () => {
             );
           })}
 
+          <div className="pt-3 mt-3 border-t border-blue-900/70 space-y-1">
+            <button
+              type="button"
+              onClick={() => setAdvancedOpen((v) => !v)}
+              className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-[11px] font-bold text-blue-200 hover:bg-white/10 cursor-pointer"
+            >
+              <span>Advanced Tools</span>
+              {advancedOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+            </button>
+            {advancedOpen &&
+              advancedNavItems.map((item) => {
+                const Icon = item.icon;
+                const active = activeTab === item.id && !editingPost && !creatingManual;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => selectTab(item.id)}
+                    className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-yellow-400 text-[#071535]'
+                        : 'text-slate-300 hover:bg-white/10'
+                    }`}
+                  >
+                    <Icon className="w-3.5 h-3.5 shrink-0" />
+                    <span>{item.label}</span>
+                  </button>
+                );
+              })}
+          </div>
+
           <div className="pt-3 mt-3 border-t border-blue-900/70">
             <button
               type="button"
@@ -497,7 +557,8 @@ export const AdminDashboard: React.FC = () => {
               await Promise.all([refreshAdminPosts(), refreshPublicPosts()]);
               setEditingPost(null);
               setCreatingManual(false);
-              setActiveTab(status === 'published' ? 'published' : status === 'draft' || status === 'unpublished' ? 'draft' : 'all');
+              setActiveTab(status === 'published' ? 'published' : 'library');
+              if (status !== 'published') setLibraryFilter('unpublished');
               showToast(`Post saved (${status})!`);
             }}
             onCancel={() => {
@@ -587,21 +648,19 @@ export const AdminDashboard: React.FC = () => {
               </div>
             </div>
 
-            {/* 5 Requested Overview Metrics */}
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+            {/* Simplified Overview Metrics */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
               {[
-                { label: 'Total Posts', val: counts.total, tab: 'all' as AdminTab, color: 'text-[#0B235B]' },
-                { label: 'Draft Posts', val: counts.draft, tab: 'draft' as AdminTab, color: 'text-slate-700' },
-                { label: 'Published Posts', val: counts.published, tab: 'published' as AdminTab, color: 'text-emerald-700' },
-                { label: 'Recently Updated', val: counts.recentlyUpdated, tab: 'all' as AdminTab, color: 'text-blue-700' },
-                { label: 'Pending Review', val: counts.pending, tab: 'all' as AdminTab, color: 'text-amber-700' }
+                { label: 'Total Posts', val: counts.total, tab: 'library' as AdminTab, filter: 'all' as const, color: 'text-[#0B235B]' },
+                { label: 'Post Library (Unpublished)', val: counts.unpublished, tab: 'library' as AdminTab, filter: 'unpublished' as const, color: 'text-amber-700' },
+                { label: 'Published Posts', val: counts.published, tab: 'published' as AdminTab, filter: 'published' as const, color: 'text-emerald-700' },
+                { label: 'Recently Updated', val: counts.recentlyUpdated, tab: 'library' as AdminTab, filter: 'all' as const, color: 'text-blue-700' }
               ].map((kpi) => (
                 <button
                   key={kpi.label}
                   type="button"
                   onClick={() => {
-                    if (kpi.label === 'Pending Review') setStatusFilter('pending');
-                    else setStatusFilter('all');
+                    setLibraryFilter(kpi.filter);
                     selectTab(kpi.tab);
                   }}
                   className="bg-white border border-slate-200 hover:border-blue-600 rounded-2xl p-4 text-left cursor-pointer transition-colors shadow-xs"
@@ -670,8 +729,8 @@ export const AdminDashboard: React.FC = () => {
                     type="button"
                     onClick={() => {
                       setCategoryFilter(cat.id);
-                      setStatusFilter('all');
-                      selectTab('all');
+                      setLibraryFilter('all');
+                      selectTab('library');
                     }}
                     className="bg-white border border-slate-200 hover:border-blue-600 rounded-2xl p-5 text-left transition-colors shadow-xs cursor-pointer"
                   >
@@ -867,6 +926,35 @@ export const AdminDashboard: React.FC = () => {
               </div>
             </div>
 
+            {/* Unified Post Library Filter Pills */}
+            {activeTab === 'library' && (
+              <div className="flex flex-wrap items-center gap-2">
+                {(
+                  [
+                    { id: 'unpublished', label: `Unpublished (${counts.unpublished})` },
+                    { id: 'published', label: `Published (${counts.published})` },
+                    { id: 'all', label: `All (${counts.total})` }
+                  ] as const
+                ).map((pill) => (
+                  <button
+                    key={pill.id}
+                    type="button"
+                    onClick={() => setLibraryFilter(pill.id)}
+                    className={`px-3.5 py-1.5 rounded-xl text-xs font-extrabold border cursor-pointer ${
+                      libraryFilter === pill.id
+                        ? 'bg-[#0B235B] border-[#0B235B] text-white'
+                        : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    {pill.label}
+                  </button>
+                ))}
+                <span className="text-[11px] text-slate-500 ml-1">
+                  All existing Draft / HOLD / Needs Review posts are safely preserved here.
+                </span>
+              </div>
+            )}
+
             {/* Search & Filters */}
             <div className="flex flex-wrap items-center gap-2.5 bg-white border border-slate-200 rounded-2xl p-3">
               <div className="relative flex-1 min-w-[200px]">
@@ -879,34 +967,17 @@ export const AdminDashboard: React.FC = () => {
                   className="w-full pl-9 pr-3 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-900"
                 />
               </div>
-              {activeTab === 'all' && (
-                <>
-                  <select
-                    value={statusFilter}
-                    onChange={(e) => setStatusFilter(e.target.value)}
-                    className="px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-800"
-                  >
-                    <option value="all">All Statuses</option>
-                    <option value="pending">Pending / Review</option>
-                    <option value="draft">Draft</option>
-                    <option value="ready_for_approval">Ready for Approval</option>
-                    <option value="published">Published</option>
-                    <option value="unpublished">Unpublished</option>
-                    <option value="rejected">Rejected</option>
-                    <option value="expired">Expired</option>
-                    <option value="archived">Archived</option>
-                  </select>
-                  <select
-                    value={categoryFilter}
-                    onChange={(e) => setCategoryFilter(e.target.value)}
-                    className="px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-800"
-                  >
-                    <option value="all">All Categories</option>
-                    {CORE_CATEGORIES.map((c) => (
-                      <option key={c.id} value={c.id}>{c.label}</option>
-                    ))}
-                  </select>
-                </>
+              {activeTab === 'library' && (
+                <select
+                  value={categoryFilter}
+                  onChange={(e) => setCategoryFilter(e.target.value)}
+                  className="px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-800"
+                >
+                  <option value="all">All Categories</option>
+                  {CORE_CATEGORIES.map((c) => (
+                    <option key={c.id} value={c.id}>{c.label}</option>
+                  ))}
+                </select>
               )}
             </div>
 
@@ -932,8 +1003,8 @@ export const AdminDashboard: React.FC = () => {
               </div>
             )}
 
-            {/* Legacy Queue inside All Posts */}
-            {activeTab === 'all' && unimportedLegacy.length > 0 && (
+            {/* Legacy Queue inside Post Library */}
+            {activeTab === 'library' && unimportedLegacy.length > 0 && (
               <section className="bg-white border border-amber-200 rounded-2xl p-5 space-y-3">
                 <h2 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
                   <Import className="w-4 h-4 text-amber-600" />
@@ -972,6 +1043,35 @@ export const AdminDashboard: React.FC = () => {
           </div>
         )}
       </div>
+
+      {/* Explicit Publish Confirmation Modal */}
+      {publishTarget && (
+        <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
+          <div className="bg-white border border-slate-200 rounded-2xl max-w-sm w-full p-6 space-y-4 shadow-2xl">
+            <h3 className="text-base font-extrabold text-slate-900">Publish Article Now?</h3>
+            <p className="text-xs text-slate-600">
+              Publish <strong>{publishTarget.titleHi || publishTarget.titleEn}</strong> to the live website? All existing content, banner, SEO, and source links will be preserved.
+            </p>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setPublishTarget(null)}
+                className="px-4 py-2 rounded-xl border border-slate-300 text-xs font-bold cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={handlePublishConfirm}
+                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold cursor-pointer disabled:opacity-60"
+              >
+                {isBusy ? 'Publishing...' : 'Confirm Publish'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Delete Confirmation Modal */}
       {deleteTarget && (

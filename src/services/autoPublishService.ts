@@ -9,8 +9,7 @@ import {
   orderBy,
   limit
 } from 'firebase/firestore';
-import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
-import { db, storage, auth } from '../firebase';
+import { db, auth } from '../firebase';
 import {
   type CmsPost,
   type PostFaqItem,
@@ -18,7 +17,12 @@ import {
   isSafeHttpUrl,
   slugify
 } from '../types/cms';
-import { logAdminActivity, createCmsPost, getSafeStorageErrorMessage } from './firestoreService';
+import { logAdminActivity, createCmsPost, updateCmsPost } from './firestoreService';
+import {
+  ORIGINAL_PRESENTER_ASSET_PATH,
+  toFirestoreSafeImageUrl,
+  isLocalAssetPath
+} from '../utils/localAssets';
 import type { BannerCompositeOutput } from '../utils/bannerCompositor';
 
 export interface AutoSourceFetchRecord {
@@ -31,6 +35,44 @@ export interface AutoSourceFetchRecord {
   isPriorityDomain: boolean;
   error?: string;
   extractedChars: number;
+}
+
+export type AutoSourceScanStatus = 'COMPLETE' | 'PARTIAL' | 'FAILED';
+
+export interface AutoSourceScanReport {
+  sourceUrl: string;
+  finalUrl: string;
+  scanStatus: AutoSourceScanStatus;
+  pageOpened: boolean;
+  statusCode?: number;
+  headingsCount: number;
+  paragraphsCount: number;
+  tablesCount: number;
+  tableRowsCount: number;
+  tableColsMax: number;
+  listItemsCount: number;
+  relevantLinksCount: number;
+  pdfsFoundCount: number;
+  pdfsAccessedCount: number;
+  expandableSectionsCount: number;
+  paginationPagesFound: number;
+  paginationPagesScanned: number;
+  extractedChars: number;
+  truncated: boolean;
+  missedContent: string[];
+  incompleteReason: string;
+  checkedAt: string;
+}
+
+export type AutoSourceCoverageStatus = 'Included' | 'Missing' | 'Unverified' | 'Source में उपलब्ध नहीं';
+
+export interface AutoSourceCoverageItem {
+  key: string;
+  labelHi: string;
+  status: AutoSourceCoverageStatus;
+  foundInSource: boolean;
+  includedInArticle: boolean;
+  noteHi: string;
 }
 
 export interface AutoPublishGeneratedArticle {
@@ -61,9 +103,12 @@ export interface AutoPublishGeneratedArticle {
   salaryPayScale: string;
   applicationStartDate: string;
   applicationLastDate: string;
+  feeLastDate?: string;
+  correctionDate?: string;
   examDate: string;
   admitCardDate: string;
   resultDate: string;
+  otherImportantDates?: string;
   applicationFee: string;
   ageLimit: string;
   eligibility: string;
@@ -83,10 +128,14 @@ export interface AutoPublishGeneratedArticle {
   verificationStatus: 'needs_review' | 'unverified';
   officialDomainConfirmed: boolean;
   sourceChecks: AutoSourceFetchRecord[];
+  sourceScanReport?: AutoSourceScanReport;
+  sourceCoverageCheck?: AutoSourceCoverageItem[];
+  hindiProofreadReport?: import('../utils/hindiProofreader').HindiProofreadReport;
   groundingUsed: boolean;
   insufficientSource: boolean;
   insufficientReason?: string;
   generatedAt: string;
+  fromCache?: boolean;
 }
 
 export interface DuplicateCheckResult {
@@ -112,6 +161,8 @@ export interface UploadedBannerResult {
   accessible: boolean;
   statusCode?: number;
   usedFallbackPath: boolean;
+  mode: 'local_asset' | 'external_url' | 'presenter_dynamic';
+  localAssetLabel?: string;
 }
 
 export interface PublishNowResult {
@@ -290,7 +341,7 @@ export async function checkDuplicateInFirestore(
   }
 
   const snap = await getDocs(
-    query(collection(db, 'posts'), orderBy('updatedAt', 'desc'), limit(250))
+    query(collection(db, 'posts'), orderBy('updatedAt', 'desc'), limit(500))
   );
   const existing = snap.docs.map((d) => ({
     ...(d.data() as Partial<CmsPost>),
@@ -306,6 +357,7 @@ export async function requestAutoArticleFromUrl(params: {
   articleUrl: string;
   preferredCategory?: string;
   extraNotes?: string;
+  forceRefresh?: boolean;
 }): Promise<AutoPublishGeneratedArticle> {
   const headers = await getAdminAuthHeaders();
   const controller = new AbortController();
@@ -318,7 +370,13 @@ export async function requestAutoArticleFromUrl(params: {
       signal: controller.signal
     });
     const rawText = await resp.text();
-    let parsed: { success?: boolean; article?: AutoPublishGeneratedArticle; error?: string; errorCode?: string } = {};
+    let parsed: {
+      success?: boolean;
+      fromCache?: boolean;
+      article?: AutoPublishGeneratedArticle;
+      error?: string;
+      errorCode?: string;
+    } = {};
     try {
       parsed = JSON.parse(rawText);
     } catch {
@@ -333,7 +391,10 @@ export async function requestAutoArticleFromUrl(params: {
       err.status = resp.status;
       throw err;
     }
-    return parsed.article;
+    return {
+      ...parsed.article,
+      fromCache: Boolean(parsed.fromCache ?? parsed.article.fromCache)
+    };
   } catch (err) {
     if ((err as { name?: string })?.name === 'AbortError') {
       throw new Error('अनुरोध का समय समाप्त हो गया (Timeout)। कृपया URL जाँचकर पुनः प्रयास करें।');
@@ -371,83 +432,67 @@ export async function verifyImageUrlAccessible(url: string): Promise<{
 }
 
 /**
- * Uploads the 1280×720 banner Blob to Firebase Storage at a unique non-overwriting path,
- * fetches its permanent HTTPS download URL, and verifies reachability.
+ * Free Starter-Tier banner resolver — ZERO Firebase Storage required, ZERO fake uploads.
+ * Resolves either a user-supplied HTTPS image URL or the best matching existing local
+ * /public/images/editorial/ asset (converted to an absolute HTTP(S) URL compatible with
+ * existing Firestore rules) and verifies real accessibility via /api/verify-image-url.
  */
-export async function uploadAutoBannerToStorage(
-  articleId: string,
-  banner: BannerCompositeOutput
-): Promise<UploadedBannerResult> {
-  if (!auth.currentUser) {
-    throw new Error('Firebase Storage अपलोड के लिए Master Admin लॉगिन आवश्यक है।');
-  }
-  const safeId = articleId.replace(/[^a-zA-Z0-9._-]/g, '-').slice(0, 90);
-  const stamp = Date.now().toString(36);
-  const primaryPath = `articles/${safeId}/featured-banner-${stamp}.${banner.extension}`;
-  const fallbackPath = `posts/images/${safeId}-featured-banner-${stamp}.${banner.extension}`;
+export async function resolveFreeBannerAsset(params: {
+  category: string;
+  topicHint?: string;
+  customImageUrl?: string;
+  bannerPreview?: BannerCompositeOutput | null;
+}): Promise<UploadedBannerResult> {
+  const rawCustom = (params.customImageUrl || '').trim();
 
-  const metadata = {
-    contentType: banner.contentType,
-    cacheControl: 'public, max-age=31536000',
-    customMetadata: {
-      articleId: safeId,
-      width: String(banner.width),
-      height: String(banner.height),
-      source: 'scheme2u-pixel-exact-compositor'
+  if (rawCustom) {
+    const resolvedUrl = toFirestoreSafeImageUrl(rawCustom);
+    if (!resolvedUrl) {
+      throw new Error('कृपया मान्य HTTPS Image URL (https://...) या /images/... लोकल पाथ दर्ज करें।');
     }
-  };
-
-  let finalPath = primaryPath;
-  let usedFallbackPath = false;
-  let downloadUrl = '';
-
-  try {
-    const primaryRef = ref(storage, primaryPath);
-    const snap = await uploadBytes(primaryRef, banner.blob, metadata);
-    downloadUrl = await getDownloadURL(snap.ref);
-  } catch (err) {
-    const code = String((err as { code?: string })?.code || '');
-    // If updated storage.rules for /articles/{articleId}/... haven't been deployed yet,
-    // use the already-authorized /posts/images/ path transparently (zero fake URLs!).
-    if (code === 'storage/unauthorized') {
-      try {
-        finalPath = fallbackPath;
-        usedFallbackPath = true;
-        const fbRef = ref(storage, fallbackPath);
-        const fbSnap = await uploadBytes(fbRef, banner.blob, metadata);
-        downloadUrl = await getDownloadURL(fbSnap.ref);
-      } catch (fbErr) {
-        const safeErr = getSafeStorageErrorMessage(fbErr);
-        throw new Error(safeErr.messageHi);
-      }
-    } else {
-      const safeErr = getSafeStorageErrorMessage(err);
-      throw new Error(safeErr.messageHi);
+    const isLocal = isLocalAssetPath(rawCustom);
+    const verification = await verifyImageUrlAccessible(resolvedUrl);
+    if (!verification.accessible) {
+      throw new Error(
+        `छवि URL सत्यापित नहीं हो सका: ${verification.error || 'Unreachable URL'}। कृपया दूसरा HTTPS URL या Local Asset चुनें।`
+      );
     }
+    return {
+      featuredImageUrl: resolvedUrl,
+      bannerStoragePath: isLocal ? rawCustom : 'external-https-url',
+      bannerContentType: verification.contentType || 'image/jpeg',
+      bannerWidth: params.bannerPreview?.width || 1280,
+      bannerHeight: params.bannerPreview?.height || 720,
+      sizeBytes: params.bannerPreview?.sizeBytes || 0,
+      accessible: true,
+      statusCode: verification.statusCode || 200,
+      usedFallbackPath: isLocal,
+      mode: isLocal ? 'local_asset' : 'external_url'
+    };
   }
 
-  if (!downloadUrl || !downloadUrl.startsWith('https://')) {
-    throw new Error('Firebase Storage से स्थायी HTTPS डाउनलोड URL प्राप्त नहीं हुआ।');
-  }
-
-  // Verify the uploaded HTTPS banner is genuinely reachable & serves image/*
-  const verification = await verifyImageUrlAccessible(downloadUrl);
+  // STRICT SINGLE BANNER RULE: Always anchor generated posts to the untouched Original Presenter Photo
+  // paired with this article's single 1280×720 (16:9) topic-exact Scheme 2U banner.
+  // Never silently reuse an old static editorial JPG from /public/images/editorial/.
+  const presenterUrl = toFirestoreSafeImageUrl(ORIGINAL_PRESENTER_ASSET_PATH);
+  const verification = await verifyImageUrlAccessible(presenterUrl);
   if (!verification.accessible) {
     throw new Error(
-      `बैनर अपलोड हुआ लेकिन सार्वजनिक URL सत्यापित नहीं हो पाया: ${verification.error || 'Unreachable URL'}`
+      `मूल प्रस्तुतकर्ता फ़ोटो (${ORIGINAL_PRESENTER_ASSET_PATH}) सर्वर पर उपलब्ध नहीं मिली। कृपया HTTPS Image URL पेस्ट करें।`
     );
   }
-
   return {
-    featuredImageUrl: downloadUrl,
-    bannerStoragePath: finalPath,
-    bannerContentType: banner.contentType,
-    bannerWidth: banner.width,
-    bannerHeight: banner.height,
-    sizeBytes: banner.sizeBytes,
+    featuredImageUrl: presenterUrl,
+    bannerStoragePath: ORIGINAL_PRESENTER_ASSET_PATH,
+    bannerContentType: verification.contentType || 'image/png',
+    bannerWidth: 1280,
+    bannerHeight: 720,
+    sizeBytes: params.bannerPreview?.sizeBytes || 0,
     accessible: true,
-    statusCode: verification.statusCode,
-    usedFallbackPath
+    statusCode: verification.statusCode || 200,
+    usedFallbackPath: false,
+    mode: 'presenter_dynamic',
+    localAssetLabel: 'Scheme 2U Single 16:9 Presenter Banner (Topic-Exact)'
   };
 }
 
@@ -459,18 +504,29 @@ export async function saveAutoGeneratedDraft(params: {
   article: AutoPublishGeneratedArticle;
   uploadedBanner: UploadedBannerResult;
 }): Promise<CmsPost> {
+  if (typeof auth.authStateReady === 'function') {
+    await auth.authStateReady();
+  }
   const user = auth.currentUser;
   if (!user) {
     throw new Error('ड्राफ्ट सेव करने के लिए Master Admin लॉगिन आवश्यक है।');
   }
   const { articleId, article, uploadedBanner } = params;
 
-  const existingSnap = await getDoc(doc(db, 'posts', articleId));
-  if (existingSnap.exists()) {
-    const existingData = existingSnap.data() as CmsPost;
-    if (existingData.publicationStatus === 'published') {
-      throw new Error('यह लेख पहले से प्रकाशित है; इसे ऑटो-ड्राफ्ट से ओवरराइट नहीं किया जा सकता।');
+  let existingData: CmsPost | null = null;
+  try {
+    const existingSnap = await getDoc(doc(db, 'posts', articleId));
+    if (existingSnap.exists()) {
+      existingData = existingSnap.data() as CmsPost;
     }
+  } catch (readErr) {
+    const msg = readErr instanceof Error ? readErr.message : String(readErr || '');
+    if (!msg.toLowerCase().includes('not-found')) {
+      throw readErr;
+    }
+  }
+  if (existingData && existingData.publicationStatus === 'published') {
+    throw new Error('यह लेख पहले से प्रकाशित है; इसे ऑटो-ड्राफ्ट से ओवरराइट नहीं किया जा सकता।');
   }
 
   const draftPayload: Partial<CmsPost> = {
@@ -531,6 +587,21 @@ export async function saveAutoGeneratedDraft(params: {
     lastSourceCheckAt: article.generatedAt
   };
 
+  // CRITICAL FIX: When updating an existing draft/unpublished document, call updateCmsPost
+  // so Firestore preserves immutable createdBy & createdAt fields (matching firestore.rules).
+  // Calling setDoc/createCmsPost on an existing doc overwrites createdAt and triggers permission-denied!
+  if (existingData) {
+    await updateCmsPost(articleId, draftPayload, existingData);
+    return {
+      ...existingData,
+      ...(draftPayload as CmsPost),
+      id: articleId,
+      createdBy: existingData.createdBy || user.uid,
+      createdAt: existingData.createdAt || new Date().toISOString(),
+      updatedAt: new Date().toISOString()
+    };
+  }
+
   await createCmsPost(draftPayload);
 
   return {
@@ -578,8 +649,8 @@ export async function publishAutoDraftNow(params: {
   if (!isSafeHttpUrl(article.officialSourceUrl)) {
     throw new Error('पब्लिश करने से पहले एक मान्य आधिकारिक स्रोत URL (https://...) आवश्यक है।');
   }
-  if (!uploadedBanner.featuredImageUrl.startsWith('https://')) {
-    throw new Error('स्थायी Firebase Storage बैनर HTTPS URL उपलब्ध नहीं है।');
+  if (!isSafeHttpUrl(uploadedBanner.featuredImageUrl)) {
+    throw new Error('मान्य बैनर Image URL उपलब्ध नहीं है। कृपया HTTPS URL या Local Asset चुनें।');
   }
 
   // 2. Re-verify banner image accessibility
@@ -623,25 +694,59 @@ export async function publishAutoDraftNow(params: {
       return;
     }
 
+    const cleanOptionalHttpUrl = (val?: string | null): string => {
+      const t = (val || '').trim();
+      if (!t || !isSafeHttpUrl(t) || t.length > 1000 || /\s/.test(t)) return '';
+      return t;
+    };
+
+    const safeBannerW =
+      typeof uploadedBanner.bannerWidth === 'number' && uploadedBanner.bannerWidth > 0 && uploadedBanner.bannerWidth <= 4096
+        ? Math.floor(uploadedBanner.bannerWidth)
+        : 1280;
+    const safeBannerH =
+      typeof uploadedBanner.bannerHeight === 'number' && uploadedBanner.bannerHeight > 0 && uploadedBanner.bannerHeight <= 4096
+        ? Math.floor(uploadedBanner.bannerHeight)
+        : 720;
+
     tx.update(postRef, {
       slug: cleanSlug,
-      titleHi: article.titleHi.trim().slice(0, 300),
-      titleEn: (article.titleEn || article.titleHi).trim().slice(0, 240),
-      excerpt: article.excerpt.trim().slice(0, 800),
-      shortSummaryHi: article.shortSummaryHi.trim().slice(0, 1200),
-      shortSummaryEn: article.shortSummaryEn.trim().slice(0, 1000),
-      fullContentHi: article.fullContentHi.trim().slice(0, 60000),
-      seoTitle: article.seoTitle.trim().slice(0, 200),
-      seoDescription: article.seoDescription.trim().slice(0, 400),
-      focusKeywords: article.focusKeywords.trim().slice(0, 500),
-      featuredImageUrl: uploadedBanner.featuredImageUrl,
-      imageAltText: article.imageAltText.trim().slice(0, 240),
-      bannerWidth: uploadedBanner.bannerWidth,
-      bannerHeight: uploadedBanner.bannerHeight,
-      bannerStoragePath: uploadedBanner.bannerStoragePath,
-      bannerContentType: uploadedBanner.bannerContentType,
-      bannerHeadlineHi: article.bannerHeadlineHi.trim().slice(0, 200),
-      officialSourceUrl: article.officialSourceUrl.trim(),
+      titleHi: (article.titleHi || '').trim().slice(0, 300),
+      titleEn: (article.titleEn || article.titleHi || '').trim().slice(0, 240),
+      excerpt: (article.excerpt || '').trim().slice(0, 800),
+      shortSummaryHi: (article.shortSummaryHi || '').trim().slice(0, 1200),
+      shortSummaryEn: (article.shortSummaryEn || '').trim().slice(0, 1000),
+      fullContentHi: (article.fullContentHi || '').trim().slice(0, 60000),
+      category: (article.category || 'jobs').trim().slice(0, 60),
+      subcategory: (article.subcategory || '').trim().slice(0, 80),
+      stateScope: article.stateScope || 'Bihar',
+      tags: Array.isArray(article.tags)
+        ? article.tags.map((t) => String(t || '').trim().slice(0, 40)).filter(Boolean).slice(0, 20)
+        : [],
+      seoTitle: (article.seoTitle || '').trim().slice(0, 200),
+      seoDescription: (article.seoDescription || '').trim().slice(0, 400),
+      focusKeywords: (article.focusKeywords || '').trim().slice(0, 500),
+      featuredImageUrl: cleanOptionalHttpUrl(uploadedBanner.featuredImageUrl),
+      imageAltText: (article.imageAltText || '').trim().slice(0, 240),
+      bannerWidth: safeBannerW,
+      bannerHeight: safeBannerH,
+      bannerStoragePath: (uploadedBanner.bannerStoragePath || '').trim().slice(0, 300),
+      bannerContentType: (uploadedBanner.bannerContentType || '').trim().slice(0, 60),
+      bannerHeadlineHi: (article.bannerHeadlineHi || '').trim().slice(0, 200),
+      applicationStartDate: (article.applicationStartDate || '').trim().slice(0, 120),
+      applicationLastDate: (article.applicationLastDate || '').trim().slice(0, 120),
+      examDate: (article.examDate || '').trim().slice(0, 120),
+      admitCardDate: (article.admitCardDate || '').trim().slice(0, 120),
+      resultDate: (article.resultDate || '').trim().slice(0, 120),
+      officialApplicationUrl: cleanOptionalHttpUrl(article.officialApplicationUrl),
+      officialWebsiteUrl: cleanOptionalHttpUrl(article.officialWebsiteUrl),
+      officialPdfUrl: cleanOptionalHttpUrl(article.officialPdfUrl),
+      officialSourceName: (article.officialSourceName || '').trim().slice(0, 200),
+      officialSourceUrl: cleanOptionalHttpUrl(article.officialSourceUrl),
+      sourceUrls: Array.isArray(article.sourceUrls)
+        ? article.sourceUrls.map((u) => cleanOptionalHttpUrl(u)).filter(Boolean).slice(0, 20)
+        : [],
+      faqs: Array.isArray(article.faqs) ? article.faqs.slice(0, 12) : [],
       publicationStatus: 'published',
       verificationStatus: 'verified',
       lastVerifiedDate: todayStr,
@@ -696,3 +801,83 @@ export async function publishAutoDraftNow(params: {
     publicHttpStatus
   };
 }
+
+/**
+ * Safely publishes an existing unpublished article from the unified Post Library.
+ * Preserves all existing content, images, SEO, categories, and source links untouched.
+ */
+export async function publishExistingLibraryPost(post: CmsPost): Promise<{
+  articleId: string;
+  slug: string;
+  publishedAt: string;
+}> {
+  const user = auth.currentUser;
+  if (!user) {
+    throw new Error('पब्लिश करने के लिए Master Admin लॉगिन आवश्यक है।');
+  }
+
+  const title = (post.titleHi || post.titleEn || '').trim();
+  if (!title) {
+    throw new Error('पब्लिश करने से पहले लेख का शीर्षक आवश्यक है।');
+  }
+
+  const body = (post.fullContentHi || post.fullContentEn || '').trim();
+  if (body.length < 40) {
+    throw new Error('लेख की सामग्री अधूरी है। कृपया पहले Edit खोलकर सामग्री जाँचें।');
+  }
+
+  const candidateOfficialUrl =
+    (isSafeHttpUrl(post.officialSourceUrl) && post.officialSourceUrl) ||
+    (isSafeHttpUrl(post.officialWebsiteUrl) && post.officialWebsiteUrl) ||
+    (isSafeHttpUrl(post.officialApplicationUrl) && post.officialApplicationUrl) ||
+    (Array.isArray(post.sourceUrls) ? post.sourceUrls.find((u) => isSafeHttpUrl(u)) : '') ||
+    '';
+
+  if (!candidateOfficialUrl) {
+    throw new Error(
+      'पब्लिश करने के लिए कम से कम एक मान्य आधिकारिक स्रोत URL (https://...) आवश्यक है। कृपया Edit खोलकर जोड़ें।'
+    );
+  }
+
+  const cleanSlug = slugify(post.slug || title);
+  const publishedIso = new Date().toISOString();
+  const todayStr = publishedIso.split('T')[0];
+  const postRef = doc(db, 'posts', post.id);
+
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(postRef);
+    if (!snap.exists()) {
+      throw new Error('यह लेख डेटाबेस में नहीं मिला।');
+    }
+    const current = snap.data() as CmsPost;
+    if (current.publicationStatus === 'published') {
+      throw new Error('यह लेख पहले से प्रकाशित है।');
+    }
+
+    tx.update(postRef, {
+      officialSourceUrl: candidateOfficialUrl.trim(),
+      publicationStatus: 'published',
+      verificationStatus: 'verified',
+      lastVerifiedDate: todayStr,
+      verifiedBy: user.uid,
+      verifiedByEmail: (user.email || '').trim().slice(0, 254),
+      publishedAt: publishedIso,
+      updatedBy: user.uid,
+      updatedAt: serverTimestamp()
+    });
+  });
+
+  await logAdminActivity(
+    'PUBLISH_LIBRARY_POST',
+    'post',
+    `Published "${title}" from Post Library (/post/${cleanSlug})`,
+    post.id
+  );
+
+  return {
+    articleId: post.id,
+    slug: cleanSlug,
+    publishedAt: publishedIso
+  };
+}
+

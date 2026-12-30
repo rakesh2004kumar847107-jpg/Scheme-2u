@@ -322,9 +322,9 @@ const InlineMarkdownImage: React.FC<{
 
   if (!isSafeHttpUrl(src) || failed) {
     return (
-      <figure className="my-5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 p-6 flex flex-col items-center justify-center text-center gap-2">
-        <ImageOff className="w-6 h-6 text-slate-400" />
-        <figcaption className="text-xs text-slate-500 dark:text-slate-400">
+      <figure className="my-5 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-6 flex flex-col items-center justify-center text-center gap-2">
+        <ImageOff className="w-6 h-6 text-[#374151]" />
+        <figcaption className="text-xs text-[#374151]">
           {caption || alt || 'छवि लोड नहीं हो सकी'}
         </figcaption>
       </figure>
@@ -332,8 +332,8 @@ const InlineMarkdownImage: React.FC<{
   }
 
   return (
-    <figure className="my-6 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/60 overflow-hidden">
-      <div className="w-full aspect-video flex items-center justify-center bg-slate-100/70 dark:bg-slate-900 overflow-hidden">
+    <figure className="my-6 rounded-xl border border-[#CBD5E1] bg-[#F8FAFC] overflow-hidden">
+      <div className="w-full aspect-video flex items-center justify-center bg-[#F8FAFC] overflow-hidden">
         <img
           src={src}
           alt={alt || caption || 'Article visual'}
@@ -345,7 +345,7 @@ const InlineMarkdownImage: React.FC<{
         />
       </div>
       {(caption || alt) && (
-        <figcaption className="px-3.5 py-2 text-xs text-slate-600 dark:text-slate-400 border-t border-slate-200/80 dark:border-slate-800 text-center">
+        <figcaption className="px-3.5 py-2 text-xs text-[#374151] border-t border-[#E2E8F0] bg-white text-center">
           {caption || alt}
         </figcaption>
       )}
@@ -374,7 +374,7 @@ export function renderInlineFormatted(text: string): React.ReactNode {
               href={href}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-0.5 font-semibold text-blue-700 dark:text-sky-400 underline decoration-blue-300 dark:decoration-sky-700 underline-offset-2 hover:text-[#0B235B] dark:hover:text-sky-300 break-words"
+              className="inline-flex items-center gap-0.5 font-semibold text-[#0B235B] underline decoration-[#0B235B]/45 underline-offset-2 hover:text-[#071535] break-words"
             >
               <span>{stripRawMarkdownSymbols(label)}</span>
               <ExternalLink className="w-3 h-3 shrink-0 opacity-80" />
@@ -396,7 +396,7 @@ export function renderInlineFormatted(text: string): React.ReactNode {
               href={cleanUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-0.5 font-semibold text-blue-700 dark:text-sky-400 underline decoration-blue-300 dark:decoration-sky-700 underline-offset-2 hover:text-[#0B235B] dark:hover:text-sky-300 break-all"
+              className="inline-flex items-center gap-0.5 font-semibold text-[#0B235B] underline decoration-[#0B235B]/45 underline-offset-2 hover:text-[#071535] break-all"
             >
               <span>{cleanUrl}</span>
               <ExternalLink className="w-3 h-3 shrink-0 opacity-80" />
@@ -414,7 +414,7 @@ export function renderInlineFormatted(text: string): React.ReactNode {
       part.length > 4
     ) {
       return (
-        <strong key={i} className="font-bold text-slate-900 dark:text-white">
+        <strong key={i} className="font-bold text-black">
           {part.slice(2, -2)}
         </strong>
       );
@@ -425,7 +425,7 @@ export function renderInlineFormatted(text: string): React.ReactNode {
       return (
         <span
           key={i}
-          className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[0.92em] font-semibold text-[#0B235B] dark:text-yellow-300"
+          className="px-1.5 py-0.5 rounded bg-[#EFF6FF] border border-[#CBD5E1] text-[0.92em] font-semibold text-[#0B235B]"
         >
           {part.slice(1, -1)}
         </span>
@@ -435,7 +435,7 @@ export function renderInlineFormatted(text: string): React.ReactNode {
     // *italic*
     if (part.startsWith('*') && part.endsWith('*') && part.length > 2) {
       return (
-        <em key={i} className="italic text-slate-800 dark:text-slate-200">
+        <em key={i} className="italic text-black">
           {part.slice(1, -1)}
         </em>
       );
@@ -491,7 +491,7 @@ export const RichMarkdownArticle: React.FC<{
 
     // Horizontal divider
     if (/^(-{3,}|\*{3,})$/.test(trimmed)) {
-      nodes.push(<hr key={`hr-${i}`} className="my-5 border-slate-200 dark:border-slate-800" />);
+      nodes.push(<hr key={`hr-${i}`} className="my-5 border-[#E2E8F0]" />);
       i += 1;
       continue;
     }
@@ -525,7 +525,7 @@ export const RichMarkdownArticle: React.FC<{
           <h2
             key={`h2-${i}`}
             id={id}
-            className="scroll-mt-24 text-lg sm:text-xl font-extrabold text-[#0B235B] dark:text-yellow-300 pt-5 pb-2 border-b border-slate-200 dark:border-slate-800 [text-wrap:balance] break-words"
+            className="scroll-mt-24 text-lg sm:text-xl font-extrabold text-[#0B235B] pt-5 pb-2 border-b-2 border-[#E2E8F0] [text-wrap:balance] break-words"
           >
             {cleanHeading}
           </h2>
@@ -534,7 +534,7 @@ export const RichMarkdownArticle: React.FC<{
         nodes.push(
           <h3
             key={`h3-${i}`}
-            className="scroll-mt-24 text-base sm:text-[17px] font-bold text-slate-900 dark:text-white pt-3 break-words"
+            className="scroll-mt-24 text-base sm:text-[17px] font-bold text-[#0B235B] pt-3 break-words"
           >
             {cleanHeading}
           </h3>
@@ -568,13 +568,13 @@ export const RichMarkdownArticle: React.FC<{
       nodes.push(
         <div
           key={`step-${i}`}
-          className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/75 dark:bg-slate-800/45 p-4 space-y-2"
+          className="rounded-xl border border-[#CBD5E1] bg-[#F8FAFC] p-4 space-y-2"
         >
-          <p className="text-sm sm:text-[15.5px] font-extrabold text-[#0B235B] dark:text-yellow-300 break-words">
+          <p className="text-sm sm:text-[15.5px] font-extrabold text-[#0B235B] break-words">
             {stepHeader}
           </p>
           {stepBullets.length > 0 && (
-            <ul className="list-disc pl-5 space-y-1.5 text-sm sm:text-[15px] text-slate-800 dark:text-slate-200 leading-relaxed break-words marker:text-[#0B235B] dark:marker:text-yellow-400">
+            <ul className="list-disc pl-5 space-y-1.5 text-sm sm:text-[15px] text-black leading-relaxed break-words marker:text-[#0B235B]">
               {stepBullets.map((sb, sbi) => (
                 <li key={sbi}>{renderInlineFormatted(sb)}</li>
               ))}
@@ -601,12 +601,12 @@ export const RichMarkdownArticle: React.FC<{
         nodes.push(
           <div
             key={`tbl-${i}`}
-            className="my-4 w-full overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-700"
+            className="my-4 w-full overflow-x-auto rounded-xl border border-[#CBD5E1] bg-white"
           >
-            <table className="w-full min-w-[380px] text-left text-xs sm:text-sm border-collapse tabular-nums">
+            <table className="w-full min-w-[380px] text-left text-xs sm:text-sm border-collapse tabular-nums bg-white">
               {headerCells.length > 0 && (
                 <thead>
-                  <tr className="bg-slate-100 dark:bg-slate-800/90 text-[#0B235B] dark:text-yellow-300 border-b border-slate-200 dark:border-slate-700">
+                  <tr className="bg-[#0B235B] text-white border-b border-[#071535]">
                     {headerCells.map((cell, ci) => (
                       <th key={ci} className="px-3.5 py-2.5 font-extrabold whitespace-nowrap">
                         {renderInlineFormatted(cell)}
@@ -615,20 +615,20 @@ export const RichMarkdownArticle: React.FC<{
                   </tr>
                 </thead>
               )}
-              <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800">
+              <tbody className="divide-y divide-[#E2E8F0]">
                 {bodyRows.map((row, ri) => (
                   <tr
                     key={ri}
                     className={
                       ri % 2 === 1
-                        ? 'bg-slate-50/70 dark:bg-slate-900/50'
-                        : 'bg-white dark:bg-slate-900'
+                        ? 'bg-[#F8FAFC]'
+                        : 'bg-white'
                     }
                   >
                     {row.map((cell, ci) => (
                       <td
                         key={ci}
-                        className="px-3.5 py-2.5 text-slate-800 dark:text-slate-200 align-top break-words"
+                        className="px-3.5 py-2.5 text-black align-top break-words"
                       >
                         {renderInlineFormatted(cell)}
                       </td>
@@ -653,9 +653,9 @@ export const RichMarkdownArticle: React.FC<{
       nodes.push(
         <aside
           key={`qt-${i}`}
-          className="my-4 p-4 rounded-xl bg-blue-50/70 dark:bg-blue-950/35 border border-blue-200/90 dark:border-blue-900/70 flex items-start gap-2.5 text-sm text-slate-800 dark:text-slate-200 leading-relaxed"
+          className="my-4 p-4 rounded-xl bg-[#EFF6FF] border border-[#CBD5E1] flex items-start gap-2.5 text-sm text-black leading-relaxed"
         >
-          <Info className="w-4 h-4 text-[#0B235B] dark:text-sky-400 shrink-0 mt-1" />
+          <Info className="w-4 h-4 text-[#0B235B] shrink-0 mt-1" />
           <div className="space-y-1.5 min-w-0 flex-1 break-words">
             {quoteLines.map((ql, qi) =>
               ql ? <p key={qi}>{renderInlineFormatted(ql)}</p> : null
@@ -676,7 +676,7 @@ export const RichMarkdownArticle: React.FC<{
       nodes.push(
         <ul
           key={`ul-${i}`}
-          className="list-disc pl-5 sm:pl-6 space-y-2 text-[15px] sm:text-base text-slate-800 dark:text-slate-200 leading-[1.78] break-words marker:text-[#0B235B] dark:marker:text-yellow-400"
+          className="list-disc pl-5 sm:pl-6 space-y-2 text-[15px] sm:text-base text-black leading-[1.78] break-words marker:text-[#0B235B]"
         >
           {listItems.map((item, li) => (
             <li key={li}>{renderInlineFormatted(item)}</li>
@@ -696,7 +696,7 @@ export const RichMarkdownArticle: React.FC<{
       nodes.push(
         <ol
           key={`ol-${i}`}
-          className="list-decimal pl-5 sm:pl-6 space-y-2 text-[15px] sm:text-base text-slate-800 dark:text-slate-200 leading-[1.78] break-words marker:font-bold marker:text-[#0B235B] dark:marker:text-yellow-400"
+          className="list-decimal pl-5 sm:pl-6 space-y-2 text-[15px] sm:text-base text-black leading-[1.78] break-words marker:font-bold marker:text-[#0B235B]"
         >
           {listItems.map((item, li) => (
             <li key={li}>{renderInlineFormatted(item)}</li>
@@ -723,7 +723,7 @@ export const RichMarkdownArticle: React.FC<{
           nodes.push(
             <p
               key={`p-${i}-${ci}`}
-              className="text-[15.5px] sm:text-[16.5px] text-slate-800 dark:text-slate-200 leading-[1.82] break-words"
+              className="text-[15.5px] sm:text-[16.5px] text-black leading-[1.82] break-words"
             >
               {renderInlineFormatted(chunk)}
             </p>
@@ -737,7 +737,7 @@ export const RichMarkdownArticle: React.FC<{
     nodes.push(
       <p
         key={`p-${i}`}
-        className="text-[15.5px] sm:text-[16.5px] text-slate-800 dark:text-slate-200 leading-[1.82] break-words"
+        className="text-[15.5px] sm:text-[16.5px] text-black leading-[1.82] break-words"
       >
         {renderInlineFormatted(trimmed)}
       </p>
@@ -745,5 +745,5 @@ export const RichMarkdownArticle: React.FC<{
     i += 1;
   }
 
-  return <div className="space-y-3.5">{nodes}</div>;
+  return <div className="space-y-3.5 text-black">{nodes}</div>;
 };

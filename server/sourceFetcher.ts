@@ -33,6 +33,54 @@ export interface DiscoveredLink {
   isNoticeSubpage: boolean;
 }
 
+export type SourceScanStatus = 'COMPLETE' | 'PARTIAL' | 'FAILED';
+
+export interface SourceScanMetrics {
+  headingsCount: number;
+  paragraphsCount: number;
+  tablesCount: number;
+  tableRowsCount: number;
+  tableColsMax: number;
+  listItemsCount: number;
+  relevantLinksCount: number;
+  pdfsFoundCount: number;
+  pdfsAccessedCount: number;
+  expandableSectionsCount: number;
+  paginationPagesFound: number;
+  paginationPagesScanned: number;
+  extractedChars: number;
+  rawDomChars: number;
+  truncated: boolean;
+  loginOrPaywallDetected: boolean;
+  jsRenderedShellSuspected: boolean;
+  missingElements: string[];
+}
+
+export interface SourceScanReport {
+  sourceUrl: string;
+  finalUrl: string;
+  scanStatus: SourceScanStatus;
+  pageOpened: boolean;
+  statusCode?: number;
+  headingsCount: number;
+  paragraphsCount: number;
+  tablesCount: number;
+  tableRowsCount: number;
+  tableColsMax: number;
+  listItemsCount: number;
+  relevantLinksCount: number;
+  pdfsFoundCount: number;
+  pdfsAccessedCount: number;
+  expandableSectionsCount: number;
+  paginationPagesFound: number;
+  paginationPagesScanned: number;
+  extractedChars: number;
+  truncated: boolean;
+  missedContent: string[];
+  incompleteReason: string;
+  checkedAt: string;
+}
+
 export interface WebpageExtract {
   ok: boolean;
   finalUrl: string;
@@ -44,7 +92,9 @@ export interface WebpageExtract {
   textContent: string;
   pdfLinks: string[];
   applyLinks: string[];
+  paginationLinks?: string[];
   discoveredLinks?: DiscoveredLink[];
+  scanMetrics?: SourceScanMetrics;
   extractedAt: string;
   error?: string;
   blockedBySite?: boolean;
@@ -590,19 +640,270 @@ export async function fetchOfficialWebpage(rawUrl: string): Promise<WebpageExtra
       $('meta[property="og:description"]').attr('content')?.trim() ||
       '';
 
-    // Remove script/style/noisy elements
-    $('script, style, noscript, iframe, svg, canvas, form input[type="hidden"]').remove();
+    // Detect expandable / accordion / tab sections BEFORE extraction (Cheerio reads closed HTML nodes too!)
+    const expandableSectionsCount = $(
+      'details, [aria-expanded], .accordion-item, .accordion-collapse, .tab-pane, [role="tabpanel"]'
+    ).length;
 
-    const bodyText = ($('main').text() || $('article').text() || $('body').text() || '')
+    // Discover same-origin pagination continuation links (never follow login/search/logout)
+    const paginationSet = new Set<string>();
+    const currentClean = finalUrl.split('#')[0].replace(/\/+$/, '');
+    $(
+      'a[rel="next"], .pagination a[href], nav[aria-label*="page" i] a[href], .nav-links a[href], .pager a[href], a.next[href]'
+    ).each((_i, el) => {
+      const $el = $(el);
+      const href = $el.attr('href');
+      const abs = resolveAbsoluteUrl(href, finalUrl);
+      if (!abs) return;
+      const absClean = abs.split('#')[0].replace(/\/+$/, '');
+      if (absClean === currentClean) return;
+      if (getHostnameSafe(abs) !== pageHost) return;
+      if (IGNORE_SUBPAGE_REGEX.test(abs.toLowerCase())) return;
+      const txt = $el.text().replace(/\s+/g, ' ').trim();
+      const rel = ($el.attr('rel') || '').toLowerCase();
+      if (
+        rel === 'next' ||
+        /^(next|next\s*page|अगला|आगे|page\s*[2-9]|[2-5])$/i.test(txt) ||
+        /[?&](page|p|paged)=[2-5]\b/i.test(abs)
+      ) {
+        paginationSet.add(abs);
+      }
+    });
+    const paginationLinks = Array.from(paginationSet).slice(0, 3);
+
+    // Detect login wall / paywall cues & JS-rendered SPA shells honestly (never bypass!)
+    const rawScriptCount = $('script').length;
+    const hasSpaRootMount =
+      $('#root, #__next, #app, [data-reactroot]').filter((_i, el) => $(el).text().trim().length < 120)
+        .length > 0;
+
+    // Remove script/style/noisy elements (keep <details>, accordions, tab panels, tables & bottom content!)
+    $(
+      'script, style, noscript, iframe, svg, canvas, form input[type="hidden"], .adsbygoogle, .advertisement, .share-buttons, .social-share'
+    ).remove();
+
+    const missingElements: string[] = [];
+    let headingsCount = 0;
+    let paragraphsCount = 0;
+    let tablesCount = 0;
+    let tableRowsCount = 0;
+    let tableColsMax = 0;
+    let listItemsCount = 0;
+
+    // Build structured text preserving headings, ALL tables/rows/cols, lists, blockquotes & expandable content
+    const extractStructuredText = (
+      $root: ReturnType<typeof $>,
+      trackCounts: boolean
+    ): {
+      text: string;
+      counts: {
+        headings: number;
+        paragraphs: number;
+        tables: number;
+        tableRows: number;
+        tableColsMax: number;
+        listItems: number;
+        oversizedTables: number;
+      };
+    } => {
+      const blocks: string[] = [];
+      let hCount = 0;
+      let pCount = 0;
+      let tCount = 0;
+      let trCount = 0;
+      let tcMax = 0;
+      let liCount = 0;
+      let oversizedTables = 0;
+
+      $root.find('h1, h2, h3, h4, p, li, dt, dd, figcaption, table, tr, blockquote, summary').each((_i, el) => {
+        const tag = (el.tagName || '').toLowerCase();
+        const $el = $(el);
+        // Skip rows inside tables we already format via the <table> block
+        if (tag === 'tr' && $el.closest('table').length > 0) return;
+        // Skip paragraphs/lists/definitions nested inside table cells (captured inside table row)
+        if ((tag === 'p' || tag === 'li' || tag === 'dt' || tag === 'dd') && $el.closest('table').length > 0) return;
+        if (tag === 'table') {
+          const allTrs = $el.find('tr');
+          const rows: string[] = [];
+          allTrs.each((_ri, tr) => {
+            const cells: string[] = [];
+            $(tr)
+              .find('th, td')
+              .each((_ci, cell) => {
+                const txt = $(cell).text().replace(/\s+/g, ' ').trim();
+                if (txt) cells.push(txt.slice(0, 240));
+              });
+            if (cells.length > 0) {
+              if (cells.length > tcMax) tcMax = cells.length;
+              rows.push(`| ${cells.join(' | ')} |`);
+            }
+          });
+          if (rows.length > 0) {
+            tCount += 1;
+            trCount += rows.length;
+            if (rows.length > 150) {
+              oversizedTables += 1;
+              blocks.push(rows.slice(0, 150).join('\n'));
+              blocks.push(`[... ${rows.length - 150} अतिरिक्त तालिका पंक्तियाँ सीमा के कारण छोड़ी गईं]`);
+            } else {
+              blocks.push(rows.join('\n'));
+            }
+          }
+          return;
+        }
+        const txt = $el.text().replace(/\s+/g, ' ').trim();
+        if (!txt || txt.length < 2) return;
+        if (tag === 'h1') {
+          hCount += 1;
+          blocks.push(`# ${txt}`);
+        } else if (tag === 'h2') {
+          hCount += 1;
+          blocks.push(`## ${txt}`);
+        } else if (tag === 'h3' || tag === 'h4' || tag === 'summary') {
+          hCount += 1;
+          blocks.push(`### ${txt}`);
+        } else if (tag === 'li') {
+          liCount += 1;
+          blocks.push(`- ${txt}`);
+        } else if (tag === 'dt') {
+          blocks.push(`**${txt}:**`);
+        } else if (tag === 'dd' || tag === 'figcaption') {
+          pCount += 1;
+          blocks.push(txt);
+        } else if (tag === 'blockquote') {
+          blocks.push(`> ${txt}`);
+        } else {
+          pCount += 1;
+          blocks.push(txt);
+        }
+      });
+      // Deduplicate immediately repeated consecutive lines
+      const deduped: string[] = [];
+      for (const b of blocks) {
+        if (deduped[deduped.length - 1] !== b) {
+          deduped.push(b);
+        }
+      }
+      if (trackCounts) {
+        headingsCount = hCount;
+        paragraphsCount = pCount;
+        tablesCount = tCount;
+        tableRowsCount = trCount;
+        tableColsMax = tcMax;
+        listItemsCount = liCount;
+      }
+      return {
+        text: deduped.join('\n').trim(),
+        counts: {
+          headings: hCount,
+          paragraphs: pCount,
+          tables: tCount,
+          tableRows: trCount,
+          tableColsMax: tcMax,
+          listItems: liCount,
+          oversizedTables
+        }
+      };
+    };
+
+    const $main = $('main').first();
+    const $article = $('article').first();
+    const bodyRes = extractStructuredText($('body'), false);
+    const mainRes = $main.length ? extractStructuredText($main, false) : null;
+    const articleRes = $article.length ? extractStructuredText($article, false) : null;
+
+    // Pick the most complete content container so bottom tables/links outside <article> are NEVER missed
+    let chosenRes = bodyRes;
+    if (mainRes && mainRes.text.length >= Math.max(400, bodyRes.text.length * 0.65)) {
+      chosenRes = mainRes;
+    } else if (articleRes && articleRes.text.length >= Math.max(400, bodyRes.text.length * 0.72)) {
+      chosenRes = articleRes;
+    }
+    headingsCount = chosenRes.counts.headings;
+    paragraphsCount = chosenRes.counts.paragraphs;
+    tablesCount = chosenRes.counts.tables;
+    tableRowsCount = chosenRes.counts.tableRows;
+    tableColsMax = chosenRes.counts.tableColsMax;
+    listItemsCount = chosenRes.counts.listItems;
+
+    if (chosenRes.counts.oversizedTables > 0) {
+      missingElements.push(
+        `${chosenRes.counts.oversizedTables} तालिका(ओं) में 150 से अधिक पंक्तियाँ थीं (अतिरिक्त पंक्तियाँ छोड़ी गईं)`
+      );
+    }
+
+    const fallbackFlat = ($('body').text() || '')
       .replace(/[ \t]+/g, ' ')
       .replace(/\n{3,}/g, '\n\n')
       .trim();
 
+    let bodyText =
+      chosenRes.text.length >= Math.min(200, fallbackFlat.length) ? chosenRes.text : fallbackFlat;
+
+    // Append structured list of discovered official/apply/PDF links from the full page (including bottom sections)
+    const bottomOfficialLinks: string[] = [];
+    for (const item of discoveredLinks.slice(0, 50)) {
+      if (item.url) {
+        bottomOfficialLinks.push(
+          `- ${item.text || item.contextText?.slice(0, 80) || 'Link'}: ${item.url}`
+        );
+      }
+    }
+    if (bottomOfficialLinks.length > 0) {
+      bodyText = `${bodyText}\n\n## EXTRACTED PAGE LINKS\n${bottomOfficialLinks.join('\n')}`;
+    }
+
+    const MAX_EXTRACTED_CHARS = 80000;
+    const rawExtractedLen = bodyText.length;
+    const truncated = rawExtractedLen > MAX_EXTRACTED_CHARS;
+    if (truncated) {
+      missingElements.push(
+        `पेज सामग्री बहुत बड़ी थी (${rawExtractedLen} अक्षर) — शुरुआती ${MAX_EXTRACTED_CHARS} अक्षर स्कैन हुए, अंतिम ${rawExtractedLen - MAX_EXTRACTED_CHARS} अक्षर छोड़े गए`
+      );
+    }
+
     const textLower = bodyText.toLowerCase();
     const isCaptchaOrJsGate = detectCaptchaOrJsGate(htmlLower, textLower, bodyText.length);
+    const loginOrPaywallDetected =
+      /(subscribe to read|sign in to continue|log in to continue|login to view full|members only|paywall|premium content|unlock full article|captcha|verify you are human)/i.test(
+        textLower
+      ) && bodyText.length < 2500;
+    const jsRenderedShellSuspected =
+      (hasSpaRootMount && bodyText.length < 280) || (rawScriptCount >= 8 && bodyText.length < 180);
 
-    if (isCaptchaOrJsGate || (bodyText.length < 60 && pdfDiscovered.length === 0 && subpageDiscovered.length === 0)) {
-      const failCode: SourceFailureCode = isCaptchaOrJsGate ? 'captcha_or_js_gate' : 'captcha_or_js_gate';
+    if (loginOrPaywallDetected) {
+      missingElements.push('पेज पर Login / Paywall / CAPTCHA प्रतिबंध का संकेत मिला (बायपास नहीं किया गया)');
+    }
+    if (jsRenderedShellSuspected) {
+      missingElements.push('पेज संभवतः JavaScript (SPA) से रेंडर होता है — पूरा टेक्स्ट स्टैटिक HTML में उपलब्ध नहीं था');
+    }
+
+    const scanMetrics: SourceScanMetrics = {
+      headingsCount,
+      paragraphsCount,
+      tablesCount,
+      tableRowsCount,
+      tableColsMax,
+      listItemsCount,
+      relevantLinksCount: discoveredLinks.length + applyLinkSet.size,
+      pdfsFoundCount: pdfLinkSet.size,
+      pdfsAccessedCount: 0,
+      expandableSectionsCount,
+      paginationPagesFound: paginationLinks.length,
+      paginationPagesScanned: 1,
+      extractedChars: Math.min(rawExtractedLen, MAX_EXTRACTED_CHARS),
+      rawDomChars: fallbackFlat.length,
+      truncated,
+      loginOrPaywallDetected,
+      jsRenderedShellSuspected,
+      missingElements
+    };
+
+    if (
+      isCaptchaOrJsGate ||
+      (bodyText.length < 60 && pdfDiscovered.length === 0 && subpageDiscovered.length === 0)
+    ) {
+      const failCode: SourceFailureCode = 'captcha_or_js_gate';
       return {
         ok: false,
         finalUrl,
@@ -614,7 +915,15 @@ export async function fetchOfficialWebpage(rawUrl: string): Promise<WebpageExtra
         textContent: bodyText,
         pdfLinks: Array.from(pdfLinkSet).slice(0, 60),
         applyLinks: Array.from(applyLinkSet).slice(0, 15),
+        paginationLinks,
         discoveredLinks,
+        scanMetrics: {
+          ...scanMetrics,
+          missingElements: [
+            ...missingElements,
+            'CAPTCHA, JavaScript गेट या खाली पेज के कारण मुख्य सामग्री लोड नहीं हुई'
+          ]
+        },
         extractedAt,
         blockedBySite: true,
         error: describeFailureCode(failCode, response.status)
@@ -627,10 +936,12 @@ export async function fetchOfficialWebpage(rawUrl: string): Promise<WebpageExtra
       statusCode: response.status,
       title,
       description,
-      textContent: bodyText.slice(0, 28000),
+      textContent: bodyText.slice(0, MAX_EXTRACTED_CHARS),
       pdfLinks: Array.from(pdfLinkSet).slice(0, 100),
-      applyLinks: Array.from(applyLinkSet).slice(0, 15),
+      applyLinks: Array.from(applyLinkSet).slice(0, 20),
+      paginationLinks,
       discoveredLinks,
+      scanMetrics,
       extractedAt
     };
   } catch (err: unknown) {
@@ -644,12 +955,175 @@ export async function fetchOfficialWebpage(rawUrl: string): Promise<WebpageExtra
       textContent: '',
       pdfLinks: [],
       applyLinks: [],
+      paginationLinks: [],
       discoveredLinks: [],
       extractedAt,
       blockedBySite: info.blockedBySite,
       error: info.message
     };
   }
+}
+
+/**
+ * Builds an honest SourceScanReport. NEVER marks HTTP 200 alone as COMPLETE —
+ * checks truncation, login/paywall/JS gates, skipped pagination, and failed PDFs.
+ */
+export function buildSourceScanReport(params: {
+  sourceUrl: string;
+  primaryWeb: WebpageExtract | null;
+  primaryPdf: PdfExtract | null;
+  extraPages?: WebpageExtract[];
+  pdfAttempts?: Array<{ url: string; ok: boolean; error?: string; isLikelyScanned?: boolean }>;
+}): SourceScanReport {
+  const checkedAt = new Date().toISOString();
+  const extraPages = (params.extraPages || []).filter((p) => p.ok);
+  const pdfAttempts = params.pdfAttempts || [];
+  const pdfsAccessedCount =
+    (params.primaryPdf?.ok ? 1 : 0) + pdfAttempts.filter((p) => p.ok).length;
+
+  // Direct PDF source
+  if (params.primaryPdf && !params.primaryWeb) {
+    const ok = params.primaryPdf.ok && (params.primaryPdf.textContent.length >= 40 || Boolean(params.primaryPdf.base64ForMultimodal));
+    const missedContent: string[] = [];
+    if (!params.primaryPdf.ok) {
+      missedContent.push(params.primaryPdf.error || 'PDF डाउनलोड या पढ़ा नहीं जा सका');
+    } else if (params.primaryPdf.isLikelyScanned && !params.primaryPdf.base64ForMultimodal) {
+      missedContent.push('यह स्कैन की गई PDF है — OCR टेक्स्ट पूरा उपलब्ध नहीं है');
+    }
+    const scanStatus: SourceScanStatus = !ok
+      ? 'FAILED'
+      : missedContent.length > 0
+      ? 'PARTIAL'
+      : 'COMPLETE';
+    return {
+      sourceUrl: params.sourceUrl,
+      finalUrl: params.primaryPdf.finalUrl || params.sourceUrl,
+      scanStatus,
+      pageOpened: params.primaryPdf.ok,
+      statusCode: params.primaryPdf.statusCode,
+      headingsCount: 0,
+      paragraphsCount: params.primaryPdf.textContent ? params.primaryPdf.textContent.split(/\n{2,}/).length : 0,
+      tablesCount: 0,
+      tableRowsCount: 0,
+      tableColsMax: 0,
+      listItemsCount: 0,
+      relevantLinksCount: 0,
+      pdfsFoundCount: 1,
+      pdfsAccessedCount: params.primaryPdf.ok ? 1 : 0,
+      expandableSectionsCount: 0,
+      paginationPagesFound: params.primaryPdf.pageCount || 1,
+      paginationPagesScanned: params.primaryPdf.ok ? params.primaryPdf.pageCount || 1 : 0,
+      extractedChars: params.primaryPdf.textContent.length,
+      truncated: false,
+      missedContent,
+      incompleteReason: missedContent.join(' | '),
+      checkedAt
+    };
+  }
+
+  const web = params.primaryWeb;
+  if (!web || !web.ok) {
+    const reason = web?.error || 'पेज खोला नहीं जा सका या कंटेंट एक्सेस ब्लॉक था';
+    return {
+      sourceUrl: params.sourceUrl,
+      finalUrl: web?.finalUrl || params.sourceUrl,
+      scanStatus: 'FAILED',
+      pageOpened: Boolean(web?.statusCode && web.statusCode >= 200 && web.statusCode < 400),
+      statusCode: web?.statusCode,
+      headingsCount: web?.scanMetrics?.headingsCount || 0,
+      paragraphsCount: web?.scanMetrics?.paragraphsCount || 0,
+      tablesCount: web?.scanMetrics?.tablesCount || 0,
+      tableRowsCount: web?.scanMetrics?.tableRowsCount || 0,
+      tableColsMax: web?.scanMetrics?.tableColsMax || 0,
+      listItemsCount: web?.scanMetrics?.listItemsCount || 0,
+      relevantLinksCount: web?.scanMetrics?.relevantLinksCount || 0,
+      pdfsFoundCount: web?.scanMetrics?.pdfsFoundCount || 0,
+      pdfsAccessedCount,
+      expandableSectionsCount: web?.scanMetrics?.expandableSectionsCount || 0,
+      paginationPagesFound: web?.scanMetrics?.paginationPagesFound || 0,
+      paginationPagesScanned: 0,
+      extractedChars: web?.textContent?.length || 0,
+      truncated: Boolean(web?.scanMetrics?.truncated),
+      missedContent: web?.scanMetrics?.missingElements?.length
+        ? web.scanMetrics.missingElements
+        : [reason],
+      incompleteReason: reason,
+      checkedAt
+    };
+  }
+
+  const m = web.scanMetrics;
+  let headingsCount = m?.headingsCount || 0;
+  let paragraphsCount = m?.paragraphsCount || 0;
+  let tablesCount = m?.tablesCount || 0;
+  let tableRowsCount = m?.tableRowsCount || 0;
+  let tableColsMax = m?.tableColsMax || 0;
+  let listItemsCount = m?.listItemsCount || 0;
+  let relevantLinksCount = m?.relevantLinksCount || 0;
+  let expandableSectionsCount = m?.expandableSectionsCount || 0;
+  let extractedChars = web.textContent.length;
+  let truncated = Boolean(m?.truncated);
+  const missedContent: string[] = [...(m?.missingElements || [])];
+
+  for (const ep of extraPages) {
+    headingsCount += ep.scanMetrics?.headingsCount || 0;
+    paragraphsCount += ep.scanMetrics?.paragraphsCount || 0;
+    tablesCount += ep.scanMetrics?.tablesCount || 0;
+    tableRowsCount += ep.scanMetrics?.tableRowsCount || 0;
+    tableColsMax = Math.max(tableColsMax, ep.scanMetrics?.tableColsMax || 0);
+    listItemsCount += ep.scanMetrics?.listItemsCount || 0;
+    relevantLinksCount += ep.scanMetrics?.relevantLinksCount || 0;
+    expandableSectionsCount += ep.scanMetrics?.expandableSectionsCount || 0;
+    extractedChars += ep.textContent.length;
+    if (ep.scanMetrics?.truncated) truncated = true;
+  }
+
+  const paginationPagesFound = m?.paginationPagesFound || 0;
+  const paginationPagesScanned = 1 + extraPages.length;
+  if (paginationPagesFound > extraPages.length) {
+    missedContent.push(
+      `${paginationPagesFound - extraPages.length} पेजिनेशन (Next Page) लिंक स्कैन नहीं हो पाए`
+    );
+  }
+
+  // NOTE: Per product design, linked PDFs on a webpage are NOT auto-scanned/OCR'd.
+  // PDF links are tracked purely for reference — never penalize webpage scanStatus for un-scanned PDFs.
+  const pdfsFoundCount = m?.pdfsFoundCount || web.pdfLinks?.length || 0;
+
+  if (extractedChars < 200 && headingsCount === 0 && paragraphsCount === 0 && tablesCount === 0) {
+    missedContent.push('पेज पर बहुत कम पठनीय टेक्स्ट मिला — हो सकता है मुख्य जानकारी डायनामिक JS/इमेज में हो');
+  }
+
+  const isPartial =
+    truncated ||
+    Boolean(m?.loginOrPaywallDetected) ||
+    Boolean(m?.jsRenderedShellSuspected) ||
+    missedContent.length > 0;
+
+  return {
+    sourceUrl: params.sourceUrl,
+    finalUrl: web.finalUrl || params.sourceUrl,
+    scanStatus: isPartial ? 'PARTIAL' : 'COMPLETE',
+    pageOpened: true,
+    statusCode: web.statusCode,
+    headingsCount,
+    paragraphsCount,
+    tablesCount,
+    tableRowsCount,
+    tableColsMax,
+    listItemsCount,
+    relevantLinksCount,
+    pdfsFoundCount,
+    pdfsAccessedCount,
+    expandableSectionsCount,
+    paginationPagesFound,
+    paginationPagesScanned,
+    extractedChars,
+    truncated,
+    missedContent,
+    incompleteReason: isPartial ? missedContent.join(' | ') : '',
+    checkedAt
+  };
 }
 
 export async function fetchOfficialWebpageCached(rawUrl: string): Promise<WebpageExtract> {

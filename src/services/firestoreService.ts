@@ -18,8 +18,7 @@ import {
   type QueryDocumentSnapshot,
   type DocumentData
 } from 'firebase/firestore';
-import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
-import { db, storage, auth, handleFirestoreError, OperationType, BOOTSTRAP_ADMIN_EMAIL } from '../firebase';
+import { db, auth, handleFirestoreError, OperationType, BOOTSTRAP_ADMIN_EMAIL, BOOTSTRAP_ADMIN_UID } from '../firebase';
 import {
   CmsPost,
   PublicationStatus,
@@ -269,7 +268,10 @@ function makeDocIdFromSlug(slug: string): string {
 
 export async function checkIsMasterAdmin(uid: string, email?: string | null, emailVerified?: boolean): Promise<boolean> {
   const normalizedEmail = (email || '').trim().toLowerCase();
-  if (emailVerified && normalizedEmail && normalizedEmail === BOOTSTRAP_ADMIN_EMAIL.trim().toLowerCase()) {
+  const isBootstrapUid = uid === BOOTSTRAP_ADMIN_UID;
+  const isBootstrapVerifiedEmail =
+    Boolean(emailVerified) && normalizedEmail === BOOTSTRAP_ADMIN_EMAIL.trim().toLowerCase();
+  if (isBootstrapUid || isBootstrapVerifiedEmail) {
     try {
       const adminRef = doc(db, 'adminUsers', uid);
       const existing = await getDoc(adminRef);
@@ -987,7 +989,16 @@ function buildValidatedPostPayload(input: Partial<CmsPost>, existing?: CmsPost) 
   const officialWebsiteUrl = sanitizeOptionalUrl(input.officialWebsiteUrl);
   const officialApplicationUrl = sanitizeOptionalUrl(input.officialApplicationUrl);
   const officialPdfUrl = sanitizeOptionalUrl(input.officialPdfUrl);
-  const featuredImageUrl = sanitizeOptionalUrl(input.featuredImageUrl);
+  const rawFeatured = (input.featuredImageUrl || '').trim();
+  const featuredImageUrl = rawFeatured.startsWith('/images/') || rawFeatured.startsWith('/assets/')
+    ? sanitizeOptionalUrl(
+        `${
+          typeof window !== 'undefined' && window.location?.origin
+            ? window.location.origin
+            : 'https://ais-pre-zyxf33rmo45mhftcds7bqw-290277645816.asia-southeast1.run.app'
+        }${rawFeatured}`
+      )
+    : sanitizeOptionalUrl(rawFeatured);
 
   // Enforce strict manual verification & official source before public publishing
   if (publicationStatus === 'published') {
@@ -1153,13 +1164,53 @@ function buildValidatedPostPayload(input: Partial<CmsPost>, existing?: CmsPost) 
 }
 
 export async function createCmsPost(input: Partial<CmsPost>): Promise<string> {
+  if (typeof auth.authStateReady === 'function') {
+    await auth.authStateReady();
+  }
   const id =
     input.id && /^[a-zA-Z0-9._-]+$/.test(input.id)
       ? input.id
       : makeDocIdFromSlug(input.slug || input.titleEn || input.titleHi || 'post');
-  const payload = buildValidatedPostPayload(input);
+  const ref = doc(db, 'posts', id);
+  let existingData: CmsPost | null = null;
+  if (input.id && /^[a-zA-Z0-9._-]+$/.test(input.id)) {
+    try {
+      const existingSnap = await getDoc(ref);
+      if (existingSnap.exists()) {
+        existingData = existingSnap.data() as CmsPost;
+      }
+    } catch (readErr) {
+      // Surface real GET permission issue separately instead of mislabeling as CREATE
+      const msg = readErr instanceof Error ? readErr.message : String(readErr || '');
+      if (msg.toLowerCase().includes('permission') || msg.toLowerCase().includes('insufficient')) {
+        handleFirestoreError(readErr, OperationType.GET, `posts/${id}`);
+      }
+      throw readErr;
+    }
+  }
+
+  if (existingData) {
+    if (existingData.publicationStatus === 'published' && input.publicationStatus !== 'published') {
+      throw new Error('यह लेख पहले से प्रकाशित है; इसे ड्राफ्ट से ओवरराइट नहीं किया जा सकता।');
+    }
+    try {
+      const updatePayload = buildValidatedPostPayload(input, existingData);
+      await updateDoc(ref, updatePayload);
+      await logAdminActivity(
+        updatePayload.publicationStatus === 'published' ? 'PUBLISH_POST' : 'UPDATE_POST',
+        'post',
+        `Updated "${String(updatePayload.titleHi || updatePayload.titleEn)}" (${String(updatePayload.publicationStatus)})`,
+        id
+      );
+      return id;
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `posts/${id}`);
+    }
+  }
+
   try {
-    await setDoc(doc(db, 'posts', id), { ...payload, id });
+    const payload = buildValidatedPostPayload(input);
+    await setDoc(ref, { ...payload, id });
     await logAdminActivity(
       payload.publicationStatus === 'published' ? 'PUBLISH_POST' : input.aiGenerated ? 'AI_DRAFT_CREATED' : 'CREATE_POST',
       'post',
@@ -1173,6 +1224,9 @@ export async function createCmsPost(input: Partial<CmsPost>): Promise<string> {
 }
 
 export async function updateCmsPost(id: string, input: Partial<CmsPost>, existing: CmsPost): Promise<void> {
+  if (typeof auth.authStateReady === 'function') {
+    await auth.authStateReady();
+  }
   const payload = buildValidatedPostPayload(input, existing);
   try {
     // Omit createdBy/createdAt on update so Firestore preserves original immutable values
@@ -1406,37 +1460,12 @@ export function getSafeStorageErrorMessage(err: unknown): SafeStorageError {
   };
 }
 
-export async function uploadPostAsset(file: File, kind: 'image' | 'pdf'): Promise<string> {
-  if (!auth.currentUser) {
-    throw Object.assign(
-      new Error('Please sign in as Master Admin before uploading files.'),
-      { code: 'storage/unauthenticated' }
-    );
-  }
-
-  let contentType = file.type;
-  if (kind === 'image') {
-    contentType = resolveValidatedImageMime(file);
-  } else {
-    if (file.type !== 'application/pdf') {
-      throw new Error('Only official PDF files (application/pdf) are allowed.');
-    }
-    if (file.size > MAX_PDF_BYTES) {
-      throw new Error('PDF file size must be 10 MB or smaller.');
-    }
-  }
-
-  const safeName = (file.name || `${kind}-${Date.now()}`)
-    .replace(/[^a-zA-Z0-9._-]/g, '-')
-    .replace(/-+/g, '-')
-    .slice(0, 80);
-  const folder = kind === 'image' ? 'posts/images' : 'posts/pdfs';
-  const objectRef = ref(storage, `${folder}/${Date.now()}-${safeName}`);
-  const snapshot = await uploadBytes(objectRef, file, { contentType });
-  const downloadUrl = await getDownloadURL(snapshot.ref);
-
-  if (kind === 'image' && (!downloadUrl || !downloadUrl.startsWith('https://'))) {
-    throw new Error('अपलोड के बाद वैध HTTPS URL प्राप्त नहीं हुआ। कृपया पुनः प्रयास करें।');
-  }
-  return downloadUrl;
+export async function uploadPostAsset(_file: File, kind: 'image' | 'pdf'): Promise<string> {
+  // Firebase Starter Tier does not include Firebase Storage.
+  // Never fake an upload; direct admins to the free URL / local asset system.
+  const message =
+    kind === 'pdf'
+      ? 'Firebase Starter Tier में Storage उपलब्ध नहीं है। कृपया आधिकारिक PDF का सीधा HTTPS URL पेस्ट करें।'
+      : 'Firebase Starter Tier में Storage उपलब्ध नहीं है। कृपया HTTPS Image URL पेस्ट करें या Local Assets (/public/images/) से छवि चुनें।';
+  throw Object.assign(new Error(message), { code: 'storage/unavailable-starter-tier' });
 }

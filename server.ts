@@ -899,7 +899,8 @@ async function startServer() {
     const {
       articleUrl = '',
       preferredCategory = '',
-      extraNotes = ''
+      extraNotes = '',
+      forceRefresh = false
     } = req.body || {};
 
     const cleanUrl = typeof articleUrl === 'string' ? articleUrl.trim() : '';
@@ -911,25 +912,17 @@ async function startServer() {
       });
     }
 
-    if (!getGeminiClient()) {
-      return res.status(503).json({
-        success: false,
-        stage: 'CONFIG_CHECK',
-        errorCode: 'MISSING_API_KEY',
-        error:
-          'सर्वर पर GEMINI_API_KEY कॉन्फ़िगर नहीं है। कृपया Settings → Secrets में GEMINI_API_KEY जोड़ें और सर्वर रीस्टार्ट करें।'
-      });
-    }
-
     try {
       const article = await generateCompleteArticleFromUrl({
         articleUrl: cleanUrl,
         preferredCategory: typeof preferredCategory === 'string' ? preferredCategory.trim() : '',
-        extraNotes: typeof extraNotes === 'string' ? extraNotes : ''
+        extraNotes: typeof extraNotes === 'string' ? extraNotes : '',
+        forceRefresh: Boolean(forceRefresh)
       });
       return res.json({
         success: true,
         stage: 'ARTICLE_GENERATED',
+        fromCache: Boolean(article.fromCache),
         article
       });
     } catch (err: unknown) {

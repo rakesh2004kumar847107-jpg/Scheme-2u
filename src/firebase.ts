@@ -1,10 +1,10 @@
 import { initializeApp, getApps, getApp } from 'firebase/app';
 import { getAuth, GoogleAuthProvider } from 'firebase/auth';
 import { getFirestore, doc, getDocFromServer } from 'firebase/firestore';
-import { getStorage } from 'firebase/storage';
 import firebaseConfig from '../firebase-applet-config.json';
 
 export const BOOTSTRAP_ADMIN_EMAIL = 'rahulkumarhanumanji@gmail.com';
+export const BOOTSTRAP_ADMIN_UID = 'g96R4Llu14YkNIbZKRdxGkCXpDc2';
 
 export const isFirebaseConfigured = Boolean(
   firebaseConfig?.projectId && firebaseConfig?.apiKey && firebaseConfig?.firestoreDatabaseId
@@ -14,7 +14,6 @@ const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
 
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
-export const storage = getStorage(app);
 
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });

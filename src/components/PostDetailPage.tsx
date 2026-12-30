@@ -27,7 +27,6 @@ import {
   Loader2,
   List,
   X,
-  ZoomIn,
   Languages,
   CheckSquare,
   Square
@@ -52,89 +51,11 @@ import {
   stripRawMarkdownSymbols
 } from '../utils/markdownRenderer';
 import { PostSidebar } from './PostSidebar';
-
-const PRESENTER_PRIMARY_SRC = '/assets/aistudio/file_000000006908821183350f9a9c065704_734b3b7f.png';
-const PRESENTER_FALLBACK_SRC = '/images/scheme2u-founder.png';
-
-/**
- * Reuses the exact original Scheme 2U presenter photograph & HeroBanner visual
- * identity at the absolute top of every Post Detail Page (zero regeneration,
- * zero cropping on its native 3:2 aspect ratio, responsive mobile to desktop).
- */
-const PostPresenterBanner: React.FC<{
-  isHindi: boolean;
-  tagline?: string;
-  onBrandClick: () => void;
-}> = ({ isHindi, tagline, onBrandClick }) => {
-  const [imgSrc, setImgSrc] = useState(PRESENTER_PRIMARY_SRC);
-
-  return (
-    <section
-      aria-label="Scheme 2U Presenter Banner"
-      data-section="presenter-banner"
-      className="no-print relative w-full overflow-hidden rounded-2xl bg-gradient-to-br from-[#061433] via-[#0B235B] to-[#1740A0] text-white border border-blue-900/60"
-    >
-      <div
-        className="pointer-events-none absolute inset-0 opacity-[0.06]"
-        style={{
-          backgroundImage:
-            'linear-gradient(to right, #93C5FD 1px, transparent 1px), linear-gradient(to bottom, #93C5FD 1px, transparent 1px)',
-          backgroundSize: '36px 36px'
-        }}
-        aria-hidden="true"
-      />
-      <div
-        className="pointer-events-none absolute -top-16 -left-16 w-56 h-56 rounded-full bg-blue-400/20 blur-3xl"
-        aria-hidden="true"
-      />
-
-      <div className="relative px-4 py-4 sm:px-6 sm:py-5 lg:px-7 lg:py-5 flex flex-col sm:flex-row items-center gap-4 sm:gap-6">
-        <div className="shrink-0 w-full sm:w-[220px] md:w-[250px] lg:w-[270px] max-w-[300px] mx-auto sm:mx-0">
-          <div className="w-full aspect-[3/2] rounded-xl p-1 bg-gradient-to-br from-yellow-300 via-yellow-400 to-white/80 shadow-[0_10px_26px_-10px_rgba(2,8,23,0.65)]">
-            <div className="w-full h-full rounded-[9px] overflow-hidden border-2 border-[#0B235B] bg-[#0A1D47] flex items-center justify-center">
-              <img
-                src={imgSrc}
-                width={1536}
-                height={1024}
-                onError={() => {
-                  if (imgSrc !== PRESENTER_FALLBACK_SRC) {
-                    setImgSrc(PRESENTER_FALLBACK_SRC);
-                  }
-                }}
-                alt="Founder and Presenter of Scheme 2U"
-                referrerPolicy="no-referrer"
-                fetchPriority="high"
-                loading="eager"
-                className="w-full h-full object-contain object-center block"
-              />
-            </div>
-          </div>
-        </div>
-
-        <div className="flex-1 min-w-0 text-center sm:text-left space-y-1.5">
-          <button
-            type="button"
-            onClick={onBrandClick}
-            className="text-2xl sm:text-[26px] lg:text-3xl font-extrabold tracking-tight text-white leading-none cursor-pointer hover:opacity-95 transition-opacity"
-          >
-            SCHEME <span className="text-yellow-400">2U</span>
-          </button>
-          <p className="text-xs sm:text-[13px] font-semibold text-yellow-300 break-words">
-            Sarkari Yojana, Sarkari Update · {tagline || 'Bihar First - All India Second'}
-          </p>
-          <p className="text-xs sm:text-[13px] text-blue-100/95 leading-relaxed max-w-2xl mx-auto sm:mx-0 break-words">
-            {isHindi
-              ? 'बिहार और भारत की सरकारी भर्तियों, छात्रवृत्ति, योजना, एडमिट कार्ड, रिजल्ट और ऑनलाइन सेवाओं की आधिकारिक स्रोत आधारित सरल जानकारी।'
-              : 'Source-checked updates for Bihar & All-India Government Jobs, Scholarships, Schemes, Admit Cards, Results & Online Services.'}
-          </p>
-          <p className="text-[11px] font-medium text-yellow-200/90 pt-0.5">
-            {isHindi ? 'संस्थापक एवं प्रस्तुतकर्ता · @Scheme2U' : 'Founder & Presenter · @Scheme2U'}
-          </p>
-        </div>
-      </div>
-    </section>
-  );
-};
+import {
+  Scheme2uPresenterBanner,
+  SCHEME2U_DESIGN
+} from './Scheme2uArticleTemplate';
+import { doesBannerMatchTopic, isPresenterAssetUrl } from '../utils/localAssets';
 
 const RelatedPostThumbnail: React.FC<{
   src?: string;
@@ -517,8 +438,21 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
   const hasWebsiteUrl = isSafeHttpUrl(post.officialWebsiteUrl);
   const hasOfficialSourceUrl = isSafeHttpUrl(post.officialSourceUrl);
   const hasFeaturedImage = isSafeHttpUrl(post.featuredImageUrl) && !featuredImgFailed;
-  const isComposited16by9Banner =
+  const bannerTopicCheck = hasFeaturedImage
+    ? doesBannerMatchTopic(
+        post.featuredImageUrl,
+        `${post.titleHi || ''} ${post.titleEn || ''}`,
+        post.category,
+        post.slug
+      )
+    : { matches: false, isPresenterPhoto: false, isPreMadeEditorial: false };
+  const isVerifiedCustomTopicBanner =
     hasFeaturedImage &&
+    bannerTopicCheck.matches &&
+    !isPresenterAssetUrl(post.featuredImageUrl) &&
+    !bannerTopicCheck.isPresenterPhoto;
+  const isComposited16by9Banner =
+    isVerifiedCustomTopicBanner &&
     typeof post.bannerWidth === 'number' &&
     typeof post.bannerHeight === 'number' &&
     post.bannerWidth > 0 &&
@@ -588,96 +522,90 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
   const whatsappUrl = isSafeHttpUrl(siteSettings.whatsappUrl)
     ? siteSettings.whatsappUrl
     : SOCIAL_LINKS.whatsapp.url;
+  const instagramUrl = isSafeHttpUrl(siteSettings.instagramUrl)
+    ? siteSettings.instagramUrl
+    : SOCIAL_LINKS.instagram.url;
+  const contactEmail = (siteSettings.contactEmail || 'schemeofficialinfo@gmail.com').trim();
+  const extraSourceUrls = (post.sourceUrls || []).filter(
+    (u) =>
+      isSafeHttpUrl(u) &&
+      u !== post.officialApplicationUrl &&
+      u !== post.officialPdfUrl &&
+      u !== post.officialWebsiteUrl &&
+      u !== post.officialSourceUrl
+  ).slice(0, 3);
 
   return (
     <div className="max-w-[1400px] mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6 space-y-5">
-      {/* 1. TOP BANNER: Show 16:9 composited featured banner at very top (no duplicate), or existing Presenter Banner */}
-      {isComposited16by9Banner ? (
-        <figure className="no-print space-y-2">
-          <button
-            type="button"
-            onClick={() => setShowImageZoom(true)}
-            className="group relative w-full aspect-video rounded-2xl border border-blue-900/40 bg-[#061433] overflow-hidden block shadow-md cursor-zoom-in"
-            aria-label={isHindi ? 'बैनर बड़ा करके देखें' : 'Zoom featured banner'}
-          >
-            <img
-              src={post.featuredImageUrl}
-              width={post.bannerWidth}
-              height={post.bannerHeight}
-              alt={post.imageAltText || title}
-              loading="eager"
-              fetchPriority="high"
-              decoding="async"
-              referrerPolicy="no-referrer"
-              onError={() => setFeaturedImgFailed(true)}
-              className="w-full h-full object-cover object-top block"
-            />
-            <span className="no-print opacity-0 group-hover:opacity-100 transition-opacity absolute bottom-3 right-3 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-950/80 text-white text-[11px] font-semibold">
-              <ZoomIn className="w-3.5 h-3.5" />
-              <span>{isHindi ? 'ज़ूम' : 'Zoom'}</span>
-            </span>
-          </button>
-          {post.imageAltText?.trim() && (
-            <figcaption className="text-xs text-slate-500 dark:text-slate-400 text-center">
-              {post.imageAltText}
-            </figcaption>
-          )}
-        </figure>
-      ) : (
-        <PostPresenterBanner
-          isHindi={isHindi}
-          tagline={siteSettings.tagline}
-          onBrandClick={navigateToHome}
-        />
-      )}
+      {/* 1. PERMANENT PRESENTER BANNER (Topic-exact; rejects mismatched editorial JPGs & preserves original presenter photo ratio) */}
+      <Scheme2uPresenterBanner
+        title={post.bannerHeadlineHi?.trim() || title}
+        badgeLabel={isHindi ? profile.badgeHi : profile.badgeEn}
+        subline={
+          orgName
+            ? `${orgName} · ${isHindi ? 'पात्रता • तिथियाँ • आधिकारिक लिंक' : 'Eligibility • Dates • Official Links'}`
+            : undefined
+        }
+        isHindi={isHindi}
+        tagline={siteSettings.tagline}
+        verifiedTopicBannerUrl={isComposited16by9Banner ? post.featuredImageUrl : undefined}
+        bannerWidth={post.bannerWidth || 1280}
+        bannerHeight={post.bannerHeight || 720}
+        imageAltText={post.imageAltText}
+        onBrandClick={navigateToHome}
+        onZoom={isComposited16by9Banner ? () => setShowImageZoom(true) : undefined}
+        onBannerError={() => setFeaturedImgFailed(true)}
+      />
 
       {/* Main 70 / 30 Desktop Split (Article first on mobile, Sidebar below) */}
       <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,7fr)_minmax(290px,3fr)] xl:grid-cols-[minmax(0,70%)_minmax(0,30%)] gap-6 lg:gap-7 items-start">
         {/* LEFT: Main Article Column (~70%) */}
-        <article className="print-article min-w-0 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-6 lg:p-8 space-y-6">
+        <article
+          data-article-theme="permanent-light"
+          className="print-article min-w-0 bg-white text-black border border-[#CBD5E1] rounded-2xl p-4 sm:p-6 lg:p-8 space-y-6 shadow-xs"
+        >
           {/* Breadcrumb */}
           <nav
             aria-label="Breadcrumb"
-            className="no-print flex flex-wrap items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400"
+            className="no-print flex flex-wrap items-center gap-1.5 text-xs text-[#374151]"
           >
             <button
               type="button"
               onClick={navigateToHome}
-              className="hover:text-[#0B235B] dark:hover:text-yellow-300 font-semibold cursor-pointer"
+              className="hover:text-[#0B235B] font-semibold cursor-pointer"
             >
               {isHindi ? 'होम' : 'Home'}
             </button>
-            <ChevronRight className="w-3.5 h-3.5 shrink-0" />
+            <ChevronRight className="w-3.5 h-3.5 shrink-0 text-[#374151]" />
             <button
               type="button"
               onClick={() => navigateToCategory(post.category)}
-              className="hover:text-[#0B235B] dark:hover:text-yellow-300 font-semibold cursor-pointer"
+              className="hover:text-[#0B235B] font-semibold cursor-pointer"
             >
               {isHindi ? categoryInfo?.labelHi || post.category : categoryInfo?.labelEn || post.category}
             </button>
-            <ChevronRight className="w-3.5 h-3.5 shrink-0" />
-            <span className="text-slate-700 dark:text-slate-300 font-medium line-clamp-1 max-w-[260px] sm:max-w-[420px]">
+            <ChevronRight className="w-3.5 h-3.5 shrink-0 text-[#374151]" />
+            <span className="text-black font-medium line-clamp-1 max-w-[260px] sm:max-w-[420px]">
               {title}
             </span>
           </nav>
 
-          {/* 2. Post Meta, Title, Reading Time, Author & Actions */}
-          <header className="space-y-3.5 border-b border-slate-200 dark:border-slate-800 pb-5">
-            {/* Clean unboxed metadata strip (zero-pill discipline) */}
-            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs font-semibold text-slate-600 dark:text-slate-400">
+          {/* 2. Article Title & Meta */}
+          <header className="space-y-3.5 border-b-2 border-[#E2E8F0] pb-5">
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs font-semibold text-[#374151]">
               <button
                 type="button"
                 onClick={() => navigateToCategory(post.category)}
-                className="text-[#0B235B] dark:text-yellow-300 font-extrabold hover:underline cursor-pointer"
+                className="text-[#0B235B] font-extrabold hover:underline cursor-pointer"
               >
                 {isHindi ? profile.badgeHi : profile.badgeEn}
               </button>
               <span aria-hidden="true">·</span>
-              <span>{post.stateScope || 'Bihar'}</span>
+              <span className="text-[#374151]">{post.stateScope || 'Bihar'}</span>
               {isVerifiedPost && (
                 <>
                   <span aria-hidden="true">·</span>
-                  <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-bold">
+                  <span className="inline-flex items-center gap-1 text-emerald-700 font-bold">
                     <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
                     <span>{isHindi ? 'आधिकारिक स्रोत सत्यापित' : 'Verified Source'}</span>
                   </span>
@@ -686,7 +614,7 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
               {dateInfo.badge === 'NEW' && (
                 <>
                   <span aria-hidden="true">·</span>
-                  <span className="text-red-600 dark:text-red-400 font-extrabold uppercase tracking-wide">
+                  <span className="px-1.5 py-0.5 rounded bg-[#FACC15] text-[#071535] font-extrabold uppercase tracking-wide text-[10px]">
                     {isHindi ? 'नया अपडेट' : 'NEW'}
                   </span>
                 </>
@@ -694,20 +622,20 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
               {dateInfo.badge === 'UPDATED' && (
                 <>
                   <span aria-hidden="true">·</span>
-                  <span className="text-amber-700 dark:text-yellow-400 font-extrabold uppercase tracking-wide">
+                  <span className="px-1.5 py-0.5 rounded bg-[#FACC15] text-[#071535] font-extrabold uppercase tracking-wide text-[10px]">
                     {isHindi ? 'अपडेटेड' : 'UPDATED'}
                   </span>
                 </>
               )}
             </div>
 
-            <h1 className="text-[22px] sm:text-[28px] lg:text-[32px] font-extrabold text-slate-900 dark:text-white leading-[1.3] [text-wrap:balance] break-words">
+            <h1 className="text-[22px] sm:text-[28px] lg:text-[32px] font-extrabold text-[#0B235B] leading-[1.3] [text-wrap:balance] break-words">
               {title}
             </h1>
 
             <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-slate-600 dark:text-slate-400 tabular-nums">
-                <span className="font-semibold text-slate-800 dark:text-slate-200">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-[#374151] tabular-nums">
+                <span className="font-semibold text-black">
                   {post.author?.trim()
                     ? isHindi
                       ? `लेखक: ${post.author}`
@@ -718,14 +646,14 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
                 </span>
                 {dateInfo.hasPublishedDate && (
                   <span className="inline-flex items-center gap-1">
-                    <Calendar className="w-3.5 h-3.5 text-slate-400" />
+                    <Calendar className="w-3.5 h-3.5 text-[#0B235B]" />
                     <span>
                       {isHindi ? 'प्रकाशन:' : 'Published:'} {dateInfo.publishedDate}
                     </span>
                   </span>
                 )}
                 {dateInfo.hasDistinctUpdatedDate && (
-                  <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-semibold">
+                  <span className="inline-flex items-center gap-1 text-emerald-700 font-semibold">
                     <Clock className="w-3.5 h-3.5" />
                     <span>
                       {isHindi ? 'अपडेट:' : 'Updated:'} {dateInfo.updatedDate}
@@ -734,14 +662,14 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
                 )}
                 {verifiedDateStr && (
                   <span className="inline-flex items-center gap-1">
-                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-700" />
                     <span>
                       {isHindi ? 'जाँच तिथि:' : 'Checked:'} {verifiedDateStr}
                     </span>
                   </span>
                 )}
                 <span className="inline-flex items-center gap-1">
-                  <Clock className="w-3.5 h-3.5 text-slate-400" />
+                  <Clock className="w-3.5 h-3.5 text-[#0B235B]" />
                   <span>
                     {readingMinutes} {isHindi ? 'मिनट पढ़ें' : 'min read'}
                   </span>
@@ -754,7 +682,7 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
                   <button
                     type="button"
                     onClick={toggleLanguage}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-xs font-bold text-[#0B235B] dark:text-yellow-300 cursor-pointer"
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#CBD5E1] bg-[#F8FAFC] hover:bg-[#EFF6FF] text-xs font-bold text-[#0B235B] cursor-pointer"
                   >
                     <Languages className="w-3.5 h-3.5" />
                     <span>{isHindi ? 'English में पढ़ें' : 'हिंदी में पढ़ें'}</span>
@@ -763,93 +691,63 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
                 <button
                   type="button"
                   onClick={handleShare}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 cursor-pointer"
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#CBD5E1] bg-[#F8FAFC] hover:bg-[#EFF6FF] text-xs font-bold text-black cursor-pointer"
                 >
-                  <Share2 className="w-3.5 h-3.5" />
+                  <Share2 className="w-3.5 h-3.5 text-[#0B235B]" />
                   <span className="hidden sm:inline">{isHindi ? 'शेयर' : 'Share'}</span>
                 </button>
               </div>
             </div>
           </header>
 
-          {/* 3. Featured Image (skip when already shown as top 16:9 hero banner) */}
-          {hasFeaturedImage && !isComposited16by9Banner && (
-            <figure className="space-y-2">
-              <button
-                type="button"
-                onClick={() => setShowImageZoom(true)}
-                className="group relative w-full aspect-video rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 overflow-hidden block cursor-zoom-in"
-                aria-label={isHindi ? 'तस्वीर बड़ी करके देखें' : 'Zoom featured image'}
-              >
-                <img
-                  src={post.featuredImageUrl}
-                  alt={post.imageAltText || title}
-                  loading="eager"
-                  decoding="async"
-                  referrerPolicy="no-referrer"
-                  onError={() => setFeaturedImgFailed(true)}
-                  className="w-full h-full object-contain block mx-auto"
-                />
-                <span className="no-print opacity-0 group-hover:opacity-100 transition-opacity absolute bottom-3 right-3 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-950/80 text-white text-[11px] font-semibold">
-                  <ZoomIn className="w-3.5 h-3.5" />
-                  <span>{isHindi ? 'ज़ूम' : 'Zoom'}</span>
-                </span>
-              </button>
-              {post.imageAltText?.trim() && (
-                <figcaption className="text-xs text-slate-500 dark:text-slate-400 text-center">
-                  {post.imageAltText}
-                </figcaption>
-              )}
-            </figure>
-          )}
-
-          {/* 4. Important Update / Introduction */}
+          {/* 3. Short Introduction */}
           {summary && (
-            <div className="p-4 sm:p-5 rounded-xl bg-blue-50/65 dark:bg-blue-950/30 border border-blue-200/80 dark:border-blue-900/70 space-y-1.5">
-              <p className="text-xs font-extrabold text-[#0B235B] dark:text-yellow-300 uppercase tracking-wide flex items-center gap-1.5">
+            <div data-section="short-introduction" className={SCHEME2U_DESIGN.introBox}>
+              <p className="text-xs font-extrabold text-[#0B235B] uppercase tracking-wide flex items-center gap-1.5">
                 <Info className="w-4 h-4 shrink-0" />
-                <span>{isHindi ? 'मुख्य अपडेट / संक्षिप्त परिचय' : 'Main Update & Overview'}</span>
+                <span>{isHindi ? 'संक्षिप्त परिचय (Short Introduction)' : 'Short Introduction'}</span>
               </p>
-              <div className="text-[15.5px] sm:text-[16.5px] text-slate-800 dark:text-slate-200 leading-[1.85] break-words">
+              <div className={SCHEME2U_DESIGN.paragraphText}>
                 <RichMarkdownArticle content={summary} />
               </div>
             </div>
           )}
 
-          {/* 5. Quick Summary / Highlights Grid */}
+          {/* 4. Important Information */}
           {summaryHighlights.length > 0 && (
             <section
-              aria-label={isHindi ? 'मुख्य सारांश' : 'Quick Summary'}
-              className="rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden"
+              data-section="important-information"
+              aria-label={isHindi ? 'महत्वपूर्ण जानकारी' : 'Important Information'}
+              className={SCHEME2U_DESIGN.card}
             >
-              <div className="px-4 py-2.5 bg-[#0B235B] text-white text-xs sm:text-sm font-extrabold flex items-center justify-between gap-2">
+              <div className={SCHEME2U_DESIGN.navyHeaderBar}>
                 <span className="flex items-center gap-2">
-                  <Building2 className="w-4 h-4 text-yellow-400 shrink-0" />
-                  <span>{isHindi ? 'एक नज़र में महत्वपूर्ण जानकारी' : 'Quick Summary at a Glance'}</span>
+                  <Building2 className="w-4 h-4 text-[#FACC15] shrink-0" />
+                  <span>{isHindi ? 'महत्वपूर्ण जानकारी (Important Information)' : 'Important Information'}</span>
                 </span>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:gap-px bg-slate-200/70 dark:bg-slate-800 tabular-nums">
+              <div className="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:gap-px bg-[#E2E8F0] tabular-nums">
                 {summaryHighlights.map((item, idx) => (
                   <div
                     key={idx}
                     className={`p-3.5 ${
                       item.urgent
-                        ? 'bg-red-50/65 dark:bg-red-950/25'
+                        ? 'bg-[#FACC15]/18 border-l-4 border-[#FACC15]'
                         : item.highlight
-                        ? 'bg-blue-50/55 dark:bg-blue-950/25'
-                        : 'bg-white dark:bg-slate-900'
+                        ? 'bg-[#EFF6FF]'
+                        : 'bg-white'
                     }`}
                   >
-                    <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                    <p className="text-[11px] font-bold text-[#374151]">
                       {item.label}
                     </p>
                     <p
                       className={`mt-1 text-sm font-extrabold break-words ${
                         item.urgent
-                          ? 'text-red-700 dark:text-red-300'
+                          ? 'text-[#071535]'
                           : item.highlight
-                          ? 'text-[#0B235B] dark:text-yellow-300'
-                          : 'text-slate-900 dark:text-white'
+                          ? 'text-[#0B235B]'
+                          : 'text-black'
                       }`}
                     >
                       {item.value}
@@ -860,16 +758,16 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
             </section>
           )}
 
-          {/* 6. Interactive Table of Contents */}
+          {/* 5. Complete Detailed Article (TOC + Body + Dates + Eligibility/Fee + Selection + Documents + Process + Instructions) */}
           {tocItems.length >= 2 && (
             <nav
               aria-label={isHindi ? 'विषय सूची' : 'Table of contents'}
-              className="no-print rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-800/50 overflow-hidden"
+              className="no-print rounded-xl border border-[#CBD5E1] bg-[#EFF6FF] overflow-hidden"
             >
               <button
                 type="button"
                 onClick={() => setTocOpen((o) => !o)}
-                className="w-full px-4 py-3 flex items-center justify-between gap-2 text-left text-xs sm:text-sm font-extrabold text-[#0B235B] dark:text-yellow-300 cursor-pointer"
+                className="w-full px-4 py-3 flex items-center justify-between gap-2 text-left text-xs sm:text-sm font-extrabold text-[#0B235B] cursor-pointer"
                 aria-expanded={tocOpen}
               >
                 <span className="flex items-center gap-2">
@@ -881,14 +779,14 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
                 />
               </button>
               {tocOpen && (
-                <ol className="px-4 pb-3.5 pt-1 space-y-2 text-[13px] sm:text-sm border-t border-slate-200/70 dark:border-slate-700/70">
+                <ol className="px-4 pb-3.5 pt-1 space-y-2 text-[13px] sm:text-sm border-t border-[#CBD5E1] bg-white">
                   {tocItems.map((item, idx) => (
                     <li key={item.id} className="pt-1.5">
                       <a
                         href={`#${item.id}`}
-                        className="flex items-start gap-2 text-slate-700 dark:text-slate-200 hover:text-[#0B235B] dark:hover:text-yellow-300 font-semibold leading-snug"
+                        className="flex items-start gap-2 text-black hover:text-[#0B235B] font-semibold leading-snug"
                       >
-                        <span className="text-slate-400 dark:text-slate-500 tabular-nums shrink-0">
+                        <span className="text-[#0B235B] font-bold tabular-nums shrink-0">
                           {idx + 1}.
                         </span>
                         <span className="break-words">{item.text}</span>
@@ -900,34 +798,34 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
             </nav>
           )}
 
-          {/* 7. Full Article Body (Rich Markdown) */}
+          {/* 6a. Full Article Body (Rich Markdown) */}
           {bodyContent.trim() && (
-            <section className="space-y-2">
+            <section data-section="detailed-article" className="space-y-2 text-black">
               <RichMarkdownArticle content={bodyContent} />
             </section>
           )}
 
-          {/* 8. Important Dates — Vertical list on mobile, responsive table on sm+ */}
+          {/* 6b. Important Dates — Vertical list on mobile, responsive table on sm+ */}
           {validDates.length > 0 && (
             <section id="sec-important-dates" className="scroll-mt-24 space-y-3">
-              <h2 className="text-lg sm:text-xl font-extrabold text-[#0B235B] dark:text-yellow-300 flex items-center gap-2 pb-2 border-b border-slate-200 dark:border-slate-800">
+              <h2 className={SCHEME2U_DESIGN.sectionTitle}>
                 <Calendar className="w-5 h-5 shrink-0" />
                 <span>{isHindi ? 'महत्वपूर्ण तिथियाँ (Important Dates)' : 'Important Dates'}</span>
               </h2>
-              <ul className="sm:hidden divide-y divide-slate-200 dark:divide-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 overflow-hidden tabular-nums">
+              <ul className="sm:hidden divide-y divide-[#E2E8F0] rounded-xl border border-[#CBD5E1] overflow-hidden tabular-nums bg-white">
                 {validDates.map((d, idx) => (
                   <li
                     key={idx}
                     className={`p-3.5 space-y-0.5 ${
                       d.urgent
-                        ? 'bg-red-50/70 dark:bg-red-950/25'
-                        : 'bg-white dark:bg-slate-900'
+                        ? 'bg-[#FACC15]/18 border-l-4 border-[#FACC15]'
+                        : 'bg-white'
                     }`}
                   >
-                    <p className="text-xs font-bold text-slate-500 dark:text-slate-400">{d.label}</p>
+                    <p className="text-xs font-bold text-[#374151]">{d.label}</p>
                     <p
                       className={`text-sm font-extrabold break-words ${
-                        d.urgent ? 'text-red-700 dark:text-red-300' : 'text-slate-900 dark:text-white'
+                        d.urgent ? 'text-[#071535]' : 'text-black'
                       }`}
                     >
                       {d.value}
@@ -935,10 +833,10 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
                   </li>
                 ))}
               </ul>
-              <div className="hidden sm:block w-full overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-700">
+              <div className="hidden sm:block w-full overflow-x-auto rounded-xl border border-[#CBD5E1] bg-white">
                 <table className="w-full min-w-[340px] text-left text-xs sm:text-sm tabular-nums border-collapse">
                   <thead>
-                    <tr className="bg-slate-100 dark:bg-slate-800 text-[#0B235B] dark:text-yellow-300 border-b border-slate-200 dark:border-slate-700">
+                    <tr className={SCHEME2U_DESIGN.tableHeaderRow}>
                       <th className="px-4 py-2.5 font-extrabold">
                         {isHindi ? 'कार्यक्रम / चरण' : 'Event / Stage'}
                       </th>
@@ -947,26 +845,24 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
                       </th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800">
+                  <tbody className="divide-y divide-[#E2E8F0]">
                     {validDates.map((d, idx) => (
                       <tr
                         key={idx}
                         className={
                           d.urgent
-                            ? 'bg-red-50/60 dark:bg-red-950/20'
+                            ? 'bg-[#FACC15]/18'
                             : idx % 2 === 1
-                            ? 'bg-slate-50/60 dark:bg-slate-900/50'
-                            : 'bg-white dark:bg-slate-900'
+                            ? 'bg-[#F8FAFC]'
+                            : 'bg-white'
                         }
                       >
-                        <td className="px-4 py-2.5 font-semibold text-slate-700 dark:text-slate-300">
+                        <td className="px-4 py-2.5 font-semibold text-[#374151]">
                           {d.label}
                         </td>
                         <td
                           className={`px-4 py-2.5 font-extrabold ${
-                            d.urgent
-                              ? 'text-red-700 dark:text-red-300'
-                              : 'text-slate-900 dark:text-white'
+                            d.urgent ? 'text-[#071535]' : 'text-black'
                           }`}
                         >
                           {d.value}
@@ -979,24 +875,24 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
             </section>
           )}
 
-          {/* 9. Eligibility, Age Limit & Application Fee */}
+          {/* 6c. Eligibility, Age Limit & Application Fee */}
           {(hasEligibility || hasAgeLimit || hasFee) && (
             <section id="sec-eligibility" className="scroll-mt-24 space-y-4">
-              <h2 className="text-lg sm:text-xl font-extrabold text-[#0B235B] dark:text-yellow-300 flex items-center gap-2 pb-2 border-b border-slate-200 dark:border-slate-800">
+              <h2 className={SCHEME2U_DESIGN.sectionTitle}>
                 <GraduationCap className="w-5 h-5 shrink-0" />
                 <span>{isHindi ? 'पात्रता, आयु सीमा एवं आवेदन शुल्क' : 'Eligibility, Age Limit & Fee'}</span>
               </h2>
               <div className="space-y-4">
                 {hasEligibility && (
-                  <div className="p-4 sm:p-5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-2.5">
-                    <h3 className="text-sm font-extrabold text-slate-900 dark:text-white flex items-center gap-1.5">
-                      <GraduationCap className="w-4 h-4 text-[#0B235B] dark:text-yellow-400" />
+                  <div className="p-4 sm:p-5 rounded-xl bg-[#F8FAFC] border border-[#CBD5E1] space-y-2.5">
+                    <h3 className="text-sm font-extrabold text-[#0B235B] flex items-center gap-1.5">
+                      <GraduationCap className="w-4 h-4 text-[#0B235B]" />
                       <span>{isHindi ? profile.fields.eligibility.labelHi : profile.fields.eligibility.labelEn}</span>
                     </h3>
-                    <ol className="space-y-2 text-sm text-slate-700 dark:text-slate-200 leading-relaxed">
+                    <ol className="space-y-2 text-sm text-black leading-relaxed">
                       {parseTextLines(post.eligibility).map((line, i) => (
                         <li key={i} className="flex items-start gap-2.5 break-words">
-                          <span className="w-5 h-5 rounded-md bg-[#0B235B]/10 dark:bg-yellow-400/15 text-[#0B235B] dark:text-yellow-300 text-xs font-extrabold flex items-center justify-center shrink-0 tabular-nums mt-0.5">
+                          <span className="w-5 h-5 rounded-md bg-[#0B235B] text-[#FACC15] text-xs font-extrabold flex items-center justify-center shrink-0 tabular-nums mt-0.5">
                             {i + 1}
                           </span>
                           <span>{renderInlineFormatted(line)}</span>
@@ -1007,19 +903,19 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
                 )}
 
                 {hasAgeLimit && (
-                  <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-2">
-                    <h3 className="text-sm font-extrabold text-slate-900 dark:text-white flex items-center gap-1.5">
-                      <Users className="w-4 h-4 text-[#0B235B] dark:text-yellow-400" />
+                  <div className="p-4 rounded-xl bg-[#F8FAFC] border border-[#CBD5E1] space-y-2">
+                    <h3 className="text-sm font-extrabold text-[#0B235B] flex items-center gap-1.5">
+                      <Users className="w-4 h-4 text-[#0B235B]" />
                       <span>{isHindi ? profile.fields.ageLimit.labelHi : profile.fields.ageLimit.labelEn}</span>
                     </h3>
-                    <ul className="space-y-1.5 text-sm text-slate-700 dark:text-slate-200 leading-relaxed tabular-nums">
+                    <ul className="space-y-1.5 text-sm text-black leading-relaxed tabular-nums">
                       {(post.ageLimit || '')
                         .split(/\r?\n|;|•/)
                         .map((l) => l.replace(/^[-*•]\s*/, '').trim())
                         .filter(Boolean)
                         .map((line, i) => (
                           <li key={i} className="flex items-start gap-2 break-words">
-                            <span className="w-1.5 h-1.5 rounded-full bg-[#0B235B] dark:bg-yellow-400 shrink-0 mt-2" />
+                            <span className="w-1.5 h-1.5 rounded-full bg-[#0B235B] shrink-0 mt-2" />
                             <span>{renderInlineFormatted(line)}</span>
                           </li>
                         ))}
@@ -1028,19 +924,19 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
                 )}
 
                 {hasFee && (
-                  <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-2">
-                    <h3 className="text-sm font-extrabold text-slate-900 dark:text-white flex items-center gap-1.5">
-                      <CreditCard className="w-4 h-4 text-[#0B235B] dark:text-yellow-400" />
+                  <div className="p-4 rounded-xl bg-[#F8FAFC] border border-[#CBD5E1] space-y-2">
+                    <h3 className="text-sm font-extrabold text-[#0B235B] flex items-center gap-1.5">
+                      <CreditCard className="w-4 h-4 text-[#0B235B]" />
                       <span>{isHindi ? profile.fields.applicationFee.labelHi : profile.fields.applicationFee.labelEn}</span>
                     </h3>
-                    <ul className="space-y-1.5 text-sm text-slate-700 dark:text-slate-200 leading-relaxed tabular-nums">
+                    <ul className="space-y-1.5 text-sm text-black leading-relaxed tabular-nums">
                       {(post.applicationFee || '')
                         .split(/\r?\n|;|•/)
                         .map((l) => l.replace(/^[-*•]\s*/, '').trim())
                         .filter(Boolean)
                         .map((line, i) => (
                           <li key={i} className="flex items-start gap-2 break-words">
-                            <span className="w-1.5 h-1.5 rounded-full bg-[#0B235B] dark:bg-yellow-400 shrink-0 mt-2" />
+                            <span className="w-1.5 h-1.5 rounded-full bg-[#0B235B] shrink-0 mt-2" />
                             <span>{renderInlineFormatted(line)}</span>
                           </li>
                         ))}
@@ -1051,10 +947,10 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
             </section>
           )}
 
-          {/* 10. Selection / Verification / Payment Process */}
+          {/* 6d. Selection / Verification / Payment Process */}
           {hasSelection && (
             <section className="space-y-2.5">
-              <h2 className="text-lg sm:text-xl font-extrabold text-[#0B235B] dark:text-yellow-300 flex items-center gap-2 pb-2 border-b border-slate-200 dark:border-slate-800">
+              <h2 className={SCHEME2U_DESIGN.sectionTitle}>
                 <ShieldCheck className="w-5 h-5 shrink-0" />
                 <span>
                   {isHindi ? profile.fields.selectionProcess.labelHi : profile.fields.selectionProcess.labelEn}
@@ -1064,19 +960,19 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
             </section>
           )}
 
-          {/* 11. Interactive Documents Checklist */}
+          {/* 6e. Interactive Documents Checklist */}
           {docItems.length > 0 && (
             <section id="sec-documents" className="scroll-mt-24 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-200 dark:border-slate-800">
-                <h2 className="text-lg sm:text-xl font-extrabold text-[#0B235B] dark:text-yellow-300 flex items-center gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b-2 border-[#E2E8F0]">
+                <h2 className="text-lg sm:text-xl font-extrabold text-[#0B235B] flex items-center gap-2">
                   <FileText className="w-5 h-5 shrink-0" />
                   <span>{isHindi ? 'आवश्यक दस्तावेज़ चेकलिस्ट' : 'Required Documents Checklist'}</span>
                 </h2>
-                <span className="no-print text-xs font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">
+                <span className="no-print text-xs font-bold text-emerald-700 tabular-nums">
                   {checkedCount}/{docItems.length} {isHindi ? 'तैयार' : 'ready'}
                 </span>
               </div>
-              <p className="no-print text-xs text-slate-500 dark:text-slate-400">
+              <p className="no-print text-xs text-[#374151]">
                 {isHindi
                   ? 'आवेदन करने से पहले अपने तैयार दस्तावेज़ों पर टिक लगाकर जांच लें।'
                   : 'Tap each document below to check off what you already have ready.'}
@@ -1093,16 +989,16 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
                         }
                         className={`w-full min-h-[44px] flex items-start gap-2.5 p-3 rounded-xl border text-left text-sm transition-colors cursor-pointer ${
                           isChecked
-                            ? 'bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-300 dark:border-emerald-800 text-emerald-950 dark:text-emerald-200'
-                            : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 hover:border-[#0B235B] dark:hover:border-yellow-400'
+                            ? 'bg-emerald-50 border-emerald-300 text-black'
+                            : 'bg-[#F8FAFC] border-[#CBD5E1] text-black hover:border-[#0B235B]'
                         }`}
                       >
                         {isChecked ? (
-                          <CheckSquare className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                          <CheckSquare className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
                         ) : (
-                          <Square className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
+                          <Square className="w-4 h-4 text-[#374151] shrink-0 mt-0.5" />
                         )}
-                        <span className={`break-words ${isChecked ? 'line-through opacity-85' : ''}`}>
+                        <span className={`break-words ${isChecked ? 'line-through opacity-80' : ''}`}>
                           {doc}
                         </span>
                       </button>
@@ -1113,10 +1009,10 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
             </section>
           )}
 
-          {/* 12. Detailed Vertical Step-by-Step Application Process */}
+          {/* 6f. Detailed Vertical Step-by-Step Application Process */}
           {applySteps.length > 0 && (
             <section id="sec-how-to-apply" className="scroll-mt-24 space-y-3.5">
-              <h2 className="text-lg sm:text-xl font-extrabold text-[#0B235B] dark:text-yellow-300 flex items-center gap-2 pb-2 border-b border-slate-200 dark:border-slate-800">
+              <h2 className={SCHEME2U_DESIGN.sectionTitle}>
                 <ListChecks className="w-5 h-5 shrink-0" />
                 <span>{isHindi ? profile.fields.howToApply.labelHi : profile.fields.howToApply.labelEn}</span>
               </h2>
@@ -1124,18 +1020,18 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
                 {applySteps.map((step) => (
                   <li
                     key={step.stepNumber}
-                    className="rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/90 dark:border-slate-700 p-4 space-y-2"
+                    className="rounded-xl bg-[#F8FAFC] border border-[#CBD5E1] p-4 space-y-2"
                   >
                     <div className="flex items-start gap-3">
-                      <span className="px-2.5 py-1 rounded-lg bg-[#0B235B] text-yellow-400 text-xs font-extrabold shrink-0 tabular-nums">
+                      <span className="px-2.5 py-1 rounded-lg bg-[#0B235B] text-[#FACC15] text-xs font-extrabold shrink-0 tabular-nums">
                         Step {step.stepNumber}
                       </span>
-                      <h3 className="text-sm sm:text-[15.5px] font-extrabold text-slate-900 dark:text-white leading-snug break-words">
+                      <h3 className="text-sm sm:text-[15.5px] font-extrabold text-[#0B235B] leading-snug break-words">
                         {renderInlineFormatted(step.title)}
                       </h3>
                     </div>
                     {step.details.length > 0 && (
-                      <ul className="list-disc pl-6 sm:pl-12 space-y-1.5 text-sm text-slate-700 dark:text-slate-200 leading-relaxed break-words marker:text-[#0B235B] dark:marker:text-yellow-400">
+                      <ul className="list-disc pl-6 sm:pl-12 space-y-1.5 text-sm text-black leading-relaxed break-words marker:text-[#0B235B]">
                         {step.details.map((detail, di) => (
                           <li key={di}>{renderInlineFormatted(detail)}</li>
                         ))}
@@ -1147,22 +1043,36 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
             </section>
           )}
 
-          {/* 13. Official Links & Notification PDF (with inline Preview option) */}
-          {(hasApplyUrl || hasPdfUrl || hasWebsiteUrl || hasOfficialSourceUrl) && (
+          {/* 6g. Important Instructions (inside Complete Detailed Article, before Important Links) */}
+          {hasInstructions && (
+            <section className="p-4 sm:p-5 rounded-xl bg-[#FACC15]/15 border border-[#FACC15] space-y-2">
+              <h2 className="text-sm sm:text-base font-extrabold text-[#071535] flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 text-[#0B235B] shrink-0" />
+                <span>{isHindi ? 'महत्वपूर्ण निर्देश (Important Instructions)' : 'Important Instructions'}</span>
+              </h2>
+              <div className="text-sm text-black leading-[1.75] break-words">
+                <RichMarkdownArticle content={post.importantInstructions || ''} />
+              </div>
+            </section>
+          )}
+
+          {/* 7. Important Links & Notification PDF (ALWAYS immediately above FAQs) */}
+          {(hasApplyUrl || hasPdfUrl || hasWebsiteUrl || hasOfficialSourceUrl || extraSourceUrls.length > 0) && (
             <section
               id="sec-official-links"
-              className="scroll-mt-24 rounded-2xl border border-[#0B235B]/25 dark:border-blue-800/60 bg-slate-50/70 dark:bg-slate-800/40 overflow-hidden"
+              data-section="important-links"
+              className="scroll-mt-24 rounded-2xl border border-[#CBD5E1] bg-[#EFF6FF] overflow-hidden"
             >
-              <div className="px-4 py-3 bg-[#071535] text-white text-sm font-extrabold flex items-center justify-between gap-2">
+              <div className="px-4 py-3 bg-[#0B235B] text-white text-sm font-extrabold flex items-center justify-between gap-2">
                 <span className="flex items-center gap-2">
-                  <ExternalLink className="w-4 h-4 text-yellow-400 shrink-0" />
-                  <span>{isHindi ? 'महत्वपूर्ण आधिकारिक लिंक (Official Links)' : 'Important Official Links'}</span>
+                  <ExternalLink className="w-4 h-4 text-[#FACC15] shrink-0" />
+                  <span>{isHindi ? 'महत्वपूर्ण आधिकारिक लिंक (Important Links)' : 'Important Official Links'}</span>
                 </span>
               </div>
-              <div className="divide-y divide-slate-200 dark:divide-slate-700">
+              <div className="divide-y divide-[#E2E8F0] bg-white">
                 {hasApplyUrl && (
                   <div className="p-3.5 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                    <span className="text-sm font-bold text-slate-900 dark:text-white">
+                    <span className="text-sm font-bold text-black">
                       {isHindi ? profile.fields.officialApplicationUrl.labelHi : profile.fields.officialApplicationUrl.labelEn}
                     </span>
                     <a
@@ -1172,23 +1082,23 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
                       className="min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-[#0B235B] hover:bg-[#071535] text-white text-xs sm:text-sm font-extrabold transition-colors"
                     >
                       <span>{isHindi ? 'यहाँ क्लिक करें' : 'Click Here'}</span>
-                      <ExternalLink className="w-3.5 h-3.5 text-yellow-400" />
+                      <ExternalLink className="w-3.5 h-3.5 text-[#FACC15]" />
                     </a>
                   </div>
                 )}
 
                 {hasPdfUrl && (
                   <div className="p-3.5 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                    <span className="text-sm font-bold text-slate-900 dark:text-white">
+                    <span className="text-sm font-bold text-black">
                       {isHindi ? 'आधिकारिक अधिसूचना / PDF नोटिस' : 'Official Notification PDF'}
                     </span>
                     <div className="flex flex-wrap gap-2">
                       <button
                         type="button"
                         onClick={() => setShowPdfPreview(true)}
-                        className="no-print min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-100 text-xs sm:text-sm font-bold cursor-pointer"
+                        className="no-print min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#CBD5E1] bg-[#F8FAFC] hover:bg-[#EFF6FF] text-black text-xs sm:text-sm font-bold cursor-pointer"
                       >
-                        <Eye className="w-4 h-4 text-[#0B235B] dark:text-sky-400" />
+                        <Eye className="w-4 h-4 text-[#0B235B]" />
                         <span>{isHindi ? 'PDF देखें' : 'Preview PDF'}</span>
                       </button>
                       <a
@@ -1206,14 +1116,14 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
 
                 {hasWebsiteUrl && (
                   <div className="p-3.5 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                    <span className="text-sm font-bold text-slate-900 dark:text-white">
+                    <span className="text-sm font-bold text-black">
                       {isHindi ? 'आधिकारिक विभाग वेबसाइट' : 'Official Website'}
                     </span>
                     <a
                       href={post.officialWebsiteUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl border border-[#0B235B] dark:border-sky-500 text-[#0B235B] dark:text-sky-300 hover:bg-blue-50 dark:hover:bg-slate-800 text-xs sm:text-sm font-extrabold transition-colors"
+                      className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl border border-[#0B235B] bg-white text-[#0B235B] hover:bg-[#EFF6FF] text-xs sm:text-sm font-extrabold transition-colors"
                     >
                       <span>{isHindi ? 'वेबसाइट खोलें' : 'Visit Portal'}</span>
                       <ExternalLink className="w-3.5 h-3.5" />
@@ -1223,9 +1133,9 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
 
                 {hasOfficialSourceUrl && post.officialSourceUrl !== post.officialWebsiteUrl && (
                   <div className="p-3.5 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-                    <span className="font-semibold text-slate-600 dark:text-slate-400">
+                    <span className="font-semibold text-[#374151]">
                       {isHindi ? 'सत्यापित आधिकारिक स्रोत:' : 'Verified Official Source:'}{' '}
-                      <strong className="text-slate-800 dark:text-slate-200">
+                      <strong className="text-black">
                         {post.officialSourceName || 'Government Portal'}
                       </strong>
                     </span>
@@ -1233,34 +1143,38 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
                       href={post.officialSourceUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 font-bold text-blue-700 dark:text-sky-400 hover:underline"
+                      className="inline-flex items-center gap-1 font-bold text-[#0B235B] hover:underline"
                     >
                       <span>{isHindi ? 'स्रोत जांचें' : 'Check Source'}</span>
                       <ExternalLink className="w-3 h-3" />
                     </a>
                   </div>
                 )}
+
+                {extraSourceUrls.map((srcUrl, idx) => (
+                  <div key={srcUrl} className="p-3 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                    <span className="font-semibold text-[#374151]">
+                      {isHindi ? `संदर्भ लिंक ${idx + 1}` : `Reference Link ${idx + 1}`}
+                    </span>
+                    <a
+                      href={srcUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 font-bold text-[#0B235B] hover:underline break-all"
+                    >
+                      <span>{isHindi ? 'लिंक खोलें' : 'Open Link'}</span>
+                      <ExternalLink className="w-3 h-3 shrink-0" />
+                    </a>
+                  </div>
+                ))}
               </div>
             </section>
           )}
 
-          {/* 14. Important Instructions */}
-          {hasInstructions && (
-            <section className="p-4 sm:p-5 rounded-xl bg-amber-50/70 dark:bg-amber-950/25 border border-amber-200 dark:border-amber-900/60 space-y-2">
-              <h2 className="text-sm sm:text-base font-extrabold text-amber-950 dark:text-amber-200 flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
-                <span>{isHindi ? 'महत्वपूर्ण निर्देश (Important Instructions)' : 'Important Instructions'}</span>
-              </h2>
-              <div className="text-sm text-amber-950/90 dark:text-amber-100/90 leading-[1.75] break-words">
-                <RichMarkdownArticle content={post.importantInstructions || ''} />
-              </div>
-            </section>
-          )}
-
-          {/* 15. FAQs Accordion */}
+          {/* 8. FAQs Accordion */}
           {validFaqs.length > 0 && (
-            <section id="sec-faqs" className="scroll-mt-24 space-y-3">
-              <h2 className="text-lg sm:text-xl font-extrabold text-[#0B235B] dark:text-yellow-300 flex items-center gap-2 pb-2 border-b border-slate-200 dark:border-slate-800">
+            <section id="sec-faqs" data-section="faqs" className="scroll-mt-24 space-y-3">
+              <h2 className={SCHEME2U_DESIGN.sectionTitle}>
                 <HelpCircle className="w-5 h-5 shrink-0" />
                 <span>{isHindi ? 'अक्सर पूछे जाने वाले प्रश्न (FAQs)' : 'Frequently Asked Questions'}</span>
               </h2>
@@ -1269,13 +1183,13 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
                   <details
                     key={idx}
                     open={idx === 0}
-                    className="group rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/40 overflow-hidden"
+                    className="group rounded-xl border border-[#CBD5E1] bg-[#F8FAFC] overflow-hidden"
                   >
-                    <summary className="px-4 py-3.5 text-sm font-bold text-slate-900 dark:text-white cursor-pointer flex items-center justify-between gap-3 list-none">
+                    <summary className="px-4 py-3.5 text-sm font-bold text-[#0B235B] cursor-pointer flex items-center justify-between gap-3 list-none">
                       <span className="break-words">{stripRawMarkdownSymbols(faq.q)}</span>
-                      <ChevronDown className="w-4 h-4 text-slate-500 shrink-0 transition-transform group-open:rotate-180" />
+                      <ChevronDown className="w-4 h-4 text-[#0B235B] shrink-0 transition-transform group-open:rotate-180" />
                     </summary>
-                    <div className="px-4 pb-3.5 pt-1 text-sm text-slate-700 dark:text-slate-300 leading-relaxed border-t border-slate-200/70 dark:border-slate-700/70 break-words">
+                    <div className="px-4 pb-3.5 pt-2.5 text-sm text-black bg-white leading-relaxed border-t border-[#E2E8F0] break-words">
                       {renderInlineFormatted(faq.a)}
                     </div>
                   </details>
@@ -1284,9 +1198,9 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
             </section>
           )}
 
-          {/* 16. Transparency Disclaimer */}
-          <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-            <strong className="text-slate-900 dark:text-white">
+          {/* Transparency Disclaimer */}
+          <div className="p-4 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] text-xs text-[#374151] leading-relaxed">
+            <strong className="text-[#0B235B]">
               {isHindi ? 'अस्वीकरण (Disclaimer): ' : 'Disclaimer: '}
             </strong>
             {isHindi
@@ -1294,11 +1208,11 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
               : 'Scheme 2U is an independent informational portal and is not affiliated with any government department or commission. Always verify final dates, fees, and eligibility on the official portal / PDF notice above before applying.'}
           </div>
 
-          {/* 17. Share & Join Community Bar */}
-          <div className="no-print pt-4 border-t border-slate-200 dark:border-slate-800 space-y-4">
+          {/* Share & Join Community Bar */}
+          <div className="no-print pt-4 border-t border-[#E2E8F0] space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="text-xs font-extrabold text-slate-700 dark:text-slate-300 mr-1">
+                <span className="text-xs font-extrabold text-[#0B235B] mr-1">
                   {isHindi ? 'इस जानकारी को शेयर करें:' : 'Share this update:'}
                 </span>
                 <a
@@ -1322,9 +1236,9 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
                 <button
                   type="button"
                   onClick={handleCopyLink}
-                  className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 text-xs font-bold cursor-pointer"
+                  className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#CBD5E1] bg-white hover:bg-[#F8FAFC] text-black text-xs font-bold cursor-pointer"
                 >
-                  {copied ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                  {copied ? <Check className="w-3.5 h-3.5 text-emerald-700" /> : <Copy className="w-3.5 h-3.5 text-[#0B235B]" />}
                   <span>{copied ? (isHindi ? 'कॉपी हो गया' : 'Copied') : isHindi ? 'लिंक कॉपी' : 'Copy Link'}</span>
                 </button>
               </div>
@@ -1333,7 +1247,7 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
                 <button
                   type="button"
                   onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
-                  className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 text-xs font-bold cursor-pointer"
+                  className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#CBD5E1] bg-[#F8FAFC] hover:bg-[#EFF6FF] text-[#0B235B] text-xs font-bold cursor-pointer"
                 >
                   <ArrowUp className="w-3.5 h-3.5" />
                   <span>{isHindi ? 'ऊपर जाएं' : 'Top'}</span>
@@ -1342,8 +1256,8 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
             </div>
 
             {/* Compact mobile/footer community strip */}
-            <div className="flex flex-wrap items-center justify-between gap-2.5 p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 text-xs">
-              <span className="font-bold text-slate-800 dark:text-slate-200">
+            <div className="flex flex-wrap items-center justify-between gap-2.5 p-3.5 rounded-xl bg-[#EFF6FF] border border-[#CBD5E1] text-xs">
+              <span className="font-bold text-black">
                 {isHindi
                   ? 'सरकारी अपडेट सबसे पहले पाने के लिए जुड़ें:'
                   : 'Get verified updates instantly:'}
@@ -1353,36 +1267,52 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
                   href={telegramUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="font-bold text-[#0088CC] dark:text-sky-400 hover:underline"
+                  className="font-bold text-[#0088CC] hover:underline"
                 >
                   Telegram
                 </a>
-                <span aria-hidden="true">·</span>
+                <span aria-hidden="true" className="text-[#374151]">·</span>
                 <a
                   href={whatsappUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="font-bold text-[#16A34A] dark:text-emerald-400 hover:underline"
+                  className="font-bold text-[#16A34A] hover:underline"
                 >
                   WhatsApp
                 </a>
-                <span aria-hidden="true">·</span>
+                <span aria-hidden="true" className="text-[#374151]">·</span>
                 <a
                   href={youtubeUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="font-bold text-[#CC0000] dark:text-red-400 hover:underline"
+                  className="font-bold text-[#CC0000] hover:underline"
                 >
-                  YouTube
+                  YouTube (@Scheme2U)
+                </a>
+                <span aria-hidden="true" className="text-[#374151]">·</span>
+                <a
+                  href={instagramUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-bold text-[#E1306C] hover:underline"
+                >
+                  Instagram
+                </a>
+                <span aria-hidden="true" className="text-[#374151]">·</span>
+                <a
+                  href={`mailto:${contactEmail}`}
+                  className="font-bold text-[#0B235B] hover:underline"
+                >
+                  {contactEmail}
                 </a>
               </div>
             </div>
           </div>
 
-          {/* 18. Related Posts Rich Grid (only shown when genuinely matching posts exist) */}
+          {/* 9. Related Posts Rich Grid (only shown when genuinely matching posts exist) */}
           {relatedPosts.length > 0 && (
-            <section className="no-print pt-5 border-t border-slate-200 dark:border-slate-800 space-y-4">
-              <h2 className="text-lg sm:text-xl font-extrabold text-[#0B235B] dark:text-yellow-300">
+            <section data-section="related-posts" className="no-print pt-5 border-t-2 border-[#E2E8F0] space-y-4">
+              <h2 className={SCHEME2U_DESIGN.sectionTitle}>
                 {isHindi ? 'संबंधित महत्वपूर्ण पोस्ट (Related Posts)' : 'Related Updates'}
               </h2>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -1399,7 +1329,7 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
                       key={item.id}
                       type="button"
                       onClick={() => navigateToPost(item.slug)}
-                      className="text-left rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-800/40 hover:border-[#0B235B] dark:hover:border-yellow-400 p-3 flex flex-col gap-2.5 transition-colors cursor-pointer group"
+                      className="text-left rounded-xl border border-[#CBD5E1] bg-[#F8FAFC] hover:border-[#0B235B] hover:bg-[#EFF6FF] p-3 flex flex-col gap-2.5 transition-colors cursor-pointer group"
                     >
                       <RelatedPostThumbnail
                         src={item.featuredImageUrl}
@@ -1409,11 +1339,11 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
                         }
                       />
                       <div className="space-y-1 min-w-0">
-                        <p className="text-[11px] font-bold text-[#0B235B] dark:text-yellow-400">
+                        <p className="text-[11px] font-bold text-[#0B235B]">
                           {isHindi ? itemCat?.labelHi || item.category : itemCat?.labelEn || item.category}
                           {itemDate ? ` · ${itemDate}` : ''}
                         </p>
-                        <h3 className="text-sm font-bold text-slate-900 dark:text-white group-hover:text-[#0B235B] dark:group-hover:text-yellow-300 line-clamp-2 leading-snug">
+                        <h3 className="text-sm font-bold text-black group-hover:text-[#0B235B] line-clamp-2 leading-snug">
                           {itemTitle}
                         </h3>
                       </div>
