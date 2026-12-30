@@ -58,11 +58,12 @@ export interface CmsPost {
   year: number;
   featuredImageUrl?: string;
   imageAltText?: string;
-  bannerWidth?: number;
-  bannerHeight?: number;
+  bannerWidth?: number | null;
+  bannerHeight?: number | null;
   bannerStoragePath?: string;
   bannerContentType?: string;
   bannerHeadlineHi?: string;
+  youtubeVideoUrl?: string;
   excerpt?: string;
   author?: string;
   sourceUrls?: string[];
@@ -164,6 +165,44 @@ export function isSafeHttpUrl(url?: string | null): boolean {
   } catch {
     return false;
   }
+}
+
+export function extractYouTubeVideoId(rawUrl?: string | null): string | null {
+  if (!rawUrl) return null;
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
+  const host = parsed.hostname.toLowerCase().replace(/^www\./, '').replace(/^m\./, '');
+  let id = '';
+  if (host === 'youtu.be') {
+    id = parsed.pathname.split('/').filter(Boolean)[0] || '';
+  } else if (host === 'youtube.com' || host === 'youtube-nocookie.com') {
+    const segs = parsed.pathname.split('/').filter(Boolean);
+    if (segs[0] === 'watch') {
+      id = parsed.searchParams.get('v') || '';
+    } else if (segs[0] === 'embed' || segs[0] === 'shorts' || segs[0] === 'live') {
+      id = segs[1] || '';
+    }
+  } else {
+    return null;
+  }
+  return /^[a-zA-Z0-9_-]{11}$/.test(id) ? id : null;
+}
+
+export function normalizeYouTubeUrl(rawUrl?: string | null): string {
+  const id = extractYouTubeVideoId(rawUrl);
+  return id ? `https://www.youtube.com/watch?v=${id}` : '';
+}
+
+export function getSafeYouTubeEmbedUrl(rawUrl?: string | null): string | null {
+  const id = extractYouTubeVideoId(rawUrl);
+  return id ? `https://www.youtube-nocookie.com/embed/${id}?rel=0&modestbranding=1` : null;
 }
 
 export function slugify(input: string): string {

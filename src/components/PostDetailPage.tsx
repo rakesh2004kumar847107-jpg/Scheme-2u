@@ -29,12 +29,13 @@ import {
   X,
   Languages,
   CheckSquare,
-  Square
+  Square,
+  Youtube
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { getCategoryById } from '../data/categories';
 import { SOCIAL_LINKS } from '../data/social';
-import { CmsPost, formatFirestoreDate, isSafeHttpUrl } from '../types/cms';
+import { CmsPost, formatFirestoreDate, getSafeYouTubeEmbedUrl, isSafeHttpUrl } from '../types/cms';
 import { fetchPublishedPostBySlug } from '../services/firestoreService';
 import { getPostDateInfo, getRelatedCmsPosts } from '../utils/postDisplay';
 import {
@@ -117,6 +118,7 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
     navigateToHome,
     navigateToCategory,
     navigateToPost,
+    navigateToPolicy,
     showToast,
     siteSettings
   } = useApp();
@@ -451,13 +453,7 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
     bannerTopicCheck.matches &&
     !isPresenterAssetUrl(post.featuredImageUrl) &&
     !bannerTopicCheck.isPresenterPhoto;
-  const isComposited16by9Banner =
-    isVerifiedCustomTopicBanner &&
-    typeof post.bannerWidth === 'number' &&
-    typeof post.bannerHeight === 'number' &&
-    post.bannerWidth > 0 &&
-    post.bannerHeight > 0 &&
-    Math.abs(post.bannerWidth / post.bannerHeight - 16 / 9) < 0.08;
+  const safeYouTubeEmbedUrl = getSafeYouTubeEmbedUrl(post.youtubeVideoUrl);
 
   const hasVacancies = Boolean(post.totalVacancies?.trim()) && !isMissingConfirmationText(post.totalVacancies);
   const hasSalaryOrBenefit = Boolean(post.salaryPayScale?.trim()) && !isMissingConfirmationText(post.salaryPayScale);
@@ -540,12 +536,12 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
         }
         isHindi={isHindi}
         tagline={siteSettings.tagline}
-        verifiedTopicBannerUrl={isComposited16by9Banner ? post.featuredImageUrl : undefined}
+        verifiedTopicBannerUrl={isVerifiedCustomTopicBanner ? post.featuredImageUrl : undefined}
         bannerWidth={post.bannerWidth || 1280}
         bannerHeight={post.bannerHeight || 720}
         imageAltText={post.imageAltText}
         onBrandClick={navigateToHome}
-        onZoom={isComposited16by9Banner ? () => setShowImageZoom(true) : undefined}
+        onZoom={isVerifiedCustomTopicBanner ? () => setShowImageZoom(true) : undefined}
         onBannerError={() => setFeaturedImgFailed(true)}
       />
 
@@ -1172,6 +1168,35 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
             </section>
           )}
 
+          {/* 8b. Optional YouTube Video Section (rendered ONLY when a valid YouTube URL exists) */}
+          {safeYouTubeEmbedUrl && (
+            <section
+              id="sec-video"
+              data-section="youtube-video"
+              aria-label={isHindi ? 'इस विषय पर वीडियो देखें' : 'Watch Video on This Topic'}
+              className="no-print scroll-mt-24 rounded-2xl border border-[#CBD5E1] bg-white overflow-hidden"
+            >
+              <div className={SCHEME2U_DESIGN.navyHeaderBar}>
+                <span className="flex items-center gap-2">
+                  <Youtube className="w-4 h-4 text-[#FACC15] shrink-0" />
+                  <span>{isHindi ? 'इस विषय पर वीडियो देखें' : 'Watch Video on This Topic'}</span>
+                </span>
+              </div>
+              <div className="w-full aspect-video bg-[#071535]">
+                <iframe
+                  src={safeYouTubeEmbedUrl}
+                  title={title || (isHindi ? 'Scheme 2U वीडियो गाइड' : 'Scheme 2U Video Guide')}
+                  loading="lazy"
+                  referrerPolicy="strict-origin-when-cross-origin"
+                  sandbox="allow-scripts allow-same-origin allow-presentation allow-popups"
+                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                  allowFullScreen
+                  className="w-full h-full border-0 block"
+                />
+              </div>
+            </section>
+          )}
+
           {/* Transparency Disclaimer */}
           <div className="p-4 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] text-xs text-[#374151] leading-relaxed">
             <strong className="text-[#0B235B]">
@@ -1181,6 +1206,58 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
               ? 'Scheme 2U एक स्वतंत्र शैक्षणिक व सूचना पोर्टल है। यह किसी सरकारी विभाग या आयोग से संबद्ध नहीं है। अंतिम आवेदन, शुल्क भुगतान या दस्तावेज़ सत्यापन से पूर्व ऊपर दिए गए आधिकारिक पोर्टल / PDF नोटिस पर मूल विवरण अवश्य जाँचें।'
               : 'Scheme 2U is an independent informational portal and is not affiliated with any government department or commission. Always verify final dates, fees, and eligibility on the official portal / PDF notice above before applying.'}
           </div>
+
+          {/* Professional Author / Editor Profile Card (shown once below every post) */}
+          <section
+            data-section="editor-profile"
+            aria-label="Rahul Kumar — Founder & Editor, Scheme 2U"
+            className="rounded-2xl border border-[#CBD5E1] bg-white overflow-hidden shadow-xs"
+          >
+            <div className="px-4 py-2 bg-[#0B235B] border-b-2 border-[#FACC15] flex items-center justify-between gap-2">
+              <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#FACC15]">
+                {isHindi ? 'लेखक एवं संपादक (Author & Editor)' : 'Author & Editor Profile'}
+              </span>
+              <span className="text-[11px] font-bold text-white/85">
+                Scheme 2U
+              </span>
+            </div>
+            <div className="p-4 sm:p-5 flex flex-col sm:flex-row items-center sm:items-start gap-4 text-center sm:text-left">
+              <div className="w-[84px] sm:w-[96px] aspect-[5/6] rounded-xl p-0.5 bg-gradient-to-br from-[#FACC15] to-[#0B235B] shrink-0 overflow-hidden shadow-xs">
+                <img
+                  src="/images/scheme2u-founder.png"
+                  width={1200}
+                  height={1440}
+                  alt="Rahul Kumar — Founder & Editor, Scheme 2U"
+                  loading="lazy"
+                  decoding="async"
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full rounded-[10px] object-contain bg-[#0A1D47] block"
+                />
+              </div>
+              <div className="min-w-0 flex-1 space-y-2">
+                <div className="space-y-1.5">
+                  <h2 className="text-base sm:text-lg font-extrabold text-[#0B235B] leading-tight">
+                    Rahul Kumar
+                  </h2>
+                  <p className="inline-block px-2.5 py-0.5 rounded-md bg-[#FACC15]/20 text-[#071535] border border-[#FACC15]/75 text-xs font-bold leading-snug">
+                    Founder &amp; Editor | SEO Specialist | Content Quality &amp; Fact-Checking
+                  </p>
+                </div>
+                <p
+                  lang="en"
+                  className="text-xs sm:text-[13.5px] text-[#374151] leading-relaxed"
+                >
+                  Rahul Kumar is the Founder and Editor of Scheme 2U. He works on creating, reviewing and improving informative content related to Bihar government schemes, jobs, education, scholarships and online public services. His focus is on content accuracy, SEO quality, clear presentation and making important information easier for readers to understand.
+                </p>
+                <p
+                  lang="hi"
+                  className="pt-2 border-t border-slate-100 text-xs sm:text-[13.5px] text-[#1F2937] leading-relaxed"
+                >
+                  राहुल कुमार, Scheme 2U के Founder एवं Editor हैं। वे बिहार की सरकारी योजनाओं, सरकारी नौकरियों, शिक्षा, स्कॉलरशिप और ऑनलाइन सेवाओं से जुड़ी जानकारियों को तैयार करने एवं उनकी गुणवत्ता जाँचने का काम करते हैं। उनका उद्देश्य पाठकों तक उपयोगी, स्पष्ट और तथ्य-जाँची हुई जानकारी पहुँचाना है।
+                </p>
+              </div>
+            </div>
+          </section>
 
           {/* Share & Join Community Bar */}
           <div className="no-print pt-4 border-t border-[#E2E8F0] space-y-4">
@@ -1338,6 +1415,8 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
           siteSettings={siteSettings}
           onNavigatePost={navigateToPost}
           onNavigateCategory={navigateToCategory}
+          onNavigateHome={navigateToHome}
+          onNavigatePolicy={navigateToPolicy}
         />
       </div>
 

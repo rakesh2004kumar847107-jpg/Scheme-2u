@@ -92,7 +92,7 @@ service cloud.firestore {
         'sourceChangeSummary', 'contentHash', 'editHistory', 'legacySourceId',
         'reviewFlags', 'publishedAt', 'createdBy', 'createdAt', 'updatedAt', 'updatedBy',
         'bannerWidth', 'bannerHeight', 'bannerStoragePath', 'bannerContentType',
-        'bannerHeadlineHi', 'sourceUrls', 'author', 'excerpt'
+        'bannerHeadlineHi', 'youtubeVideoUrl', 'sourceUrls', 'author', 'excerpt'
       ];
       return data.keys().hasAll(['slug', 'titleEn', 'category', 'publicationStatus', 'verificationStatus', 'createdBy', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly(allowedKeys)
@@ -124,6 +124,11 @@ service cloud.firestore {
         && (!('officialPdfUrl' in data) || isSafeHttpUrl(data.officialPdfUrl))
         && (!('officialWebsiteUrl' in data) || isSafeHttpUrl(data.officialWebsiteUrl))
         && (!('officialSourceUrl' in data) || isSafeHttpUrl(data.officialSourceUrl))
+        && (!('youtubeVideoUrl' in data) || (
+          isSafeHttpUrl(data.youtubeVideoUrl)
+          && (data.youtubeVideoUrl.size() == 0
+            || data.youtubeVideoUrl.matches('^https?://([a-zA-Z0-9-]+\\.)?(youtube\\.com|youtube-nocookie\\.com|youtu\\.be)/[^\\s]+$'))
+        ))
         && (!('aiGenerated' in data) || data.aiGenerated is bool)
         && (!('sourceChangedFlag' in data) || data.sourceChangedFlag is bool)
         && (!('tags' in data) || (data.tags is list && data.tags.size() <= 20))

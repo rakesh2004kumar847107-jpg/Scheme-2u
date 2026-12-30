@@ -95,15 +95,17 @@ export const FreeImageManager: React.FC<FreeImageManagerProps> = ({
             <UserCheck className="w-3 h-3" />
             <span>Presenter Photo</span>
           </button>
-          <button
-            type="button"
-            onClick={() => setPickerOpen((o) => !o)}
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-blue-50 border border-slate-300 text-[11px] font-bold text-slate-800 cursor-pointer"
-          >
-            <FolderOpen className="w-3 h-3 text-[#0B235B]" />
-            <span>Local Assets ({LOCAL_IMAGE_ASSETS.length})</span>
-            {pickerOpen ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
-          </button>
+          {LOCAL_IMAGE_ASSETS.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setPickerOpen((o) => !o)}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-blue-50 border border-slate-300 text-[11px] font-bold text-slate-800 cursor-pointer"
+            >
+              <FolderOpen className="w-3 h-3 text-[#0B235B]" />
+              <span>Local Assets ({LOCAL_IMAGE_ASSETS.length})</span>
+              {pickerOpen ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+            </button>
+          )}
         </div>
       </div>
 
@@ -154,7 +156,11 @@ export const FreeImageManager: React.FC<FreeImageManagerProps> = ({
                 setLastCheckedUrl(cleanValue);
                 setImgStatus('error');
               }}
-              className="w-full h-full object-cover object-top block"
+              className={`w-full h-full block ${
+                cleanValue.includes('/images/scheme2u-founder.png')
+                  ? 'object-contain object-center bg-[#0A1D47]'
+                  : 'object-cover object-top'
+              }`}
             />
           </div>
           <div className="text-[11px] space-y-1 min-w-0 flex-1">
@@ -180,7 +186,7 @@ export const FreeImageManager: React.FC<FreeImageManagerProps> = ({
       )}
 
       {/* Existing /public/images/ Visual Picker */}
-      {pickerOpen && (
+      {pickerOpen && LOCAL_IMAGE_ASSETS.length > 0 && (
         <div className="p-3 rounded-xl border border-slate-300 bg-white space-y-2.5 shadow-sm">
           <div className="flex flex-wrap gap-2 items-center">
             <div className="relative flex-1 min-w-[160px]">

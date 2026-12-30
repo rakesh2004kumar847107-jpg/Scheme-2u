@@ -2,8 +2,8 @@
  * Scheme 2U — Pixel-Exact 1280×720 (16:9) Featured Banner Compositor
  *
  * STRICT FACE PRESERVATION:
- * - Loads ONLY the original Hero Banner presenter photograph (/assets/aistudio/file_000000006908821183350f9a9c065704_734b3b7f.png, 1536×1024, 3:2).
- * - Composites untouched original pixels with exact 3:2 aspect ratio (up to 744×496 frame) —
+ * - Loads ONLY the exact Home Page Hero Banner presenter photograph (/assets/aistudio/file_000000006908821183350f9a9c065704_734b3b7f.png, 1536×1024, 3:2).
+ * - Composites untouched original pixels with exact 3:2 aspect ratio (750×500 frame) —
  *   ZERO stretching, ZERO cropping of head/face, ZERO AI redraw, ZERO skin smoothing/filters.
  * - Throws an explicit error and halts banner generation if the original photo cannot be loaded.
  */
@@ -15,25 +15,26 @@ export const ORIGINAL_PRESENTER_PHOTO_URL =
 
 /**
  * Strict Safe-Area geometry for 1280×720 (16:9) banners.
- * Every text block, badge, divider, and presenter frame stays strictly inside these bounds
- * so ZERO words, letters, numbers, or edges are clipped or overlap.
+ * Balanced two-column filled studio composition with zero dead vertical gaps:
+ * left column holds bold topic text; right column holds the 750×500 (3:2) Hero presenter photo
+ * framed by compact top/bottom info strips.
  */
 export const BANNER_SAFE_AREA = {
-  padX: 32,
-  padY: 32,
-  leftX: 32,
-  leftMaxX: 468,
-  headlineX: 50,
-  headlineMaxWidth: 414,
-  contentTopY: 108,
-  maxHeadlineHeight: 312,
-  headlineSublineGap: 20,
-  sublineBottomGap: 18,
-  footerTopY: 618,
-  presenterMinX: 492,
-  presenterMaxX: 1252,
-  presenterMinY: 48,
-  presenterMaxY: 672
+  padX: 28,
+  padY: 30,
+  leftX: 28,
+  leftMaxX: 478,
+  headlineX: 44,
+  headlineMaxWidth: 422,
+  contentTopY: 102,
+  maxHeadlineHeight: 378,
+  headlineSublineGap: 18,
+  sublineBottomGap: 16,
+  footerTopY: 622,
+  presenterMinX: 496,
+  presenterMaxX: 1260,
+  presenterMinY: 96,
+  presenterMaxY: 620
 } as const;
 
 export interface BannerVisibilityAudit {
@@ -490,10 +491,10 @@ function fitHeadlineToBox(
   maxHeight: number,
   fontFamily: string
 ): { fontSize: number; lineHeight: number; lines: string[]; fitsOk: boolean } {
-  const sizes = [52, 48, 44, 40, 36, 32, 28, 24];
+  const sizes = [58, 54, 50, 46, 42, 38, 34, 30, 26];
   for (const size of sizes) {
     ctx.font = `800 ${size}px ${fontFamily}`;
-    const lineHeight = Math.round(size * 1.32);
+    const lineHeight = Math.round(size * 1.24);
     const maxLines = Math.max(1, Math.min(4, Math.floor(maxHeight / lineHeight)));
     const wrapped = wrapTextLinesSafe(ctx, text, maxWidth, maxLines);
     const totalH = wrapped.lines.length * lineHeight;
@@ -501,10 +502,10 @@ function fitHeadlineToBox(
       return { fontSize: size, lineHeight, lines: wrapped.lines, fitsOk: true };
     }
   }
-  const fallbackSize = 24;
+  const fallbackSize = 26;
   ctx.font = `800 ${fallbackSize}px ${fontFamily}`;
-  const lineHeight = Math.round(fallbackSize * 1.32);
-  const maxLines = Math.max(1, Math.floor(maxHeight / lineHeight));
+  const lineHeight = Math.round(fallbackSize * 1.24);
+  const maxLines = Math.max(1, Math.min(5, Math.floor(maxHeight / lineHeight)));
   const fallback = wrapTextLinesSafe(ctx, text, maxWidth, maxLines);
   return {
     fontSize: fallbackSize,
@@ -612,22 +613,22 @@ export async function compositeScheme2uBanner(
     }
   }
 
-  // 4. Clean diagonal geometric panel separating editorial side & large presenter frame
+  // 4. Clean diagonal geometric panel separating left editorial side & right Hero presenter studio
   ctx.save();
   ctx.beginPath();
-  ctx.moveTo(494, 0);
+  ctx.moveTo(492, 0);
   ctx.lineTo(1280, 0);
   ctx.lineTo(1280, 720);
   ctx.lineTo(476, 720);
   ctx.closePath();
-  ctx.fillStyle = 'rgba(7, 21, 53, 0.34)';
+  ctx.fillStyle = 'rgba(7, 21, 53, 0.36)';
   ctx.fill();
 
   // Thin crisp gold diagonal accent line separating editorial panel & presenter studio side
   ctx.beginPath();
-  ctx.moveTo(494, 0);
+  ctx.moveTo(492, 0);
   ctx.lineTo(476, 720);
-  ctx.strokeStyle = 'rgba(250, 204, 21, 0.48)';
+  ctx.strokeStyle = 'rgba(250, 204, 21, 0.56)';
   ctx.lineWidth = 3;
   ctx.stroke();
 
@@ -635,22 +636,22 @@ export async function compositeScheme2uBanner(
   ctx.beginPath();
   ctx.moveTo(1110, 0);
   ctx.lineTo(1280, 0);
-  ctx.lineTo(1280, 128);
+  ctx.lineTo(1280, 120);
   ctx.closePath();
   ctx.fillStyle = 'rgba(250, 204, 21, 0.14)';
   ctx.fill();
 
   ctx.beginPath();
-  ctx.moveTo(0, 628);
-  ctx.lineTo(150, 720);
+  ctx.moveTo(0, 636);
+  ctx.lineTo(140, 720);
   ctx.lineTo(0, 720);
   ctx.closePath();
   ctx.fillStyle = 'rgba(250, 204, 21, 0.16)';
   ctx.fill();
   ctx.restore();
 
-  // 5. Subtle topic-relevant vector motif behind text
-  drawTopicMotif(ctx, palette.motif, 340, 470);
+  // 5. Subtle topic-relevant vector motif behind editorial headline
+  drawTopicMotif(ctx, palette.motif, 330, 440);
 
   // 6. Top gold accent strip
   ctx.fillStyle = palette.accentGold;
@@ -708,16 +709,16 @@ export async function compositeScheme2uBanner(
   const { fontSize, lineHeight, lines } = headlineFit;
   const totalHeadlineH = lines.length * lineHeight;
 
-  // Prepare subline height first so headline + gap + subline center cleanly between y: 112 and y: 616
+  // Prepare subline height first so headline + gap + subline center cleanly inside left panel
   const sublineText = (input.sublineHi || 'पात्रता • महत्वपूर्ण तिथियाँ • आवेदन प्रक्रिया')
     .replace(/\s+/g, ' ')
     .trim();
   const sublineBoxW = maxHeadlineWidth;
   const sublineInnerW = sublineBoxW - 36;
-  let sublineFontSize = 20;
+  let sublineFontSize = 23;
   let sublineLines: string[] = [sublineText];
   let sublineFitsOk = true;
-  for (const sSize of [20, 18, 16, 15]) {
+  for (const sSize of [23, 21, 19, 17]) {
     ctx.font = `700 ${sSize}px ${hindiFont}`;
     const wrappedSub = wrapTextLinesSafe(ctx, sublineText, sublineInnerW, 2);
     sublineFontSize = sSize;
@@ -725,8 +726,8 @@ export async function compositeScheme2uBanner(
     sublineFitsOk = !wrappedSub.truncated;
     if (!wrappedSub.truncated) break;
   }
-  const sublineLineH = Math.round(sublineFontSize * 1.35);
-  const sublineH = Math.max(48, sublineLines.length * sublineLineH + 20);
+  const sublineLineH = Math.round(sublineFontSize * 1.32);
+  const sublineH = Math.max(52, sublineLines.length * sublineLineH + 22);
 
   const zoneTop = BANNER_SAFE_AREA.contentTopY;
   const zoneBottom = BANNER_SAFE_AREA.footerTopY - BANNER_SAFE_AREA.sublineBottomGap;
@@ -798,20 +799,20 @@ export async function compositeScheme2uBanner(
   ctx.fillText('Bihar First · All India Second', BANNER_SAFE_AREA.leftX, BANNER_SAFE_AREA.footerTopY + 48);
   ctx.restore();
 
-  // 11. RIGHT SIDE: STRICT PIXEL-EXACT HERO PRESENTER PHOTO COMPOSITING
-  // Exact 3:2 landscape frame (up to 744×496) prominently filling the right studio panel —
-  // ZERO crop of head/face, ZERO stretch, ZERO filters, minimal dead empty space!
+  // 11. RIGHT SIDE: STRICT PIXEL-EXACT HOME PAGE HERO BANNER PHOTO COMPOSITING
+  // Exact 3:2 frame (750×500 for 1536×1024 original photo) filling the right studio panel —
+  // ZERO crop of head/face, ZERO stretch, ZERO filters, exact 0.0000 aspect ratio diff!
   const naturalRatio = presenterImg.naturalWidth / presenterImg.naturalHeight;
-  const maxFrameW = 744;
-  const maxFrameH = 560;
+  const maxFrameW = 750;
+  const maxFrameH = 500;
   let drawW = maxFrameW;
   let drawH = Math.round(drawW / naturalRatio);
   if (drawH > maxFrameH) {
     drawH = maxFrameH;
     drawW = Math.round(drawH * naturalRatio);
   }
-  const frameX = Math.round(502 + (748 - drawW) / 2);
-  const frameY = Math.round(54 + (580 - drawH) / 2);
+  const frameX = Math.round(504 + (750 - drawW) / 2);
+  const frameY = Math.round(108 + (500 - drawH) / 2);
 
   const visibilityAudit = evaluateBannerSafeAreaLayout({
     width: BANNER_WIDTH,
@@ -867,13 +868,46 @@ export async function compositeScheme2uBanner(
   );
   ctx.restore();
 
-  // Subtle caption line below presenter frame so the right studio panel feels balanced and complete
+  // Balanced top studio bar directly above Hero presenter frame (eliminates top empty gap)
   ctx.save();
+  drawRoundedRectPath(ctx, frameX, 32, drawW, 48, 12);
+  ctx.fillStyle = 'rgba(7, 21, 53, 0.72)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(250, 204, 21, 0.42)';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  ctx.font = `800 18px ${hindiFont}`;
+  ctx.fillStyle = '#FACC15';
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'left';
+  ctx.fillText('● Scheme 2U · आधिकारिक पोर्टल', frameX + 20, 56);
+
+  ctx.font = `700 17px ${englishFont}`;
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+  ctx.textAlign = 'right';
+  ctx.fillText('बिहार और भारत के ताज़ा अपडेट', frameX + drawW - 20, 56);
+  ctx.restore();
+
+  // Balanced bottom info strip directly below Hero presenter frame (eliminates bottom empty gap)
+  ctx.save();
+  drawRoundedRectPath(ctx, frameX, frameY + drawH + 22, drawW, 52, 12);
+  ctx.fillStyle = 'rgba(7, 21, 53, 0.78)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(250, 204, 21, 0.42)';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
   ctx.font = `700 18px ${hindiFont}`;
-  ctx.fillStyle = 'rgba(250, 204, 21, 0.92)';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'top';
-  ctx.fillText('Scheme 2U · बिहार और भारत के ताज़ा अपडेट · @Scheme2U', frameX + drawW / 2, Math.min(656, frameY + drawH + 18));
+  ctx.fillStyle = '#FFFFFF';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('पात्रता  •  महत्वपूर्ण तिथियाँ  •  आधिकारिक लिंक', frameX + 20, frameY + drawH + 48);
+
+  ctx.font = `800 18px ${englishFont}`;
+  ctx.fillStyle = '#FACC15';
+  ctx.textAlign = 'right';
+  ctx.fillText('@Scheme2U', frameX + drawW - 20, frameY + drawH + 48);
   ctx.restore();
 
   // Thin bottom gold strip at bottom edge of the entire 1280×720 banner

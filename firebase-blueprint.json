@@ -22,6 +22,7 @@
         "bannerStoragePath": { "type": "string", "description": "Firebase Storage object path for featured banner" },
         "bannerContentType": { "type": "string", "description": "MIME type of uploaded featured banner" },
         "bannerHeadlineHi": { "type": "string", "description": "Hindi headline rendered on the featured banner" },
+        "youtubeVideoUrl": { "type": "string", "description": "Optional valid YouTube video URL associated with the post" },
         "excerpt": { "type": "string", "description": "Concise article excerpt" },
         "author": { "type": "string", "description": "Article author display name" },
         "sourceUrls": { "type": "array", "description": "List of referenced/verified source URLs" },

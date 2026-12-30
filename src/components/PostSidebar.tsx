@@ -9,28 +9,76 @@ import {
   FolderOpen,
   Mail,
   ChevronRight,
-  BookmarkCheck
+  BookmarkCheck,
+  Briefcase,
+  GraduationCap,
+  Trophy,
+  CheckSquare,
+  Star,
+  FileText,
+  Landmark,
+  BookOpen,
+  School,
+  ShieldCheck,
+  Monitor,
+  Sprout,
+  Home,
+  Info,
+  Phone,
+  Lock,
+  AlertCircle,
+  Link2
 } from 'lucide-react';
 import { CmsPost, SiteSettings, formatFirestoreDate, isSafeHttpUrl } from '../types/cms';
 import { CategoryType } from '../types';
 import { CATEGORIES, getCategoryById } from '../data/categories';
+import { TOPIC_PAGES, getTopicPage } from '../data/topicPages';
 import { SOCIAL_LINKS } from '../data/social';
 import { parseValidDateMs } from '../utils/postDisplay';
 
 const PODCAST_PHOTO_PRIMARY_SRC = '/images/scheme2u-founder.png';
 const PODCAST_PHOTO_FALLBACK_SRC = '/assets/aistudio/file_000000006908821183350f9a9c065704_734b3b7f.png';
 
-const IMPORTANT_SIDEBAR_CATEGORIES: CategoryType[] = [
-  'latest-jobs',
+// Key top-level real topic pages not duplicated by CATEGORIES (normalized)
+const EXTRA_REAL_TOPIC_IDS: string[] = [
   'bihar-jobs',
-  'schemes',
+  'central-jobs',
   'bihar-yojana',
-  'scholarships',
-  'admit-card',
-  'results',
-  'education',
-  'university',
-  'services'
+  'agriculture'
+];
+
+const CATEGORY_ICON_MAP: Record<string, React.ComponentType<{ className?: string }>> = {
+  jobs: Briefcase,
+  'latest-jobs': Briefcase,
+  'bihar-jobs': Briefcase,
+  'central-jobs': ShieldCheck,
+  'admit-card': GraduationCap,
+  results: Trophy,
+  'answer-key': CheckSquare,
+  scholarships: Star,
+  schemes: FileText,
+  'bihar-yojana': Landmark,
+  bihar: Landmark,
+  education: BookOpen,
+  university: School,
+  central: ShieldCheck,
+  services: Monitor,
+  admission: GraduationCap,
+  agriculture: Sprout
+};
+
+const USEFUL_SITE_LINKS: {
+  id: 'home' | 'about-us' | 'contact-us' | 'privacy-policy' | 'disclaimer';
+  href: string;
+  labelEn: string;
+  labelHi: string;
+  icon: React.ComponentType<{ className?: string }>;
+}[] = [
+  { id: 'home', href: '/', labelEn: 'Home', labelHi: 'होम (Home)', icon: Home },
+  { id: 'about-us', href: '/page/about-us', labelEn: 'About Us', labelHi: 'हमारे बारे में (About)', icon: Info },
+  { id: 'contact-us', href: '/page/contact-us', labelEn: 'Contact Us', labelHi: 'संपर्क करें (Contact)', icon: Phone },
+  { id: 'privacy-policy', href: '/page/privacy-policy', labelEn: 'Privacy Policy', labelHi: 'गोपनीयता नीति (Privacy)', icon: Lock },
+  { id: 'disclaimer', href: '/page/disclaimer', labelEn: 'Disclaimer', labelHi: 'अस्वीकरण (Disclaimer)', icon: AlertCircle }
 ];
 
 interface PostSidebarProps {
@@ -41,6 +89,8 @@ interface PostSidebarProps {
   siteSettings: SiteSettings;
   onNavigatePost: (slug: string) => void;
   onNavigateCategory: (category: CategoryType) => void;
+  onNavigateHome?: () => void;
+  onNavigatePolicy?: (slug: string) => void;
 }
 
 const SidebarPostThumbnail: React.FC<{ src?: string; alt: string }> = ({ src, alt }) => {
@@ -72,7 +122,9 @@ export const PostSidebar: React.FC<PostSidebarProps> = ({
   isHindi,
   siteSettings,
   onNavigatePost,
-  onNavigateCategory
+  onNavigateCategory,
+  onNavigateHome,
+  onNavigatePolicy
 }) => {
   const [avatarSrc, setAvatarSrc] = useState(PODCAST_PHOTO_PRIMARY_SRC);
 
@@ -90,20 +142,22 @@ export const PostSidebar: React.FC<PostSidebarProps> = ({
     : SOCIAL_LINKS.whatsapp.url;
   const contactEmail = siteSettings.contactEmail?.trim() || 'schemeofficialinfo@gmail.com';
 
-  // Verified, published posts excluding current post
+  // Verified, published posts excluding current post and incomplete rows
   const otherVerifiedPosts = useMemo(
     () =>
       allPublishedPosts.filter(
         (p) =>
           p.id !== currentPost.id &&
           p.slug !== currentPost.slug &&
+          Boolean(p.slug?.trim()) &&
+          Boolean((p.titleHi || p.titleEn)?.trim()) &&
           p.publicationStatus === 'published' &&
           p.verificationStatus === 'verified'
       ),
     [allPublishedPosts, currentPost.id, currentPost.slug]
   );
 
-  // Latest Updates (strictly chronological by real published/updated timestamp)
+  // Latest Updates (strictly chronological, up to 5 real published/verified posts, deduplicated by slug)
   const latestUpdates = useMemo(() => {
     const toMs = (p: CmsPost) => {
       const raw =
@@ -112,9 +166,16 @@ export const PostSidebar: React.FC<PostSidebarProps> = ({
         formatFirestoreDate(p.createdAt);
       return parseValidDateMs(raw) ?? 0;
     };
+    const seen = new Set<string>();
     return [...otherVerifiedPosts]
       .sort((a, b) => toMs(b) - toMs(a))
-      .slice(0, 4);
+      .filter((p) => {
+        const slug = p.slug.trim();
+        if (seen.has(slug)) return false;
+        seen.add(slug);
+        return true;
+      })
+      .slice(0, 5);
   }, [otherVerifiedPosts]);
 
   // Featured / Important Active Updates (NO fake views — prioritized by real upcoming deadlines, then Bihar scope & recency)
@@ -140,23 +201,86 @@ export const PostSidebar: React.FC<PostSidebarProps> = ({
       .slice(0, 3);
   }, [otherVerifiedPosts, latestUpdates]);
 
-  const sidebarCategories = useMemo(
-    () =>
-      IMPORTANT_SIDEBAR_CATEGORIES.map((id) => getCategoryById(id) || CATEGORIES.find((c) => c.id === id)).filter(
-        (c): c is NonNullable<typeof c> => Boolean(c)
-      ),
-    []
-  );
+  // Strictly valid, verified, published related posts excluding current post (up to 5, deduplicated by slug)
+  const validRelatedPosts = useMemo(() => {
+    const seen = new Set<string>();
+    const isValid = (item: CmsPost) => {
+      const slug = item.slug?.trim();
+      if (!slug) return false;
+      if (item.id === currentPost.id || slug === currentPost.slug) return false;
+      if (!((item.titleHi || item.titleEn)?.trim())) return false;
+      if (item.publicationStatus !== 'published' || item.verificationStatus !== 'verified') {
+        return false;
+      }
+      return true;
+    };
+
+    const result: CmsPost[] = [];
+    for (const item of relatedPosts) {
+      if (!isValid(item)) continue;
+      const slug = item.slug.trim();
+      if (seen.has(slug)) continue;
+      seen.add(slug);
+      result.push(item);
+      if (result.length >= 5) return result;
+    }
+
+    // Supplement strictly from real matching category/state posts if fewer than 5 provided
+    const extraMatches = otherVerifiedPosts
+      .filter((item) => !seen.has(item.slug.trim()))
+      .filter(
+        (item) =>
+          item.category === currentPost.category ||
+          (currentPost.stateScope && item.stateScope === currentPost.stateScope)
+      )
+      .sort((a, b) => (a.category === currentPost.category ? -1 : b.category === currentPost.category ? 1 : 0));
+
+    for (const item of extraMatches) {
+      const slug = item.slug.trim();
+      if (seen.has(slug)) continue;
+      seen.add(slug);
+      result.push(item);
+      if (result.length >= 5) break;
+    }
+    return result;
+  }, [relatedPosts, otherVerifiedPosts, currentPost.id, currentPost.slug, currentPost.category, currentPost.stateScope]);
+
+  // Dynamically combine all real CATEGORIES + key top-level TOPIC_PAGES (zero duplicates, zero invented categories)
+  const sidebarCategories = useMemo(() => {
+    const seenIds = new Set<string>();
+    const list: { id: CategoryType; labelEn: string; labelHi: string }[] = [];
+
+    const addEntry = (id: string, labelEn: string, labelHi: string) => {
+      if (seenIds.has(id)) return;
+      seenIds.add(id);
+      list.push({ id: id as CategoryType, labelEn, labelHi });
+    };
+
+    // Real DB categories from src/data/categories.ts
+    for (const cat of CATEGORIES) {
+      const shortHi = cat.labelHi.replace(/\s*\([^)]*\)\s*/g, '').trim();
+      addEntry(cat.id, cat.labelEn, shortHi || cat.labelHi);
+    }
+
+    // Key top-level real topic pages from src/data/topicPages.ts
+    for (const topicId of EXTRA_REAL_TOPIC_IDS) {
+      const topic = TOPIC_PAGES[topicId];
+      if (!topic) continue;
+      addEntry(topic.id, topic.shortEn, topic.shortHi);
+    }
+
+    return list;
+  }, []);
 
   const cardCls =
-    'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 sm:p-4';
+    'bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl p-3.5 shadow-[0_1px_2px_rgba(11,35,91,0.04)]';
   const headingCls =
-    'text-sm font-extrabold text-[#0B235B] dark:text-yellow-300 flex items-center gap-2 pb-2 mb-2.5 border-b border-slate-100 dark:border-slate-800';
+    'text-[13px] sm:text-sm font-extrabold text-[#0B235B] dark:text-yellow-300 flex items-center gap-2 pb-2 mb-2.5 border-b border-slate-100 dark:border-slate-800';
 
   return (
     <aside
       aria-label={isHindi ? 'साइडबार जानकारी' : 'Article sidebar'}
-      className="w-full space-y-4 lg:sticky lg:top-20 self-start no-print min-w-0"
+      className="w-full space-y-3.5 lg:sticky lg:top-20 self-start no-print min-w-0 overflow-hidden"
     >
       {/* 1. Compact Author / Brand Profile using the original 5:6 podcast photo (ZERO crop/distortion) */}
       <section className={cardCls}>
@@ -269,10 +393,13 @@ export const PostSidebar: React.FC<PostSidebarProps> = ({
                 '';
               return (
                 <li key={item.id} className="py-2.5 first:pt-0 last:pb-0">
-                  <button
-                    type="button"
-                    onClick={() => onNavigatePost(item.slug)}
-                    className="w-full flex items-start gap-3 text-left group cursor-pointer"
+                  <a
+                    href={`/post/${encodeURIComponent(item.slug)}`}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      onNavigatePost(item.slug);
+                    }}
+                    className="w-full flex items-start gap-3 text-left group"
                   >
                     <SidebarPostThumbnail
                       src={item.featuredImageUrl}
@@ -288,7 +415,7 @@ export const PostSidebar: React.FC<PostSidebarProps> = ({
                         </p>
                       )}
                     </div>
-                  </button>
+                  </a>
                 </li>
               );
             })}
@@ -307,14 +434,21 @@ export const PostSidebar: React.FC<PostSidebarProps> = ({
             {importantUpdates.map((item, idx) => {
               const title = isHindi ? item.titleHi || item.titleEn : item.titleEn || item.titleHi;
               const cat = getCategoryById(item.category);
+              const topic = cat ? undefined : getTopicPage(item.category);
+              const catLabel = isHindi
+                ? cat?.labelHi || topic?.shortHi || item.category
+                : cat?.labelEn || topic?.shortEn || item.category;
               return (
                 <li key={item.id}>
-                  <button
-                    type="button"
-                    onClick={() => onNavigatePost(item.slug)}
-                    className="w-full flex items-start gap-2.5 text-left group cursor-pointer"
+                  <a
+                    href={`/post/${encodeURIComponent(item.slug)}`}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      onNavigatePost(item.slug);
+                    }}
+                    className="w-full flex items-start gap-2.5 text-left group"
                   >
-                    <span className="w-6 h-6 rounded-lg bg-slate-100 dark:bg-slate-800 text-[#0B235B] dark:text-yellow-300 text-xs font-extrabold flex items-center justify-center shrink-0 tabular-nums mt-0.5">
+                    <span className="w-6 h-6 rounded-lg bg-[#0B235B]/5 dark:bg-slate-800 text-[#0B235B] dark:text-yellow-300 text-xs font-extrabold flex items-center justify-center shrink-0 tabular-nums mt-0.5">
                       {idx + 1}
                     </span>
                     <div className="min-w-0 flex-1">
@@ -322,11 +456,11 @@ export const PostSidebar: React.FC<PostSidebarProps> = ({
                         {title}
                       </p>
                       <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                        {isHindi ? cat?.labelHi || item.category : cat?.labelEn || item.category}
+                        {catLabel}
                         {item.applicationLastDate ? ` · ${isHindi ? 'अंतिम तिथि:' : 'Last:'} ${item.applicationLastDate}` : ''}
                       </p>
                     </div>
-                  </button>
+                  </a>
                 </li>
               );
             })}
@@ -335,25 +469,48 @@ export const PostSidebar: React.FC<PostSidebarProps> = ({
       )}
 
       {/* 5. Related Posts */}
-      {relatedPosts.length > 0 && (
-        <section className={cardCls}>
+      {validRelatedPosts.length > 0 && (
+        <section className={cardCls} data-sidebar-section="related-posts">
           <h2 className={headingCls}>
             <ChevronRight className="w-4 h-4 text-[#0B235B] dark:text-sky-400" />
             <span>{isHindi ? 'इस विषय से संबंधित' : 'Related Updates'}</span>
           </h2>
-          <ul className="space-y-2">
-            {relatedPosts.slice(0, 4).map((item) => {
+          <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+            {validRelatedPosts.map((item) => {
               const title = isHindi ? item.titleHi || item.titleEn : item.titleEn || item.titleHi;
+              const cat = getCategoryById(item.category);
+              const topic = cat ? undefined : getTopicPage(item.category);
+              const catLabel = isHindi
+                ? cat?.labelHi || topic?.shortHi || item.category
+                : cat?.labelEn || topic?.shortEn || item.category;
+              const displayDate =
+                formatFirestoreDate(item.publishedAt) ||
+                formatFirestoreDate(item.updatedAt) ||
+                '';
               return (
-                <li key={item.id}>
-                  <button
-                    type="button"
-                    onClick={() => onNavigatePost(item.slug)}
-                    className="w-full text-left text-xs sm:text-[13px] font-semibold text-slate-700 dark:text-slate-300 hover:text-[#0B235B] dark:hover:text-yellow-300 flex items-start gap-1.5 leading-snug cursor-pointer"
+                <li key={item.id} className="py-2.5 first:pt-0 last:pb-0">
+                  <a
+                    href={`/post/${encodeURIComponent(item.slug)}`}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      onNavigatePost(item.slug);
+                    }}
+                    className="w-full flex items-start gap-3 text-left group"
                   >
-                    <ChevronRight className="w-3.5 h-3.5 shrink-0 mt-0.5 text-slate-400" />
-                    <span className="line-clamp-2">{title}</span>
-                  </button>
+                    <SidebarPostThumbnail
+                      src={item.featuredImageUrl}
+                      alt={item.imageAltText || title}
+                    />
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <p className="text-xs sm:text-[13px] font-semibold text-slate-800 dark:text-slate-200 group-hover:text-[#0B235B] dark:group-hover:text-yellow-300 line-clamp-2 leading-snug">
+                        {title}
+                      </p>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                        {catLabel}
+                        {displayDate ? ` · ${displayDate}` : ''}
+                      </p>
+                    </div>
+                  </a>
                 </li>
               );
             })}
@@ -361,27 +518,74 @@ export const PostSidebar: React.FC<PostSidebarProps> = ({
         </section>
       )}
 
-      {/* 6. Important Categories */}
-      <section className={cardCls}>
+      {/* 6. All Website Categories (dynamically sourced, deduplicated, with crisp icons) */}
+      {sidebarCategories.length > 0 && (
+        <section className={cardCls} data-sidebar-section="important-categories">
+          <h2 className={headingCls}>
+            <FolderOpen className="w-4 h-4 text-[#0B235B] dark:text-yellow-300 shrink-0" />
+            <span>{isHindi ? 'सभी वेबसाइट श्रेणियाँ' : 'All Website Categories'}</span>
+          </h2>
+          <div className="grid grid-cols-2 gap-1.5">
+            {sidebarCategories.map((cat) => {
+              const Icon = CATEGORY_ICON_MAP[cat.id] || FolderOpen;
+              return (
+                <a
+                  key={cat.id}
+                  href={`/category/${encodeURIComponent(cat.id)}`}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    onNavigateCategory(cat.id);
+                  }}
+                  className="flex items-center gap-1.5 px-2.5 py-2 rounded-lg bg-slate-50/80 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 hover:bg-[#0B235B] hover:border-[#0B235B] dark:hover:border-yellow-400 text-[11.5px] font-semibold text-slate-800 dark:text-slate-200 hover:text-white dark:hover:text-yellow-300 transition-colors min-w-0 group"
+                >
+                  <Icon className="w-3.5 h-3.5 text-[#0B235B] group-hover:text-[#FACC15] dark:text-yellow-300 shrink-0" />
+                  <span className="truncate">{isHindi ? cat.labelHi : cat.labelEn}</span>
+                </a>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {/* 7. Useful Website Links (real existing pages) */}
+      <section className={cardCls} data-sidebar-section="useful-links">
         <h2 className={headingCls}>
-          <FolderOpen className="w-4 h-4 text-[#0B235B] dark:text-sky-400" />
-          <span>{isHindi ? 'महत्वपूर्ण श्रेणियाँ' : 'Important Categories'}</span>
+          <Link2 className="w-4 h-4 text-[#0B235B] dark:text-yellow-300 shrink-0" />
+          <span>{isHindi ? 'उपयोगी वेबसाइट लिंक' : 'Useful Website Links'}</span>
         </h2>
-        <div className="flex flex-wrap gap-2">
-          {sidebarCategories.map((cat) => (
-            <button
-              key={cat.id}
-              type="button"
-              onClick={() => onNavigateCategory(cat.id)}
-              className="px-3 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:border-[#0B235B] dark:hover:border-yellow-400 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:text-[#0B235B] dark:hover:text-yellow-300 transition-colors cursor-pointer"
-            >
-              {isHindi ? cat.labelHi : cat.labelEn}
-            </button>
-          ))}
-        </div>
+        <nav aria-label={isHindi ? 'उपयोगी वेबसाइट लिंक' : 'Useful website links'}>
+          <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+            {USEFUL_SITE_LINKS.map((link) => {
+              const Icon = link.icon;
+              return (
+                <li key={link.id}>
+                  <a
+                    href={link.href}
+                    onClick={(e) => {
+                      if (link.id === 'home' && onNavigateHome) {
+                        e.preventDefault();
+                        onNavigateHome();
+                      } else if (link.id !== 'home' && onNavigatePolicy) {
+                        e.preventDefault();
+                        onNavigatePolicy(link.id);
+                      }
+                    }}
+                    className="flex items-center justify-between gap-2 py-2 px-1.5 rounded-lg text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-[#0B235B]/5 hover:text-[#0B235B] dark:hover:text-yellow-300 transition-colors group"
+                  >
+                    <span className="flex items-center gap-2 min-w-0">
+                      <Icon className="w-3.5 h-3.5 text-[#0B235B]/80 dark:text-yellow-300 shrink-0" />
+                      <span className="truncate">{isHindi ? link.labelHi : link.labelEn}</span>
+                    </span>
+                    <ChevronRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-[#0B235B] shrink-0" />
+                  </a>
+                </li>
+              );
+            })}
+          </ul>
+        </nav>
       </section>
 
-      {/* 7. Future Advertisement Slot (AdSense-ready; stays collapsed when no ad script is active) */}
+      {/* 8. Future Advertisement Slot (AdSense-ready; stays collapsed when no ad script is active) */}
       <div
         id="scheme2u-sidebar-ad-slot"
         data-ad-slot="sidebar"

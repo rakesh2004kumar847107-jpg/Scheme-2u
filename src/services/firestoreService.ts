@@ -1062,12 +1062,16 @@ function buildValidatedPostPayload(input: Partial<CmsPost>, existing?: CmsPost) 
         : new Date().getFullYear(),
     featuredImageUrl,
     imageAltText: sanitizeString(input.imageAltText, 240),
-    ...(typeof input.bannerWidth === 'number' && input.bannerWidth > 0 && input.bannerWidth <= 4096
+    ...(input.bannerWidth === null
+      ? { bannerWidth: null }
+      : typeof input.bannerWidth === 'number' && input.bannerWidth > 0 && input.bannerWidth <= 4096
       ? { bannerWidth: Math.floor(input.bannerWidth) }
       : typeof existing?.bannerWidth === 'number'
       ? { bannerWidth: existing.bannerWidth }
       : {}),
-    ...(typeof input.bannerHeight === 'number' && input.bannerHeight > 0 && input.bannerHeight <= 4096
+    ...(input.bannerHeight === null
+      ? { bannerHeight: null }
+      : typeof input.bannerHeight === 'number' && input.bannerHeight > 0 && input.bannerHeight <= 4096
       ? { bannerHeight: Math.floor(input.bannerHeight) }
       : typeof existing?.bannerHeight === 'number'
       ? { bannerHeight: existing.bannerHeight }
@@ -1081,6 +1085,13 @@ function buildValidatedPostPayload(input: Partial<CmsPost>, existing?: CmsPost) 
     ...(input.bannerHeadlineHi !== undefined || existing?.bannerHeadlineHi !== undefined
       ? { bannerHeadlineHi: sanitizeString(input.bannerHeadlineHi ?? existing?.bannerHeadlineHi, 200) }
       : {}),
+    ...(() => {
+      const nextYt = input.youtubeVideoUrl !== undefined ? sanitizeOptionalUrl(input.youtubeVideoUrl) : undefined;
+      if (nextYt) return { youtubeVideoUrl: nextYt };
+      if (nextYt === '' && existing?.youtubeVideoUrl !== undefined) return { youtubeVideoUrl: '' };
+      if (nextYt === undefined && existing?.youtubeVideoUrl) return { youtubeVideoUrl: sanitizeOptionalUrl(existing.youtubeVideoUrl) };
+      return {};
+    })(),
     ...(input.excerpt !== undefined || existing?.excerpt !== undefined
       ? { excerpt: sanitizeString(input.excerpt ?? existing?.excerpt, 800) }
       : {}),

@@ -110,7 +110,9 @@ export const Scheme2uPresenterBanner: React.FC<Scheme2uPresenterBannerProps> = (
     );
   }
 
-  const activePhotoSrc = presenterFailed ? ORIGINAL_PRESENTER_ASSET_PATH : HERO_PRESENTER_BANNER_PHOTO;
+  const activePhotoSrc = presenterFailed
+    ? ORIGINAL_PRESENTER_ASSET_PATH
+    : HERO_PRESENTER_BANNER_PHOTO;
 
   return (
     <section
@@ -136,9 +138,9 @@ export const Scheme2uPresenterBanner: React.FC<Scheme2uPresenterBannerProps> = (
         aria-hidden="true"
       />
 
-      <div className="relative w-full h-full px-4 py-5 sm:px-6 sm:py-6 lg:px-8 lg:py-6 flex flex-col md:flex-row items-center justify-between gap-4 sm:gap-6 lg:gap-7">
-        {/* LEFT: Compact, high-contrast topic editorial lockup */}
-        <div className="w-full md:w-[36%] lg:w-[35%] min-w-0 text-center md:text-left space-y-2.5 sm:space-y-3 order-2 md:order-1">
+      <div className="relative w-full h-full px-3.5 py-4 sm:px-5 sm:py-4 lg:px-6 lg:py-4 flex flex-col md:flex-row items-center md:items-stretch justify-between gap-3.5 sm:gap-4 lg:gap-5">
+        {/* LEFT: Filled, high-contrast bold editorial topic column */}
+        <div className="w-full md:w-[39%] lg:w-[40%] min-w-0 text-center md:text-left flex flex-col justify-between gap-3 py-0.5 order-2 md:order-1">
           <div className="flex flex-wrap items-center justify-center md:justify-start gap-2">
             {onBrandClick ? (
               <button
@@ -158,28 +160,44 @@ export const Scheme2uPresenterBanner: React.FC<Scheme2uPresenterBannerProps> = (
             </span>
           </div>
 
-          <h2 className="text-lg sm:text-xl lg:text-[26px] xl:text-[30px] font-extrabold text-white leading-[1.28] md:border-l-4 md:border-[#FACC15] md:pl-3.5 [text-wrap:balance] break-words line-clamp-4">
-            {title}
-          </h2>
+          <div className="space-y-2.5 sm:space-y-3 my-auto">
+            <h2 className="text-xl sm:text-2xl md:text-[22px] lg:text-[27px] xl:text-[31px] font-extrabold text-white leading-[1.2] md:border-l-4 md:border-[#FACC15] md:pl-3.5 [text-wrap:balance] break-words line-clamp-4">
+              {title}
+            </h2>
 
-          <div className="inline-flex max-w-full items-center gap-2 px-3 py-1.5 sm:py-2 rounded-xl bg-white/10 border border-white/20 text-[11px] sm:text-xs font-semibold text-white/95">
-            <ShieldCheck className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#FACC15] shrink-0" />
-            <span className="break-words line-clamp-2">
-              {subline ||
-                (isHindi
-                  ? 'पात्रता • महत्वपूर्ण तिथियाँ • आधिकारिक लिंक'
-                  : 'Eligibility • Important Dates • Official Links')}
+            <div className="inline-flex max-w-full items-center gap-2 px-3 py-1.5 sm:py-2 rounded-xl bg-white/10 border border-white/20 text-[11px] sm:text-xs font-semibold text-white/95">
+              <ShieldCheck className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#FACC15] shrink-0" />
+              <span className="break-words line-clamp-2">
+                {subline ||
+                  (isHindi
+                    ? 'पात्रता • महत्वपूर्ण तिथियाँ • आधिकारिक लिंक'
+                    : 'Eligibility • Important Dates • Official Links')}
+              </span>
+            </div>
+          </div>
+
+          <div className="pt-2 border-t border-white/20 flex flex-col md:items-start items-center gap-0.5">
+            <p className="text-[11px] sm:text-xs font-extrabold text-[#FACC15] leading-tight">
+              {isHindi ? 'आधिकारिक स्रोत आधारित जानकारी' : 'Official Source-Based Updates'}
+            </p>
+            <p className="text-[10.5px] sm:text-[11px] font-semibold text-white/85 leading-tight">
+              {tagline || 'Bihar First · All India Second'}
+            </p>
+          </div>
+        </div>
+
+        {/* RIGHT: Exact Home Page Hero Banner Photo (3:2 uncropped) framed cleanly with balanced top/bottom strips */}
+        <div className="w-full md:w-[59%] lg:w-[58%] shrink-0 order-1 md:order-2 flex flex-col justify-between gap-2">
+          <div className="hidden md:flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-[#071535]/75 border border-[#FACC15]/35 text-[11px] font-bold">
+            <span className="text-[#FACC15] truncate">
+              ● {isHindi ? 'Scheme 2U · आधिकारिक पोर्टल' : 'Scheme 2U · Official Portal'}
+            </span>
+            <span className="text-white/90 shrink-0">
+              {isHindi ? 'बिहार व भारत अपडेट' : 'Bihar & India Updates'}
             </span>
           </div>
 
-          <p className="text-[11px] sm:text-xs font-semibold text-[#FACC15]/95">
-            {tagline || 'Bihar First · All India Second'} · @Scheme2U
-          </p>
-        </div>
-
-        {/* RIGHT: Large Original Hero Banner Presenter Photo (exact 3:2 ratio, ZERO crop/stretch/distortion) */}
-        <div className="w-full md:w-[62%] lg:w-[63%] shrink-0 order-1 md:order-2 flex flex-col items-center justify-center">
-          <div className="w-full aspect-[3/2] rounded-2xl p-1 sm:p-1.5 bg-gradient-to-br from-[#FACC15] via-white to-[#EAB308] shadow-[0_16px_38px_-10px_rgba(2,8,23,0.78)]">
+          <div className="w-full aspect-[3/2] rounded-2xl p-1 bg-gradient-to-br from-[#FACC15] via-white to-[#EAB308] shadow-[0_14px_34px_-10px_rgba(2,8,23,0.78)] my-auto">
             <div className="w-full h-full rounded-[12px] overflow-hidden bg-[#071535] flex items-center justify-center">
               <img
                 src={activePhotoSrc}
@@ -196,11 +214,13 @@ export const Scheme2uPresenterBanner: React.FC<Scheme2uPresenterBannerProps> = (
               />
             </div>
           </div>
-          <p className="mt-2 hidden md:block text-[11px] font-semibold text-[#FACC15]/95 tracking-wide">
-            {isHindi
-              ? 'आधिकारिक स्रोत आधारित जानकारी · @Scheme2U'
-              : 'Official Source-Based Updates · @Scheme2U'}
-          </p>
+
+          <div className="hidden md:flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-[#071535]/75 border border-[#FACC15]/35 text-[11px] font-bold">
+            <span className="text-white/95 truncate">
+              {isHindi ? 'पात्रता • महत्वपूर्ण तिथियाँ • आवेदन प्रक्रिया' : 'Eligibility • Dates • Apply Process'}
+            </span>
+            <span className="text-[#FACC15] shrink-0">@Scheme2U</span>
+          </div>
         </div>
       </div>
     </section>
