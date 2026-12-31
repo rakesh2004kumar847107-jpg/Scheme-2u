@@ -803,7 +803,16 @@ async function startServer() {
         seoTitle: typeof post.seoTitle === 'string' ? post.seoTitle.slice(0, 200) : '',
         seoDescription: typeof post.seoDescription === 'string' ? post.seoDescription.slice(0, 400) : '',
         publicationStatus: typeof post.publicationStatus === 'string' ? post.publicationStatus : 'draft',
-        sourceChangedFlag: Boolean(post.sourceChangedFlag)
+        sourceChangedFlag: Boolean(post.sourceChangedFlag),
+        reviewFlags: Array.isArray(post.reviewFlags)
+          ? post.reviewFlags.filter((f): f is string => typeof f === 'string').slice(0, 12)
+          : [],
+        sourceEvidence: Array.isArray(post.sourceEvidence)
+          ? post.sourceEvidence
+              .filter((ev) => ev && typeof ev.field === 'string')
+              .slice(0, 30)
+              .map((ev) => ({ field: String(ev.field).slice(0, 100) }))
+          : []
       };
 
       const result = await autoVerifySinglePost(sanitizedInput, {

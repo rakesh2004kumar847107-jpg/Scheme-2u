@@ -59,6 +59,10 @@ import {
   SCHEME2U_DESIGN
 } from './Scheme2uArticleTemplate';
 import { doesBannerMatchTopic, isPresenterAssetUrl } from '../utils/localAssets';
+import {
+  extractManagedLinksFromPost,
+  mapManualLinkTypeToClassifierType
+} from '../utils/manualLinks';
 
 const parseDocumentLines = (raw: string): string[] => {
   return raw
@@ -277,7 +281,62 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
 
   const importantLinksResult = useMemo(() => {
     if (!post) return { officialWebsite: null, links: [] };
-    const profileForLinks = getPostContentProfile(post.category);
+    const topicContext = {
+      title: post.titleHi || post.titleEn || '',
+      slug: post.slug || '',
+      subcategory: post.subcategory || '',
+      tags: Array.isArray(post.tags) ? post.tags : [],
+      advertisementNumber: post.advertisementNumber || '',
+      organization: post.organizationHi || post.organizationEn || ''
+    };
+    const profileForLinks = getPostContentProfile(post.category, topicContext);
+    const { links: managedLinks, isLocked: manualLinksLocked } = extractManagedLinksFromPost(post, {
+      officialWebsiteLabel: isHindi
+        ? profileForLinks.fields.officialWebsiteUrl.labelHi
+        : profileForLinks.fields.officialWebsiteUrl.labelEn,
+      officialApplicationLabel: isHindi
+        ? profileForLinks.fields.officialApplicationUrl.labelHi
+        : profileForLinks.fields.officialApplicationUrl.labelEn,
+      officialPdfLabel: isHindi
+        ? profileForLinks.fields.officialPdfUrl.labelHi
+        : profileForLinks.fields.officialPdfUrl.labelEn
+    });
+
+    if (manualLinksLocked) {
+      const manualWebsite = managedLinks.find((l) => l.linkType === 'official_website');
+      const manualWebsiteIsOfficial = Boolean(
+        manualWebsite &&
+          (() => {
+            try {
+              const host = new URL(manualWebsite.url).hostname.toLowerCase().replace(/^www\./, '');
+              return /\.(gov\.in|nic\.in|ac\.in|edu\.in|res\.in|gov)$/i.test(host);
+            } catch {
+              return false;
+            }
+          })()
+      );
+      const extraManual = managedLinks
+        .filter((l) => !(manualWebsiteIsOfficial && l.id === manualWebsite?.id))
+        .map((l) => ({
+          label: l.label,
+          url: l.url,
+          type: mapManualLinkTypeToClassifierType(l.linkType),
+          isDirectPdf: l.linkType === 'direct_pdf',
+          isManualProtected: true
+        }));
+      return buildCleanImportantLinks({
+        officialWebsiteUrl: manualWebsiteIsOfficial ? manualWebsite?.url || '' : '',
+        officialSourceUrl: post.officialSourceUrl,
+        officialSourceName: manualWebsiteIsOfficial ? manualWebsite?.label || post.officialSourceName : post.officialSourceName,
+        extraLinks: extraManual,
+        category: post.category,
+        ...topicContext,
+        isHindi,
+        maxLinks: Math.max(1, Math.min(5, extraManual.length || 3)),
+        manualLinksLocked: true
+      });
+    }
+
     return buildCleanImportantLinks({
       officialWebsiteUrl: post.officialWebsiteUrl,
       officialSourceUrl: post.officialSourceUrl,
@@ -290,6 +349,8 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
       officialPdfLabel: isHindi
         ? profileForLinks.fields.officialPdfUrl.labelHi
         : profileForLinks.fields.officialPdfUrl.labelEn,
+      category: post.category,
+      ...topicContext,
       isHindi,
       maxLinks: 3
     });

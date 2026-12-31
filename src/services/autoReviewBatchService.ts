@@ -11,6 +11,11 @@ import {
   normalizeSourceTitleKey,
   upsertChecklistIntoEvidence
 } from './smartVerifyService';
+import {
+  MANUAL_LINK_FIELD_PREFIX,
+  MANUAL_LINKS_LOCK_FLAG,
+  hasManualLinksLock
+} from '../utils/manualLinks';
 
 export type AutoReviewEvidenceMode =
   | 'direct_official_pdf'
@@ -229,6 +234,8 @@ export function buildPostPatchFromAutoVerify(
     !options.isDuplicate &&
     post.publicationStatus !== 'published';
 
+  const manualLocked = hasManualLinksLock(post);
+
   // Apply safe factual corrections ONLY for VERIFIED candidates
   const mergedFields: Partial<CmsPost> = {};
   if (isVerifiedCandidate && result.correctedFields) {
@@ -255,20 +262,29 @@ export function buildPostPatchFromAutoVerify(
     applyIfNonEmpty('eligibility');
     applyIfNonEmpty('ageLimit');
     applyIfNonEmpty('applicationFee');
-    applyIfNonEmpty('officialApplicationUrl');
-    applyIfNonEmpty('officialPdfUrl');
-    applyIfNonEmpty('officialWebsiteUrl');
-    applyIfNonEmpty('officialSourceUrl');
+    // NEVER overwrite manually edited / locked official links during AI Auto Review
+    if (!manualLocked) {
+      applyIfNonEmpty('officialApplicationUrl');
+      applyIfNonEmpty('officialPdfUrl');
+      applyIfNonEmpty('officialWebsiteUrl');
+      applyIfNonEmpty('officialSourceUrl');
+    }
   }
 
-  const effectiveSourceUrl =
-    (mergedFields.officialSourceUrl as string) ||
-    result.retrievedOfficialUrls[0] ||
-    post.officialSourceUrl ||
-    '';
+  const effectiveSourceUrl = manualLocked
+    ? post.officialSourceUrl || result.retrievedOfficialUrls[0] || ''
+    : (mergedFields.officialSourceUrl as string) ||
+      result.retrievedOfficialUrls[0] ||
+      post.officialSourceUrl ||
+      '';
 
-  // Build claim evidence capped so 8 checklist items + <= 22 claims strictly <= 30
-  const claimEvidence: SourceEvidenceItem[] = result.claims.slice(0, 22).map((c) => ({
+  const existingManualEvidence = Array.isArray(post.sourceEvidence)
+    ? post.sourceEvidence.filter((ev) => ev?.field?.startsWith(MANUAL_LINK_FIELD_PREFIX))
+    : [];
+
+  // Build claim evidence capped so 8 checklist items + manual links + claims strictly <= 30
+  const maxClaims = Math.max(0, 22 - existingManualEvidence.length);
+  const claimEvidence: SourceEvidenceItem[] = result.claims.slice(0, maxClaims).map((c) => ({
     field: String(c.field || c.claim || 'Claim').slice(0, 100),
     value: String(c.officialValue || c.postValue || '').slice(0, 300),
     sourceUrl: isSafeHttpUrl(c.sourceUrl) ? c.sourceUrl : '',
@@ -286,7 +302,7 @@ export function buildPostPatchFromAutoVerify(
   }));
 
   const combinedEvidence = upsertChecklistIntoEvidence(
-    claimEvidence,
+    [...existingManualEvidence, ...claimEvidence],
     result.checklist,
     effectiveSourceUrl,
     result.explanation.slice(0, 160),
@@ -321,7 +337,10 @@ export function buildPostPatchFromAutoVerify(
       ? SMART_FLAG_INCORRECT
       : SMART_FLAG_HOLD;
 
-  const reviewFlags = mergeReviewFlags(post.reviewFlags, [primaryFlag]);
+  const reviewFlags = mergeReviewFlags(
+    post.reviewFlags,
+    manualLocked ? [primaryFlag, MANUAL_LINKS_LOCK_FLAG] : [primaryFlag]
+  );
 
   const verificationStatus: CmsPost['verificationStatus'] =
     isVerifiedCandidate

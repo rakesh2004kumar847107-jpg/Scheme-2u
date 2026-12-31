@@ -1,6 +1,10 @@
 import * as cheerio from 'cheerio';
 import { PDFParse } from 'pdf-parse';
 import { assertSafePublicUrl } from './security';
+import {
+  classifyLinkTypeByTopic,
+  type ClassifiedLinkType
+} from '../src/utils/linkRelevance';
 
 export type SourceFailureCode =
   | 'http_401'
@@ -34,17 +38,7 @@ export interface DiscoveredLink {
   isNoticeSubpage: boolean;
 }
 
-export type ImportantLinkType =
-  | 'pdf'
-  | 'apply'
-  | 'admit_card'
-  | 'result'
-  | 'model_paper'
-  | 'answer_key'
-  | 'portal'
-  | 'guideline'
-  | 'official'
-  | 'other';
+export type ImportantLinkType = ClassifiedLinkType;
 
 export interface ExtractedImportantLink {
   label: string;
@@ -557,34 +551,7 @@ const IGNORE_SUBPAGE_REGEX =
   /(logout|sitemap|contact|about-us|\/about|tender|rti|gallery|photo|video|feedback|privacy|disclaimer|terms|accessibility|screen-?reader|facebook\.com|twitter\.com|x\.com|youtube\.com|instagram\.com|linkedin\.com|play\.google\.com|t\.me|whatsapp\.com|api\.whatsapp|pinterest\.com|share\?)/i;
 
 function classifyImportantLinkType(label: string, url: string, isDirectPdf: boolean): ImportantLinkType {
-  const combined = `${label} ${url}`.toLowerCase();
-  if (/model[\s_-]*paper|question[\s_-]*paper|sample[\s_-]*paper|मॉडल[\s]*पेपर/.test(combined)) {
-    return 'model_paper';
-  }
-  if (/admit[\s_-]*card|hall[\s_-]*ticket|call[\s_-]*letter|प्रवेश[\s]*पत्र/.test(combined)) {
-    return 'admit_card';
-  }
-  if (/answer[\s_-]*key|उत्तर[\s]*कुंजी/.test(combined)) {
-    return 'answer_key';
-  }
-  if (/result|merit[\s_-]*list|cut[\s_-]*off|रिजल्ट|परिणाम/.test(combined)) {
-    return 'result';
-  }
-  if (/apply|registration|online[\s_-]*form|आवेदन/.test(combined)) {
-    return 'apply';
-  }
-  if (/guideline|instruction|prospectus|brochure|syllabus|notification|गाइडलाइन|दिशा/.test(combined)) {
-    return isDirectPdf ? 'pdf' : 'guideline';
-  }
-  if (isDirectPdf) {
-    return 'pdf';
-  }
-  if (/(\.gov\.in|\.nic\.in|\.ac\.in|\.edu\.in)/.test(url.toLowerCase())) {
-    if (/portal|login|status|dashboard|student|scholarship/.test(combined)) return 'portal';
-    return 'official';
-  }
-  if (/portal|login|status|official/.test(combined)) return 'portal';
-  return 'other';
+  return classifyLinkTypeByTopic(label, url, isDirectPdf);
 }
 
 export function smartChunkExtractedText(text: string, maxChars: number): string {
@@ -674,8 +641,16 @@ export async function fetchOfficialWebpage(rawUrl: string): Promise<WebpageExtra
     const pdfLinkSet = new Set<string>();
     const applyLinkSet = new Set<string>();
 
+    const hasMainContentRoot = $('main, article, [role="main"], .entry-content, .post-content, .article-content').length > 0;
+    const CHROME_CONTAINER_SELECTOR =
+      'header, footer, nav, aside, .sidebar, #sidebar, .widget, .related-posts, .related-articles, .recent-posts, .breadcrumb, .breadcrumbs, .site-header, .site-footer, .navbar, .topbar, .mobile-menu';
+
     $('a[href]').each((_idx, el) => {
       const $el = $(el);
+      // Skip unrelated site-wide navigation/sidebar/footer links when the page has a real main/article body
+      if (hasMainContentRoot && $el.closest(CHROME_CONTAINER_SELECTOR).length > 0) {
+        return;
+      }
       const href = $el.attr('href');
       const abs = resolveAbsoluteUrl(href, finalUrl);
       if (!abs) return;
@@ -768,14 +743,18 @@ export async function fetchOfficialWebpage(rawUrl: string): Promise<WebpageExtra
       }
     });
 
-    // Prioritize direct PDFs first, then apply/model_paper/admit_card/result/official, capped cleanly
+    // Prioritize direct PDFs first, then topic-specific links, capped cleanly
     const priorityOrder: Record<ImportantLinkType, number> = {
       pdf: 1,
       model_paper: 2,
       admit_card: 2,
       result: 2,
       answer_key: 2,
-      apply: 3,
+      admission: 3,
+      scholarship: 3,
+      recruitment: 3,
+      scheme: 3,
+      apply: 4,
       guideline: 4,
       official: 5,
       portal: 5,

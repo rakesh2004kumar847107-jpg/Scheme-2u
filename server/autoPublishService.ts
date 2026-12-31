@@ -28,6 +28,15 @@ import {
 } from './sourceFetcher';
 import { assertSafePublicUrl } from './security';
 import { proofreadArticleFields, type HindiProofreadReport } from '../src/utils/hindiProofreader';
+import {
+  buildCategoryLinkPromptRules,
+  checkRecruitmentEntityAlignment,
+  detectLinkTopicKind,
+  isLinkRelevantToTopic,
+  isThirdPartyNewsOrBlogUrl,
+  scoreLinkForTopic,
+  type LinkPostIdentityContext
+} from '../src/utils/linkRelevance';
 
 export type SourceCoverageStatus =
   | 'Included'
@@ -405,28 +414,37 @@ function parseJsonResponse<T>(rawText: string): T {
   }
 }
 
-function extractOfficialLinksFromWebpage(extract: WebpageExtract): {
+function extractOfficialLinksFromWebpage(
+  extract: WebpageExtract,
+  postContext?: LinkPostIdentityContext
+): {
   officialPages: string[];
   officialPdfs: string[];
 } {
   const officialPages = new Set<string>();
   const officialPdfs = new Set<string>();
 
+  const matchesCurrentPost = (url: string, label?: string): boolean => {
+    if (isThirdPartyNewsOrBlogUrl(url)) return false;
+    if (!postContext) return true;
+    return checkRecruitmentEntityAlignment({ url, label }, postContext).ok;
+  };
+
   for (const pdf of extract.pdfLinks || []) {
     const clean = safeHttp(pdf);
-    if (clean && isOfficialGovDomain(clean)) {
+    if (clean && isOfficialGovDomain(clean) && matchesCurrentPost(clean)) {
       officialPdfs.add(clean);
     }
   }
   for (const link of extract.applyLinks || []) {
     const clean = safeHttp(link);
-    if (clean && isOfficialGovDomain(clean) && clean !== extract.finalUrl) {
+    if (clean && isOfficialGovDomain(clean) && clean !== extract.finalUrl && matchesCurrentPost(clean)) {
       officialPages.add(clean);
     }
   }
   for (const item of extract.discoveredLinks || []) {
     const clean = safeHttp(item.url);
-    if (!clean) continue;
+    if (!clean || !matchesCurrentPost(clean, item.text)) continue;
     if (item.isPdf && isOfficialGovDomain(clean)) {
       officialPdfs.add(clean);
     } else if (item.isNoticeSubpage && isOfficialGovDomain(clean) && clean !== extract.finalUrl) {
@@ -455,41 +473,7 @@ function detectTopicKind(params: {
   category?: string;
   sourceText?: string;
 }): DetectedTopicKind {
-  const titleAndUrl = `${params.title || ''} ${params.url || ''}`.toLowerCase();
-  const cat = (params.category || '').toLowerCase();
-  const snippet = `${titleAndUrl} ${(params.sourceText || '').slice(0, 1200)}`.toLowerCase();
-
-  if (/\b(model[\s_-]*paper|question[\s_-]*paper|sample[\s_-]*paper)\b|मॉडल[\s]*पेपर/.test(titleAndUrl)) {
-    return 'model_paper';
-  }
-  if (cat === 'admit-card' || /\b(admit[\s_-]*card|hall[\s_-]*ticket|call[\s_-]*letter)\b|प्रवेश[\s]*पत्र/.test(titleAndUrl)) {
-    return 'admit_card';
-  }
-  if (cat === 'answer-key' || /\b(answer[\s_-]*key)\b|उत्तर[\s]*कुंजी/.test(titleAndUrl)) {
-    return 'answer_key';
-  }
-  if (cat === 'results' || /\b(result|merit[\s_-]*list|cut[\s_-]*off|score[\s_-]*card)\b|रिजल्ट|परिणाम/.test(titleAndUrl)) {
-    return 'result';
-  }
-  if (cat === 'scholarships' || /\b(scholarship|nsp|medhasoft|pms|pre[\s_-]*matric|post[\s_-]*matric|fellowship|stipend)\b|छात्रवृत्ति/.test(snippet)) {
-    return 'scholarship';
-  }
-  if (cat === 'jobs' || /\b(recruitment|vacancy|bharti|advt|advertisement|aedo|bpsc|ssc|rrb|upsc|constable|teacher\s+bharti)\b|भर्ती|रिक्तियाँ|पदों/.test(snippet)) {
-    return 'recruitment';
-  }
-  if (cat === 'admission' || cat === 'university' || /\b(admission|merit\s*list|counseling|counselling|registration\s*form|inter\s*admission|ug\s*admission|pg\s*admission|lnmu|ppu)\b|नामांकन|प्रवेश\s*परीक्षा/.test(titleAndUrl)) {
-    return 'admission';
-  }
-  if (cat === 'schemes' || /\b(yojana|scheme|pm[\s_-]*kisan|awas|ayushman|ration|subsidy|pension|dbt|myscheme)\b|योजना/.test(snippet)) {
-    return 'scheme';
-  }
-  if (cat === 'services' || /\b(online\s*service|certificate|caste|income|domicile|pan\s*card|aadhaar|voter|passport|driving\s*licen)\b|प्रमाण\s*पत्र|सेवा/.test(snippet)) {
-    return 'service';
-  }
-  if (/\b(model[\s_-]*paper|question[\s_-]*paper|sample[\s_-]*paper)\b|मॉडल[\s]*पेपर/.test(snippet)) {
-    return 'model_paper';
-  }
-  return 'education';
+  return detectLinkTopicKind(params);
 }
 
 const FEE_EXPLICIT_CLAUSE_REGEX =
@@ -956,12 +940,51 @@ export async function generateCompleteArticleFromUrl(params: {
   const inputUrl = parsedUrl.toString();
   const normalizedCat = (params.preferredCategory || '').trim().toLowerCase();
   const normalizedNotes = (params.extraNotes || '').trim().slice(0, 1000).toLowerCase();
-  const cacheKey = `${normalizeCacheUrlKey(inputUrl)}|${normalizedCat}|${normalizedNotes}`;
+  const cacheKey = `v2|${normalizeCacheUrlKey(inputUrl)}|${normalizedCat}|${normalizedNotes}`;
 
+  // Never reuse cached links across different URLs/posts; only return exact-match cache with fresh copy
   if (!params.forceRefresh) {
     const cached = getCachedGeneratedArticle(cacheKey);
-    if (cached) {
-      return cached;
+    if (cached && normalizeCacheUrlKey(cached.officialSourceUrl || inputUrl) !== '') {
+      const cachedContext: LinkPostIdentityContext = {
+        title: cached.titleHi || cached.titleEn,
+        slug: cached.slug,
+        category: cached.category,
+        subcategory: cached.subcategory,
+        tags: cached.tags,
+        advertisementNumber: cached.advertisementNumber,
+        organization: cached.organizationHi || cached.organizationEn
+      };
+      const topic = cached.detectedTopicKind || 'education';
+      const safeLinks = (cached.importantLinks || []).filter((l) =>
+        isLinkRelevantToTopic(topic, {
+          url: l.url,
+          label: l.label,
+          type: l.type,
+          isDirectPdf: l.isDirectPdf,
+          isOfficial: isOfficialGovDomain(l.url)
+        }, cachedContext)
+      );
+      return {
+        ...cached,
+        importantLinks: safeLinks,
+        officialPdfUrl:
+          cached.officialPdfUrl &&
+          isLinkRelevantToTopic(topic, { url: cached.officialPdfUrl, type: 'pdf', isDirectPdf: true }, cachedContext)
+            ? cached.officialPdfUrl
+            : '',
+        officialApplicationUrl:
+          cached.officialApplicationUrl &&
+          isLinkRelevantToTopic(topic, { url: cached.officialApplicationUrl, type: 'apply' }, cachedContext)
+            ? cached.officialApplicationUrl
+            : '',
+        officialWebsiteUrl:
+          cached.officialWebsiteUrl &&
+          isOfficialGovDomain(cached.officialWebsiteUrl) &&
+          isLinkRelevantToTopic(topic, { url: cached.officialWebsiteUrl, type: 'official' }, cachedContext)
+            ? cached.officialWebsiteUrl
+            : ''
+      };
     }
   }
 
@@ -1067,7 +1090,13 @@ export async function generateCompleteArticleFromUrl(params: {
       }
     }
 
-    const discovered = extractOfficialLinksFromWebpage(primaryWeb);
+    const preliminaryIdentity: LinkPostIdentityContext = {
+      title: primaryWeb.title || '',
+      slug: '',
+      category: params.preferredCategory || '',
+      organization: ''
+    };
+    const discovered = extractOfficialLinksFromWebpage(primaryWeb, preliminaryIdentity);
     const pageTargets = discovered.officialPages.slice(0, 2);
     if (pageTargets.length > 0) {
       const pageResults = await Promise.all(pageTargets.map((u) => fetchOfficialWebpageCached(u)));
@@ -1211,7 +1240,11 @@ export async function generateCompleteArticleFromUrl(params: {
     });
   };
 
-  if (primaryPdf?.ok) {
+  const preliminaryIdentityForLinks: LinkPostIdentityContext = {
+    title: primaryWeb?.title || '',
+    category: params.preferredCategory || ''
+  };
+  if (primaryPdf?.ok && !isThirdPartyNewsOrBlogUrl(primaryPdf.finalUrl || inputUrl)) {
     addRealLink({
       label: 'Direct Notification / Document PDF',
       url: primaryPdf.finalUrl || inputUrl,
@@ -1220,9 +1253,13 @@ export async function generateCompleteArticleFromUrl(params: {
     });
   }
   for (const imp of primaryWeb?.importantLinks || []) {
+    if (isThirdPartyNewsOrBlogUrl(imp.url)) continue;
+    if (!checkRecruitmentEntityAlignment({ url: imp.url, label: imp.label }, preliminaryIdentityForLinks).ok) continue;
     addRealLink(imp);
   }
   for (const pdf of linkedPdfExtracts) {
+    if (isThirdPartyNewsOrBlogUrl(pdf.finalUrl)) continue;
+    if (!checkRecruitmentEntityAlignment({ url: pdf.finalUrl }, preliminaryIdentityForLinks).ok) continue;
     addRealLink({
       label: 'Official Notification PDF',
       url: pdf.finalUrl,
@@ -1232,6 +1269,10 @@ export async function generateCompleteArticleFromUrl(params: {
   }
   for (const pg of [...paginationExtraPages, ...linkedOfficialPages]) {
     for (const imp of (pg.importantLinks || []).slice(0, 15)) {
+      // STRICT: only keep links from linked/pagination pages if they are official AND aligned with the current post!
+      if (isThirdPartyNewsOrBlogUrl(imp.url)) continue;
+      if (!isOfficialGovDomain(imp.url)) continue;
+      if (!checkRecruitmentEntityAlignment({ url: imp.url, label: imp.label }, preliminaryIdentityForLinks).ok) continue;
       addRealLink(imp);
     }
   }
@@ -1359,6 +1400,10 @@ SEO & METADATA:
 - imageAltText: clear Hindi/English description for the 16:9 featured banner.
 - faqs: **5–7** genuinely helpful, unique Hindi Q&As based strictly on verified source facts.
 - officialApplicationUrl / officialPdfUrl / officialWebsiteUrl / officialSourceUrl: use ONLY real URLs found in the extracted sources or official links — NEVER invent or guess URLs!
+- ${buildCategoryLinkPromptRules(preliminaryTopicKind)}
+- STRICT POST ISOLATION: Even within the SAME department website (e.g. BPSSC bpssc.bihar.gov.in hosting BOTH Sub-Inspector/SI and Forest Range Officer, or BPSC hosting TRE and AEDO), NEVER include a link, PDF, or portal belonging to a DIFFERENT recruitment post or DIFFERENT advertisement number!
+- Do NOT put third-party news/blog websites or the input article source URL into Important Links. Leave any unconfirmed/unavailable URL field EMPTY ("").
+- Keep Important Links strictly limited to 1–3 useful, deduplicated, topic-matching official links.
 
 HINDI SPELLING, GRAMMAR & TERMINOLOGY QUALITY (MANDATORY):
 - Write pure, natural, easy-to-read Devanagari Hindi understandable to Bihar readers.
@@ -1518,23 +1563,54 @@ HINDI SPELLING, GRAMMAR & TERMINOLOGY QUALITY (MANDATORY):
     sourceText: combinedSourceText
   });
 
-  // Strictly validate URLs against actually discovered source URLs so AI can NEVER invent broken/fake links
+  const finalPostIdentity: LinkPostIdentityContext = {
+    title: titleHi || titleEn || primaryWeb?.title || '',
+    slug,
+    category: chosenCategory,
+    subcategory: String(parsedRaw.subcategory || '').trim(),
+    tags,
+    advertisementNumber: String(parsedRaw.advertisementNumber || '').trim(),
+    organization: String(parsedRaw.organizationHi || parsedRaw.organizationEn || '').trim()
+  };
+
+  // Strictly validate URLs against actually discovered source URLs AND exact post identity
+  // so AI can NEVER invent fake links or leak links from another recruitment in the same department
   const allowedUrlMap = new Map<string, ExtractedImportantLink>();
   for (const l of allRealImportantLinks) {
     allowedUrlMap.set(l.url.replace(/\/+$/, '').toLowerCase(), l);
   }
   const mergedImportantLinks: ExtractedImportantLink[] = [];
   const addedImpUrls = new Set<string>();
+  const normalizedInputSourceKey = normalizeCacheUrlKey(resolvedPrimaryUrl);
   const pushVerifiedLink = (item: ExtractedImportantLink) => {
     const clean = safeHttp(item.url);
     if (!clean) return;
+    if (isThirdPartyNewsOrBlogUrl(clean)) return;
+    // Never auto-inject the third-party input article URL into Important Links
+    if (!isOfficialGovDomain(clean) && normalizeCacheUrlKey(clean) === normalizedInputSourceKey) return;
     const norm = clean.replace(/\/+$/, '').toLowerCase();
     if (addedImpUrls.has(norm)) return;
+    const isPdf = Boolean(item.isDirectPdf) || /\.pdf($|\?)/i.test(clean);
+    if (
+      !isLinkRelevantToTopic(
+        detectedTopicKind,
+        {
+          url: clean,
+          label: item.label,
+          type: item.type,
+          isDirectPdf: isPdf,
+          isOfficial: isOfficialGovDomain(clean)
+        },
+        finalPostIdentity
+      )
+    ) {
+      return;
+    }
     addedImpUrls.add(norm);
     mergedImportantLinks.push({
       ...item,
       url: clean,
-      isDirectPdf: item.isDirectPdf || /\.pdf($|\?)/i.test(clean) || undefined,
+      isDirectPdf: isPdf || undefined,
       verified: true
     });
   };
@@ -1550,35 +1626,165 @@ HINDI SPELLING, GRAMMAR & TERMINOLOGY QUALITY (MANDATORY):
       });
     }
   }
-  // Always keep direct PDFs and high-priority extracted links even if AI omitted them!
-  for (const real of allRealImportantLinks) {
-    if (real.isDirectPdf || ['model_paper', 'admit_card', 'result', 'answer_key', 'apply', 'official', 'portal'].includes(real.type)) {
+  // Add only topic-relevant, entity-matched direct PDFs and official links (never cross-recruitment leaks!)
+  const relevantRealSorted = allRealImportantLinks
+    .filter((real) =>
+      !isThirdPartyNewsOrBlogUrl(real.url) &&
+      isLinkRelevantToTopic(
+        detectedTopicKind,
+        {
+          url: real.url,
+          label: real.label,
+          type: real.type,
+          isDirectPdf: real.isDirectPdf,
+          isOfficial: isOfficialGovDomain(real.url)
+        },
+        finalPostIdentity
+      )
+    )
+    .sort((a, b) => {
+      const sa = scoreLinkForTopic(
+        detectedTopicKind,
+        {
+          url: a.url,
+          label: a.label,
+          type: a.type,
+          isDirectPdf: a.isDirectPdf,
+          isOfficial: isOfficialGovDomain(a.url)
+        },
+        finalPostIdentity
+      );
+      const sb = scoreLinkForTopic(
+        detectedTopicKind,
+        {
+          url: b.url,
+          label: b.label,
+          type: b.type,
+          isDirectPdf: b.isDirectPdf,
+          isOfficial: isOfficialGovDomain(b.url)
+        },
+        finalPostIdentity
+      );
+      return sb - sa;
+    });
+
+  for (const real of relevantRealSorted) {
+    // Require exact official domain or exact matching link selected by AI — never pull arbitrary non-official links
+    if (!isOfficialGovDomain(real.url)) continue;
+    const isExactTopicLink =
+      real.type === detectedTopicKind ||
+      real.isDirectPdf ||
+      (detectedTopicKind === 'recruitment' && real.type === 'apply') ||
+      (detectedTopicKind === 'scholarship' && real.type === 'apply') ||
+      (detectedTopicKind === 'admission' && real.type === 'apply') ||
+      (detectedTopicKind === 'scheme' && real.type === 'apply');
+    if (isExactTopicLink || real.type === 'guideline') {
       pushVerifiedLink(real);
     }
+    if (mergedImportantLinks.length >= 12) break;
   }
-  const finalImportantLinks = mergedImportantLinks.slice(0, 20);
+
+  const finalImportantLinks = mergedImportantLinks
+    .sort((a, b) => {
+      const sa = scoreLinkForTopic(
+        detectedTopicKind,
+        {
+          url: a.url,
+          label: a.label,
+          type: a.type,
+          isDirectPdf: a.isDirectPdf,
+          isOfficial: isOfficialGovDomain(a.url)
+        },
+        finalPostIdentity
+      );
+      const sb = scoreLinkForTopic(
+        detectedTopicKind,
+        {
+          url: b.url,
+          label: b.label,
+          type: b.type,
+          isDirectPdf: b.isDirectPdf,
+          isOfficial: isOfficialGovDomain(b.url)
+        },
+        finalPostIdentity
+      );
+      return sb - sa;
+    })
+    .slice(0, 12);
+
+  const isTopicSafeUrl = (raw?: string, explicitType?: string, label?: string): boolean => {
+    const clean = safeHttp(raw);
+    if (!clean) return false;
+    if (isThirdPartyNewsOrBlogUrl(clean)) return false;
+    return isLinkRelevantToTopic(
+      detectedTopicKind,
+      {
+        url: clean,
+        label,
+        type: explicitType,
+        isDirectPdf: /\.pdf($|\?)/i.test(clean),
+        isOfficial: isOfficialGovDomain(clean)
+      },
+      finalPostIdentity
+    );
+  };
 
   const bestPdfCandidate =
-    (safeHttp(parsedRaw.officialPdfUrl) && allowedUrlMap.has(safeHttp(parsedRaw.officialPdfUrl).replace(/\/+$/, '').toLowerCase())
+    (safeHttp(parsedRaw.officialPdfUrl) &&
+    allowedUrlMap.has(safeHttp(parsedRaw.officialPdfUrl).replace(/\/+$/, '').toLowerCase()) &&
+    isOfficialGovDomain(safeHttp(parsedRaw.officialPdfUrl)) &&
+    isTopicSafeUrl(
+      parsedRaw.officialPdfUrl,
+      'pdf',
+      allowedUrlMap.get(safeHttp(parsedRaw.officialPdfUrl).replace(/\/+$/, '').toLowerCase())?.label
+    )
       ? safeHttp(parsedRaw.officialPdfUrl)
       : '') ||
-    finalImportantLinks.find((l) => l.isDirectPdf)?.url ||
-    (primaryPdf?.ok ? primaryPdf.finalUrl : '') ||
+    finalImportantLinks.find((l) => l.isDirectPdf && isOfficialGovDomain(l.url))?.url ||
+    (primaryPdf?.ok && isOfficialGovDomain(primaryPdf.finalUrl) && isTopicSafeUrl(primaryPdf.finalUrl, 'pdf')
+      ? primaryPdf.finalUrl
+      : '') ||
     '';
 
+  const allowsGenericApply =
+    detectedTopicKind === 'recruitment' ||
+    detectedTopicKind === 'scholarship' ||
+    detectedTopicKind === 'admission' ||
+    detectedTopicKind === 'scheme' ||
+    detectedTopicKind === 'service';
+
+  const aiApplyRaw = safeHttp(parsedRaw.officialApplicationUrl);
+  const matchedApplyMeta = aiApplyRaw
+    ? allowedUrlMap.get(aiApplyRaw.replace(/\/+$/, '').toLowerCase())
+    : undefined;
   const bestApplyCandidate =
-    (safeHttp(parsedRaw.officialApplicationUrl) && allowedUrlMap.has(safeHttp(parsedRaw.officialApplicationUrl).replace(/\/+$/, '').toLowerCase())
-      ? safeHttp(parsedRaw.officialApplicationUrl)
+    (aiApplyRaw &&
+    matchedApplyMeta &&
+    isOfficialGovDomain(aiApplyRaw) &&
+    isTopicSafeUrl(aiApplyRaw, matchedApplyMeta.type, matchedApplyMeta.label) &&
+    (allowsGenericApply || matchedApplyMeta.type === detectedTopicKind)
+      ? aiApplyRaw
       : '') ||
-    finalImportantLinks.find((l) => l.type === 'apply')?.url ||
+    finalImportantLinks.find(
+      (l) =>
+        isOfficialGovDomain(l.url) &&
+        !l.isDirectPdf &&
+        (allowsGenericApply
+          ? l.type === detectedTopicKind || l.type === 'apply'
+          : l.type === detectedTopicKind)
+    )?.url ||
     '';
 
+  // STRICT: Never fall back to the input article / third-party officialSourceUrl as officialWebsiteUrl!
+  const aiWebsiteRaw = safeHttp(parsedRaw.officialWebsiteUrl);
   const bestWebsiteCandidate =
-    (safeHttp(parsedRaw.officialWebsiteUrl) && isOfficialGovDomain(safeHttp(parsedRaw.officialWebsiteUrl))
-      ? safeHttp(parsedRaw.officialWebsiteUrl)
+    (aiWebsiteRaw &&
+    isOfficialGovDomain(aiWebsiteRaw) &&
+    isTopicSafeUrl(aiWebsiteRaw, 'official')
+      ? aiWebsiteRaw
       : '') ||
-    finalImportantLinks.find((l) => isOfficialGovDomain(l.url))?.url ||
-    (safeHttp(parsedRaw.officialWebsiteUrl) || officialSourceUrl);
+    finalImportantLinks.find((l) => isOfficialGovDomain(l.url) && !l.isDirectPdf)?.url ||
+    '';
 
   const feeEval = computeApplicationFeeStatus({
     topicKind: detectedTopicKind,
@@ -1587,20 +1793,22 @@ HINDI SPELLING, GRAMMAR & TERMINOLOGY QUALITY (MANDATORY):
     aiStatus: parsedRaw.applicationFeeStatus
   });
 
-  // Preserve ALL multi-link downloads (e.g. subject-wise Model Paper PDFs) inside fullContentHi cleanly
+  // Preserve limited topic-relevant download links inside fullContentHi only when >=2 direct PDFs exist
+  // (e.g. subject-wise Model Paper PDFs); never inject duplicate non-PDF link blocks
   let enrichedFullContentHi = String(parsedRaw.fullContentHi || '').trim().slice(0, 72000);
   const downloadableExtras = finalImportantLinks.filter(
-    (l) => l.isDirectPdf || ['model_paper', 'admit_card', 'result', 'answer_key', 'apply'].includes(l.type)
+    (l) => l.isDirectPdf && isLinkRelevantToTopic(detectedTopicKind, { url: l.url, label: l.label, type: l.type, isDirectPdf: true })
   );
   if (
     downloadableExtras.length >= 2 &&
-    !/##\s*(?:महत्वपूर्ण\s*(?:डाउनलोड|डायरेक्ट)\s*लिंक|Direct\s*Download\s*Links)/i.test(enrichedFullContentHi)
+    detectedTopicKind === 'model_paper' &&
+    !/##\s*(?:महत्वपूर्ण\s*(?:डाउनलोड|डायरेक्ट)\s*लिंक|Direct\s*Download\s*Links|मॉडल\s*पेपर\s*PDF)/i.test(enrichedFullContentHi)
   ) {
     const linkRows = downloadableExtras
-      .slice(0, 12)
-      .map((l) => `| ${l.label.replace(/\|/g, '/').slice(0, 80)} | [यहाँ देखें / डाउनलोड करें](${l.url}) |`)
+      .slice(0, 3)
+      .map((l) => `| ${l.label.replace(/\|/g, '/').slice(0, 80)} | [PDF डाउनलोड करें](${l.url}) |`)
       .join('\n');
-    const linksSection = `\n\n## महत्वपूर्ण डाउनलोड व डायरेक्ट लिंक\n\n| विवरण | आधिकारिक / सीधा लिंक |\n| --- | --- |\n${linkRows}`;
+    const linksSection = `\n\n## मॉडल पेपर PDF डाउनलोड लिंक\n\n| विषय / विवरण | आधिकारिक PDF लिंक |\n| --- | --- |\n${linkRows}`;
     const disclaimerIdx = enrichedFullContentHi.search(/\n##\s*अस्वीकरण|\n\*\*अस्वीकरण/);
     if (disclaimerIdx > 0) {
       enrichedFullContentHi = `${enrichedFullContentHi.slice(0, disclaimerIdx)}${linksSection}\n${enrichedFullContentHi.slice(disclaimerIdx)}`;

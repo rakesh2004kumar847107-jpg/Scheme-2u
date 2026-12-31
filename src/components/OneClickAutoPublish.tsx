@@ -1883,6 +1883,14 @@ export const OneClickAutoPublish: React.FC<OneClickAutoPublishProps> = ({
                     officialApplicationUrl: article.officialApplicationUrl,
                     officialPdfUrl: article.officialPdfUrl,
                     extraLinks: Array.isArray(article.importantLinks) ? article.importantLinks : [],
+                    category: article.category,
+                    subcategory: article.subcategory,
+                    title: article.titleHi || article.titleEn,
+                    slug: article.slug,
+                    tags: article.tags,
+                    advertisementNumber: article.advertisementNumber || '',
+                    organization: article.organizationHi || article.organizationEn || '',
+                    topicKind: article.detectedTopicKind,
                     isHindi: true,
                     maxLinks: 3
                   });
