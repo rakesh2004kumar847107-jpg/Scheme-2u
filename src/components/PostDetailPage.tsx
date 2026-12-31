@@ -41,10 +41,12 @@ import { getPostDateInfo, getRelatedCmsPosts } from '../utils/postDisplay';
 import {
   getPostContentProfile,
   isMissingConfirmationText,
-  parseStructuredHowToApply
+  parseStructuredHowToApply,
+  stripMissingConfirmationLines
 } from '../utils/postStructure';
 import {
   RichMarkdownArticle,
+  buildCleanImportantLinks,
   deduplicateArticleContent,
   estimateReadingTimeMinutes,
   extractTocFromMarkdown,
@@ -58,41 +60,6 @@ import {
 } from './Scheme2uArticleTemplate';
 import { doesBannerMatchTopic, isPresenterAssetUrl } from '../utils/localAssets';
 
-const RelatedPostThumbnail: React.FC<{
-  src?: string;
-  alt: string;
-  categoryLabel: string;
-}> = ({ src, alt, categoryLabel }) => {
-  const [failed, setFailed] = useState(false);
-
-  if (!isSafeHttpUrl(src) || failed) {
-    return (
-      <div className="w-full aspect-video rounded-xl bg-gradient-to-br from-[#061433] via-[#0B235B] to-[#1740A0] flex flex-col items-center justify-center p-3 text-center">
-        <span className="text-sm font-extrabold tracking-tight text-white">
-          SCHEME <span className="text-yellow-400">2U</span>
-        </span>
-        <span className="mt-1 text-[11px] font-semibold text-blue-100 line-clamp-1">
-          {categoryLabel}
-        </span>
-      </div>
-    );
-  }
-
-  return (
-    <div className="w-full aspect-video rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200/70 dark:border-slate-700 overflow-hidden">
-      <img
-        src={src}
-        alt={alt}
-        loading="lazy"
-        decoding="async"
-        referrerPolicy="no-referrer"
-        onError={() => setFailed(true)}
-        className="w-full h-full object-cover block"
-      />
-    </div>
-  );
-};
-
 const parseDocumentLines = (raw: string): string[] => {
   return raw
     .split(/\r?\n|•|;/)
@@ -104,7 +71,7 @@ const parseTextLines = (raw: string): string[] =>
   raw
     .split(/\r?\n/)
     .map((l) => l.replace(/^[-*•]\s*/, '').trim())
-    .filter(Boolean);
+    .filter((l) => l.length > 0 && !isMissingConfirmationText(l));
 
 interface PostDetailPageProps {
   slug: string;
@@ -197,7 +164,9 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
       )
     : '';
   const summary = post
-    ? (isHindi ? post.shortSummaryHi || post.shortSummaryEn : post.shortSummaryEn || post.shortSummaryHi).trim()
+    ? stripMissingConfirmationLines(
+        isHindi ? post.shortSummaryHi || post.shortSummaryEn : post.shortSummaryEn || post.shortSummaryHi
+      ).trim()
     : '';
   const rawBodyContent = post
     ? isHindi
@@ -259,9 +228,72 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
   );
 
   const validFaqs = useMemo(
-    () => (post?.faqs || []).filter((f) => f.q?.trim() && f.a?.trim()),
+    () =>
+      (post?.faqs || []).filter(
+        (f) => f.q?.trim() && f.a?.trim() && !isMissingConfirmationText(f.a)
+      ),
     [post?.faqs]
   );
+
+  const eligibilityLines = useMemo(
+    () => (post?.eligibility?.trim() ? parseTextLines(post.eligibility) : []),
+    [post?.eligibility]
+  );
+
+  const ageLimitLines = useMemo(
+    () =>
+      post?.ageLimit?.trim()
+        ? post.ageLimit
+            .split(/\r?\n|;|•/)
+            .map((l) => l.replace(/^[-*•]\s*/, '').trim())
+            .filter((l) => l.length > 0 && !isMissingConfirmationText(l))
+        : [],
+    [post?.ageLimit]
+  );
+
+  const feeLines = useMemo(
+    () =>
+      post?.applicationFee?.trim()
+        ? post.applicationFee
+            .split(/\r?\n|;|•/)
+            .map((l) => l.replace(/^[-*•]\s*/, '').trim())
+            .filter((l) => l.length > 0 && !isMissingConfirmationText(l))
+        : [],
+    [post?.applicationFee]
+  );
+
+  const selectionProcessText = useMemo(
+    () => (post?.selectionProcess?.trim() ? stripMissingConfirmationLines(post.selectionProcess) : ''),
+    [post?.selectionProcess]
+  );
+
+  const importantInstructionsText = useMemo(
+    () =>
+      post?.importantInstructions?.trim()
+        ? stripMissingConfirmationLines(post.importantInstructions)
+        : '',
+    [post?.importantInstructions]
+  );
+
+  const importantLinksResult = useMemo(() => {
+    if (!post) return { officialWebsite: null, links: [] };
+    const profileForLinks = getPostContentProfile(post.category);
+    return buildCleanImportantLinks({
+      officialWebsiteUrl: post.officialWebsiteUrl,
+      officialSourceUrl: post.officialSourceUrl,
+      officialSourceName: post.officialSourceName,
+      officialApplicationUrl: post.officialApplicationUrl,
+      officialApplicationLabel: isHindi
+        ? profileForLinks.fields.officialApplicationUrl.labelHi
+        : profileForLinks.fields.officialApplicationUrl.labelEn,
+      officialPdfUrl: post.officialPdfUrl,
+      officialPdfLabel: isHindi
+        ? profileForLinks.fields.officialPdfUrl.labelHi
+        : profileForLinks.fields.officialPdfUrl.labelEn,
+      isHindi,
+      maxLinks: 3
+    });
+  }, [post, isHindi]);
 
   // Deduplicate redundant sections inside fullContentHi/En without modifying stored DB data
   const bodyContent = useMemo(() => {
@@ -269,30 +301,37 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
     return deduplicateArticleContent(rawBodyContent, {
       shortSummary: summary,
       hasStructuredDates: validDates.length > 0,
-      hasStructuredEligibility:
-        Boolean(post.eligibility?.trim()) && !isMissingConfirmationText(post.eligibility),
-      hasStructuredAge:
-        Boolean(post.ageLimit?.trim()) && !isMissingConfirmationText(post.ageLimit),
-      hasStructuredFee:
-        Boolean(post.applicationFee?.trim()) && !isMissingConfirmationText(post.applicationFee),
+      hasStructuredEligibility: eligibilityLines.length > 0,
+      hasStructuredAge: ageLimitLines.length > 0,
+      hasStructuredFee: feeLines.length > 0,
       hasStructuredDocs: docItems.length > 0,
-      hasStructuredSelection:
-        Boolean(post.selectionProcess?.trim()) && !isMissingConfirmationText(post.selectionProcess),
+      hasStructuredSelection: Boolean(selectionProcessText.trim()),
       hasStructuredHowToApply: applySteps.length > 0,
       hasStructuredOfficialLinks:
-        isSafeHttpUrl(post.officialApplicationUrl) ||
-        isSafeHttpUrl(post.officialPdfUrl) ||
-        isSafeHttpUrl(post.officialWebsiteUrl),
+        importantLinksResult.links.length > 0 || Boolean(importantLinksResult.officialWebsite),
       hasStructuredFaqs: validFaqs.length > 0,
       structuredRawTexts: {
         dates: validDates.map((d) => `${d.label} ${d.value}`).join(' '),
-        eligibility: post.eligibility || '',
+        eligibility: eligibilityLines.join(' '),
         docs: post.requiredDocuments || '',
         howToApply: post.howToApply || '',
-        selection: post.selectionProcess || ''
+        selection: selectionProcessText
       }
     });
-  }, [post, rawBodyContent, summary, validDates, docItems.length, applySteps.length, validFaqs.length]);
+  }, [
+    post,
+    rawBodyContent,
+    summary,
+    validDates,
+    eligibilityLines,
+    ageLimitLines.length,
+    feeLines.length,
+    docItems.length,
+    selectionProcessText,
+    applySteps.length,
+    importantLinksResult,
+    validFaqs.length
+  ]);
 
   const readingMinutes = useMemo(
     () =>
@@ -325,7 +364,7 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
         text: isHindi ? 'महत्वपूर्ण तिथियाँ' : 'Important Dates'
       });
     }
-    if (post.eligibility && !isMissingConfirmationText(post.eligibility)) {
+    if (eligibilityLines.length > 0 || ageLimitLines.length > 0 || feeLines.length > 0) {
       list.push({
         id: 'sec-eligibility',
         text: isHindi ? 'पात्रता एवं योग्यता' : 'Eligibility Criteria'
@@ -343,14 +382,10 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
         text: isHindi ? 'आवेदन / जांच प्रक्रिया' : 'How to Apply / Check'
       });
     }
-    if (
-      isSafeHttpUrl(post.officialApplicationUrl) ||
-      isSafeHttpUrl(post.officialPdfUrl) ||
-      isSafeHttpUrl(post.officialWebsiteUrl)
-    ) {
+    if (importantLinksResult.links.length > 0) {
       list.push({
         id: 'sec-official-links',
-        text: isHindi ? 'आधिकारिक लिंक एवं PDF' : 'Official Links & PDF'
+        text: isHindi ? 'महत्वपूर्ण लिंक' : 'Important Links'
       });
     }
     if (validFaqs.length > 0) {
@@ -360,7 +395,19 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
       });
     }
     return list;
-  }, [post, bodyContent, validDates.length, docItems.length, applySteps.length, validFaqs.length, isHindi]);
+  }, [
+    post,
+    bodyContent,
+    validDates.length,
+    eligibilityLines.length,
+    ageLimitLines.length,
+    feeLines.length,
+    docItems.length,
+    applySteps.length,
+    importantLinksResult.links.length,
+    validFaqs.length,
+    isHindi
+  ]);
 
   const handleCopyLink = async () => {
     const shareUrl = window.location.href;
@@ -435,10 +482,7 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
   const verifiedDateStr = formatFirestoreDate(post.lastVerifiedDate);
   const isVerifiedPost = post.verificationStatus === 'verified';
 
-  const hasApplyUrl = isSafeHttpUrl(post.officialApplicationUrl);
   const hasPdfUrl = isSafeHttpUrl(post.officialPdfUrl);
-  const hasWebsiteUrl = isSafeHttpUrl(post.officialWebsiteUrl);
-  const hasOfficialSourceUrl = isSafeHttpUrl(post.officialSourceUrl);
   const hasFeaturedImage = isSafeHttpUrl(post.featuredImageUrl) && !featuredImgFailed;
   const bannerTopicCheck = hasFeaturedImage
     ? doesBannerMatchTopic(
@@ -458,12 +502,13 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
   const hasVacancies = Boolean(post.totalVacancies?.trim()) && !isMissingConfirmationText(post.totalVacancies);
   const hasSalaryOrBenefit = Boolean(post.salaryPayScale?.trim()) && !isMissingConfirmationText(post.salaryPayScale);
   const hasAdvtNo = Boolean(post.advertisementNumber?.trim()) && !isMissingConfirmationText(post.advertisementNumber);
-  const hasEligibility = Boolean(post.eligibility?.trim()) && !isMissingConfirmationText(post.eligibility);
-  const hasAgeLimit = Boolean(post.ageLimit?.trim()) && !isMissingConfirmationText(post.ageLimit);
-  const hasFee = Boolean(post.applicationFee?.trim()) && !isMissingConfirmationText(post.applicationFee);
-  const hasSelection = Boolean(post.selectionProcess?.trim()) && !isMissingConfirmationText(post.selectionProcess);
-  const hasInstructions =
-    Boolean(post.importantInstructions?.trim()) && !isMissingConfirmationText(post.importantInstructions);
+  const hasEligibility = eligibilityLines.length > 0;
+  const hasAgeLimit = ageLimitLines.length > 0;
+  const hasFee = feeLines.length > 0;
+  const hasSelection = Boolean(selectionProcessText.trim());
+  const hasInstructions = Boolean(importantInstructionsText.trim());
+
+  const officialWebsiteDisplay = importantLinksResult.officialWebsite;
 
   const rawSummaryHighlights: Array<{ label: string; value: string; highlight?: boolean; urgent?: boolean } | null> = [
     orgName ? { label: isHindi ? 'विभाग / संस्था' : 'Organization', value: orgName } : null,
@@ -497,6 +542,16 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
           label: isHindi ? profile.fields.applicationLastDate.labelHi : profile.fields.applicationLastDate.labelEn,
           value: post.applicationLastDate,
           urgent: true
+        }
+      : null,
+    officialWebsiteDisplay
+      ? {
+          label: isHindi ? 'आधिकारिक वेबसाइट' : 'Official Website',
+          value:
+            officialWebsiteDisplay.name &&
+            officialWebsiteDisplay.name.toLowerCase() !== officialWebsiteDisplay.displayUrl.toLowerCase()
+              ? `${officialWebsiteDisplay.name} (${officialWebsiteDisplay.displayUrl})`
+              : officialWebsiteDisplay.displayUrl
         }
       : null
   ];
@@ -878,7 +933,7 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
                       <span>{isHindi ? profile.fields.eligibility.labelHi : profile.fields.eligibility.labelEn}</span>
                     </h3>
                     <ol className="space-y-2 text-sm text-black leading-relaxed">
-                      {parseTextLines(post.eligibility).map((line, i) => (
+                      {eligibilityLines.map((line, i) => (
                         <li key={i} className="flex items-start gap-2.5 break-words">
                           <span className="w-5 h-5 rounded-md bg-[#0B235B] text-[#FACC15] text-xs font-extrabold flex items-center justify-center shrink-0 tabular-nums mt-0.5">
                             {i + 1}
@@ -897,16 +952,12 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
                       <span>{isHindi ? profile.fields.ageLimit.labelHi : profile.fields.ageLimit.labelEn}</span>
                     </h3>
                     <ul className="space-y-1.5 text-sm text-black leading-relaxed tabular-nums">
-                      {(post.ageLimit || '')
-                        .split(/\r?\n|;|•/)
-                        .map((l) => l.replace(/^[-*•]\s*/, '').trim())
-                        .filter(Boolean)
-                        .map((line, i) => (
-                          <li key={i} className="flex items-start gap-2 break-words">
-                            <span className="w-1.5 h-1.5 rounded-full bg-[#0B235B] shrink-0 mt-2" />
-                            <span>{renderInlineFormatted(line)}</span>
-                          </li>
-                        ))}
+                      {ageLimitLines.map((line, i) => (
+                        <li key={i} className="flex items-start gap-2 break-words">
+                          <span className="w-1.5 h-1.5 rounded-full bg-[#0B235B] shrink-0 mt-2" />
+                          <span>{renderInlineFormatted(line)}</span>
+                        </li>
+                      ))}
                     </ul>
                   </div>
                 )}
@@ -918,16 +969,12 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
                       <span>{isHindi ? profile.fields.applicationFee.labelHi : profile.fields.applicationFee.labelEn}</span>
                     </h3>
                     <ul className="space-y-1.5 text-sm text-black leading-relaxed tabular-nums">
-                      {(post.applicationFee || '')
-                        .split(/\r?\n|;|•/)
-                        .map((l) => l.replace(/^[-*•]\s*/, '').trim())
-                        .filter(Boolean)
-                        .map((line, i) => (
-                          <li key={i} className="flex items-start gap-2 break-words">
-                            <span className="w-1.5 h-1.5 rounded-full bg-[#0B235B] shrink-0 mt-2" />
-                            <span>{renderInlineFormatted(line)}</span>
-                          </li>
-                        ))}
+                      {feeLines.map((line, i) => (
+                        <li key={i} className="flex items-start gap-2 break-words">
+                          <span className="w-1.5 h-1.5 rounded-full bg-[#0B235B] shrink-0 mt-2" />
+                          <span>{renderInlineFormatted(line)}</span>
+                        </li>
+                      ))}
                     </ul>
                   </div>
                 )}
@@ -944,7 +991,7 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
                   {isHindi ? profile.fields.selectionProcess.labelHi : profile.fields.selectionProcess.labelEn}
                 </span>
               </h2>
-              <RichMarkdownArticle content={post.selectionProcess || ''} />
+              <RichMarkdownArticle content={selectionProcessText} />
             </section>
           )}
 
@@ -1039,13 +1086,13 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
                 <span>{isHindi ? 'महत्वपूर्ण निर्देश (Important Instructions)' : 'Important Instructions'}</span>
               </h2>
               <div className="text-sm text-black leading-[1.75] break-words">
-                <RichMarkdownArticle content={post.importantInstructions || ''} />
+                <RichMarkdownArticle content={importantInstructionsText} />
               </div>
             </section>
           )}
 
-          {/* 7. Important Links & Notification PDF (ALWAYS immediately above FAQs) */}
-          {(hasApplyUrl || hasPdfUrl || hasWebsiteUrl || hasOfficialSourceUrl) && (
+          {/* 7. Important Links — single deduplicated section (1–3 useful links) ALWAYS immediately above FAQs */}
+          {importantLinksResult.links.length > 0 && (
             <section
               id="sec-official-links"
               data-section="important-links"
@@ -1054,91 +1101,55 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
               <div className="px-4 py-3 bg-[#0B235B] text-white text-sm font-extrabold flex items-center justify-between gap-2">
                 <span className="flex items-center gap-2">
                   <ExternalLink className="w-4 h-4 text-[#FACC15] shrink-0" />
-                  <span>{isHindi ? 'महत्वपूर्ण आधिकारिक लिंक (Important Links)' : 'Important Official Links'}</span>
+                  <span>{isHindi ? 'महत्वपूर्ण लिंक (Important Links)' : 'Important Links'}</span>
                 </span>
               </div>
               <div className="divide-y divide-[#E2E8F0] bg-white">
-                {hasApplyUrl && (
-                  <div className="p-3.5 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                    <span className="text-sm font-bold text-black">
-                      {isHindi ? profile.fields.officialApplicationUrl.labelHi : profile.fields.officialApplicationUrl.labelEn}
-                    </span>
-                    <a
-                      href={post.officialApplicationUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-[#0B235B] hover:bg-[#071535] text-white text-xs sm:text-sm font-extrabold transition-colors"
+                {importantLinksResult.links.map((lnk) => {
+                  const canPreviewPdf = lnk.isPdf && hasPdfUrl && lnk.url === (post.officialPdfUrl || '').trim();
+                  return (
+                    <div
+                      key={lnk.key}
+                      className="p-3.5 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
                     >
-                      <span>{isHindi ? 'यहाँ क्लिक करें' : 'Click Here'}</span>
-                      <ExternalLink className="w-3.5 h-3.5 text-[#FACC15]" />
-                    </a>
-                  </div>
-                )}
-
-                {hasPdfUrl && (
-                  <div className="p-3.5 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                    <span className="text-sm font-bold text-black">
-                      {isHindi ? 'आधिकारिक अधिसूचना / PDF नोटिस' : 'Official Notification PDF'}
-                    </span>
-                    <div className="flex flex-wrap gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setShowPdfPreview(true)}
-                        className="no-print min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#CBD5E1] bg-[#F8FAFC] hover:bg-[#EFF6FF] text-black text-xs sm:text-sm font-bold cursor-pointer"
-                      >
-                        <Eye className="w-4 h-4 text-[#0B235B]" />
-                        <span>{isHindi ? 'PDF देखें' : 'Preview PDF'}</span>
-                      </button>
-                      <a
-                        href={post.officialPdfUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs sm:text-sm font-extrabold transition-colors"
-                      >
-                        <FileDown className="w-4 h-4" />
-                        <span>{isHindi ? 'डाउनलोड PDF' : 'Download PDF'}</span>
-                      </a>
+                      <span className="text-sm font-bold text-black break-words">
+                        {lnk.label}
+                      </span>
+                      <div className="flex flex-wrap gap-2 shrink-0">
+                        {canPreviewPdf && (
+                          <button
+                            type="button"
+                            onClick={() => setShowPdfPreview(true)}
+                            className="no-print min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#CBD5E1] bg-[#F8FAFC] hover:bg-[#EFF6FF] text-black text-xs sm:text-sm font-bold cursor-pointer"
+                          >
+                            <Eye className="w-4 h-4 text-[#0B235B]" />
+                            <span>{isHindi ? 'PDF देखें' : 'Preview PDF'}</span>
+                          </button>
+                        )}
+                        <a
+                          href={lnk.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className={
+                            lnk.isPdf
+                              ? 'min-h-[42px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs sm:text-sm font-extrabold transition-colors'
+                              : lnk.kind === 'primary'
+                              ? 'min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-[#0B235B] hover:bg-[#071535] text-white text-xs sm:text-sm font-extrabold transition-colors'
+                              : 'min-h-[42px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl border border-[#0B235B] bg-white text-[#0B235B] hover:bg-[#EFF6FF] text-xs sm:text-sm font-extrabold transition-colors'
+                          }
+                        >
+                          {lnk.isPdf && <FileDown className="w-4 h-4" />}
+                          <span>{lnk.actionLabel}</span>
+                          {!lnk.isPdf && (
+                            <ExternalLink
+                              className={`w-3.5 h-3.5 ${lnk.kind === 'primary' ? 'text-[#FACC15]' : ''}`}
+                            />
+                          )}
+                        </a>
+                      </div>
                     </div>
-                  </div>
-                )}
-
-                {hasWebsiteUrl && (
-                  <div className="p-3.5 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                    <span className="text-sm font-bold text-black">
-                      {isHindi ? 'आधिकारिक विभाग वेबसाइट' : 'Official Website'}
-                    </span>
-                    <a
-                      href={post.officialWebsiteUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl border border-[#0B235B] bg-white text-[#0B235B] hover:bg-[#EFF6FF] text-xs sm:text-sm font-extrabold transition-colors"
-                    >
-                      <span>{isHindi ? 'वेबसाइट खोलें' : 'Visit Portal'}</span>
-                      <ExternalLink className="w-3.5 h-3.5" />
-                    </a>
-                  </div>
-                )}
-
-                {hasOfficialSourceUrl && post.officialSourceUrl !== post.officialWebsiteUrl && (
-                  <div className="p-3.5 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-                    <span className="font-semibold text-[#374151]">
-                      {isHindi ? 'सत्यापित आधिकारिक स्रोत:' : 'Verified Official Source:'}{' '}
-                      <strong className="text-black">
-                        {post.officialSourceName || 'Government Portal'}
-                      </strong>
-                    </span>
-                    <a
-                      href={post.officialSourceUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 font-bold text-[#0B235B] hover:underline"
-                    >
-                      <span>{isHindi ? 'स्रोत जांचें' : 'Check Source'}</span>
-                      <ExternalLink className="w-3 h-3" />
-                    </a>
-                  </div>
-                )}
-
+                  );
+                })}
               </div>
             </section>
           )}
@@ -1380,15 +1391,8 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
                       key={item.id}
                       type="button"
                       onClick={() => navigateToPost(item.slug)}
-                      className="text-left rounded-xl border border-[#CBD5E1] bg-[#F8FAFC] hover:border-[#0B235B] hover:bg-[#EFF6FF] p-3 flex flex-col gap-2.5 transition-colors cursor-pointer group"
+                      className="text-left rounded-xl border border-[#CBD5E1] bg-[#F8FAFC] hover:border-[#0B235B] hover:bg-[#EFF6FF] p-3.5 flex flex-col gap-1 transition-colors cursor-pointer group"
                     >
-                      <RelatedPostThumbnail
-                        src={item.featuredImageUrl}
-                        alt={item.imageAltText || itemTitle}
-                        categoryLabel={
-                          isHindi ? itemCat?.labelHi || item.category : itemCat?.labelEn || item.category
-                        }
-                      />
                       <div className="space-y-1 min-w-0">
                         <p className="text-[11px] font-bold text-[#0B235B]">
                           {isHindi ? itemCat?.labelHi || item.category : itemCat?.labelEn || item.category}
@@ -1410,7 +1414,6 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
         <PostSidebar
           currentPost={post}
           allPublishedPosts={publishedCmsPosts}
-          relatedPosts={relatedPosts}
           isHindi={isHindi}
           siteSettings={siteSettings}
           onNavigatePost={navigateToPost}

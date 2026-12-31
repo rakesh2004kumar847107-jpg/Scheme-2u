@@ -316,6 +316,9 @@ export function getPostContentProfile(category?: string): PostContentProfile {
   }
 }
 
+const MISSING_CONFIRMATION_PHRASES_RE =
+  /(?:अभी\s*)?आधिकारिक\s*(?:पुष्टि|जानकारी)\s*उपलब्ध\s*नहीं\s*(?:है)?|पुष्टि\s*लंबित\s*है|official\s+confirmation\s+(?:is\s+)?(?:not\s+available|pending)/i;
+
 export function isMissingConfirmationText(raw?: string | null): boolean {
   if (!raw || typeof raw !== 'string') return false;
   const normalized = raw.trim().toLowerCase();
@@ -323,10 +326,90 @@ export function isMissingConfirmationText(raw?: string | null): boolean {
   return (
     normalized === MISSING_CONFIRMATION_HI.toLowerCase() ||
     normalized === MISSING_CONFIRMATION_EN.toLowerCase() ||
-    normalized.includes('अभी आधिकारिक पुष्टि उपलब्ध नहीं') ||
-    normalized.includes('official confirmation not available') ||
-    normalized.includes('आधिकारिक पुष्टि उपलब्ध नहीं है')
+    MISSING_CONFIRMATION_PHRASES_RE.test(normalized)
   );
+}
+
+/**
+ * Strips repetitive unavailable-confirmation filler lines, bullets, table rows,
+ * and empty Markdown tables without altering genuine verified information.
+ */
+export function stripMissingConfirmationLines(raw?: string | null): string {
+  if (!raw || typeof raw !== 'string') return '';
+  const lines = raw.split(/\r?\n/);
+  const filtered: string[] = [];
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed) {
+      filtered.push('');
+      continue;
+    }
+
+    // Markdown table row containing a filler phrase (skip separator rows)
+    if (/^\|.*\|$/.test(trimmed) && !/^\|[\s:|\-]+\|$/.test(trimmed)) {
+      const cells = trimmed
+        .slice(1, -1)
+        .split('|')
+        .map((c) => c.trim());
+      if (cells.some((c) => c && isMissingConfirmationText(c))) {
+        continue;
+      }
+      filtered.push(line);
+      continue;
+    }
+
+    // Bullet/numbered/plain line whose value is solely or primarily a missing-confirmation phrase
+    const strippedBullet = trimmed
+      .replace(/^(?:[-*•]\s+|\d+[.)]\s+)/, '')
+      .trim();
+
+    // Check "Label: filler" pattern (bold or plain label)
+    const labelValueMatch = strippedBullet.match(/^\*{0,2}[^:*\n]{1,60}\*{0,2}\s*[:：-]\s*\*{0,2}(.+?)\*{0,2}$/);
+    if (labelValueMatch && isMissingConfirmationText(labelValueMatch[1].replace(/[।.]+$/, ''))) {
+      continue;
+    }
+
+    // Standalone filler line
+    if (
+      strippedBullet.length <= 120 &&
+      isMissingConfirmationText(strippedBullet.replace(/[।.]+$/, ''))
+    ) {
+      continue;
+    }
+
+    // Inline trailing sentence with exact repetitive phrase
+    const cleaned = line
+      .replace(
+        /(?:\s*(?:अभी\s*)?आधिकारिक\s*(?:पुष्टि|जानकारी)\s*उपलब्ध\s*नहीं\s*है[।.]?|\s*पुष्टि\s*लंबित\s*है[।.]?|\s*official\s+confirmation\s+(?:is\s+)?(?:not\s+available|pending)\.?)/gi,
+        ''
+      )
+      .replace(/\s{2,}/g, ' ')
+      .trimEnd();
+
+    if (cleaned.trim()) {
+      filtered.push(cleaned);
+    }
+  }
+
+  // Drop empty markdown tables where only header + separator rows remain
+  const finalLines: string[] = [];
+  for (let i = 0; i < filtered.length; i += 1) {
+    const curr = filtered[i].trim();
+    const next = (filtered[i + 1] || '').trim();
+    const isTableHeader = /^\|.+\|$/.test(curr) && !/^\|[\s:|\-]+\|$/.test(curr);
+    const isTableSep = /^\|[\s:|\-]+\|$/.test(next);
+    if (isTableHeader && isTableSep) {
+      const afterSep = (filtered[i + 2] || '').trim();
+      if (!/^\|.+\|$/.test(afterSep)) {
+        i += 1; // skip header + separator
+        continue;
+      }
+    }
+    finalLines.push(filtered[i]);
+  }
+
+  return finalLines.join('\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 
 /**

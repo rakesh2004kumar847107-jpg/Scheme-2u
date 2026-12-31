@@ -27,7 +27,15 @@ import {
 } from 'lucide-react';
 import type { CategoryType } from '../types';
 import type { CmsPost } from '../types/cms';
-import { RichMarkdownArticle } from '../utils/markdownRenderer';
+import {
+  RichMarkdownArticle,
+  buildCleanImportantLinks,
+  deduplicateArticleContent
+} from '../utils/markdownRenderer';
+import {
+  isMissingConfirmationText,
+  stripMissingConfirmationLines
+} from '../utils/postStructure';
 import {
   compositeScheme2uBanner,
   ORIGINAL_PRESENTER_PHOTO_URL,
@@ -105,12 +113,15 @@ interface BatchQueueItem {
 
 const INITIAL_STEPS: PipelineStep[] = [
   { id: 'analyze', label: '1. Reading Reference URL', status: 'pending' },
-  { id: 'verify', label: '2. Checking Official Sources (.gov.in / .nic.in / PDF)', status: 'pending' },
-  { id: 'article', label: '3. Writing Original Hindi Article, Links, SEO & 5–7 FAQs', status: 'pending' },
-  { id: 'banner', label: '4. Compositing 1280×720 Presenter Banner Preview', status: 'pending' },
-  { id: 'upload', label: '5. Assigning Free Banner (Local Asset / HTTPS URL)', status: 'pending' },
-  { id: 'duplicate', label: '6. Duplicate Check', status: 'pending' },
-  { id: 'draft', label: '7. Saving Unpublished Copy to Post Library', status: 'pending' }
+  { id: 'extract', label: '2. Extracting Complete Page Content', status: 'pending' },
+  { id: 'category', label: '3. Identifying Category and Important Facts', status: 'pending' },
+  { id: 'verify', label: '4. Checking Official Sources', status: 'pending' },
+  { id: 'article', label: '5. Writing Original Hindi Article', status: 'pending' },
+  { id: 'seo', label: '6. Preparing SEO and FAQs', status: 'pending' },
+  { id: 'banner', label: '7. Composing Banner', status: 'pending' },
+  { id: 'upload', label: '8. Assigning Free Banner', status: 'pending' },
+  { id: 'duplicate', label: '9. Duplicate Check', status: 'pending' },
+  { id: 'draft', label: '10. Saving Unpublished Copy', status: 'pending' }
 ];
 
 function formatKb(bytes: number): string {
@@ -225,10 +236,13 @@ export const OneClickAutoPublish: React.FC<OneClickAutoPublishProps> = ({
     setIsGenerating(true);
 
     try {
-      // Steps 1–3 run securely on the server (SSRF-protected fetch + official cross-check + Gemini Hindi article)
+      // Steps 1–6 run securely on the server (SSRF-protected fetch + extraction + category detection + official cross-check + Gemini Hindi article + SEO/FAQs)
       setStepState('analyze', 'active', 'URL पढ़ा जा रहा है...');
-      setStepState('verify', 'active', 'आधिकारिक लिंक खोजे जा रहे हैं...');
-      setStepState('article', 'active', 'हिंदी लेख तैयार हो रहा है...');
+      setStepState('extract', 'active', 'पूरा उपलब्ध कंटेंट व लिंक निकाले जा रहे हैं...');
+      setStepState('category', 'active', 'विषय व मुख्य तथ्य पहचाने जा रहे हैं...');
+      setStepState('verify', 'active', 'आधिकारिक लिंक जाँचे जा रहे हैं...');
+      setStepState('article', 'active', 'मूल हिंदी लेख तैयार हो रहा है...');
+      setStepState('seo', 'active', 'SEO और FAQs बनाए जा रहे हैं...');
 
       const generated = await requestAutoArticleFromUrl({
         articleUrl: trimmedUrl,
@@ -238,28 +252,47 @@ export const OneClickAutoPublish: React.FC<OneClickAutoPublishProps> = ({
       });
 
       const primaryCheck = generated.sourceChecks.find((c) => c.kind === 'primary_input');
+      const scanReport = generated.sourceScanReport;
       const officialCheckedCount = generated.sourceChecks.filter(
         (c) => c.ok && c.isOfficialDomain
       ).length;
+      const directLinksCount = (generated.importantLinks || []).filter((l) => l.isDirectPdf).length;
 
       setStepState(
         'analyze',
         primaryCheck?.ok ? 'done' : 'warning',
         primaryCheck?.ok
-          ? `पढ़ा गया (${primaryCheck.extractedChars.toLocaleString('en-IN')} अक्षर)`
+          ? `HTTP ${primaryCheck.statusCode || 200} · URL सफलतापूर्वक खुला`
           : primaryCheck?.error || 'मुख्य URL आंशिक रूप से उपलब्ध'
+      );
+      setStepState(
+        'extract',
+        scanReport?.scanStatus === 'COMPLETE' ? 'done' : 'warning',
+        scanReport
+          ? `${scanReport.scanStatus} · ${scanReport.extractedChars.toLocaleString('en-IN')} अक्षर, ${scanReport.tablesCount} तालिकाएँ, ${directLinksCount} Direct PDF`
+          : `${primaryCheck?.extractedChars?.toLocaleString('en-IN') || 0} अक्षर निकाले गए`
+      );
+      setStepState(
+        'category',
+        'done',
+        `${generated.category}${generated.detectedTopicKind ? ` (${generated.detectedTopicKind})` : ''} · Fee: ${generated.applicationFeeStatus || 'not_mentioned'}`
       );
       setStepState(
         'verify',
         generated.officialDomainConfirmed ? 'done' : 'warning',
-        officialCheckedCount > 0
+        officialCheckedCount > 0 && generated.officialDomainConfirmed
           ? `${officialCheckedCount} आधिकारिक स्रोत सत्यापित`
-          : 'कोई .gov.in/.nic.in लिंक नहीं मिला — समीक्षा आवश्यक'
+          : 'Official Confirmation Pending (आधिकारिक पुष्टि शेष)'
       );
       setStepState(
         'article',
         'done',
         `"${generated.titleHi.slice(0, 48)}${generated.titleHi.length > 48 ? '…' : ''}"`
+      );
+      setStepState(
+        'seo',
+        generated.seoTitle && generated.faqs.length > 0 ? 'done' : 'warning',
+        `SEO तैयार · ${generated.faqs.length} FAQs · ${(generated.importantLinks || []).length} लिंक`
       );
 
       setArticle(generated);
@@ -517,8 +550,12 @@ export const OneClickAutoPublish: React.FC<OneClickAutoPublishProps> = ({
       faqs: workingArticle.faqs,
       usesSharedTemplate: true,
       sourceScanStatus: workingArticle.sourceScanReport?.scanStatus,
+      applicationFeeStatus: workingArticle.applicationFeeStatus,
       missingCoverageLabels: (workingArticle.sourceCoverageCheck || [])
-        .filter((c) => c.status === 'Missing')
+        .filter((c) => c.status === 'Missing' && c.isBlocking)
+        .map((c) => c.labelHi),
+      nonBlockingMissingLabels: (workingArticle.sourceCoverageCheck || [])
+        .filter((c) => c.status === 'Missing' && !c.isBlocking)
         .map((c) => c.labelHi),
       hindiFlaggedCount: workingArticle.hindiProofreadReport?.flaggedIssues.length,
       hindiFactsPreserved: workingArticle.hindiProofreadReport?.factsPreserved
@@ -1317,6 +1354,81 @@ export const OneClickAutoPublish: React.FC<OneClickAutoPublishProps> = ({
                       className="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-900"
                     />
                   </div>
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">आवेदन प्रारंभ तिथि (Start Date)</label>
+                    <input
+                      type="text"
+                      value={article.applicationStartDate}
+                      onChange={(e) => updateArticleField('applicationStartDate', e.target.value)}
+                      className="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-900"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">आवेदन अंतिम तिथि (Last Date)</label>
+                    <input
+                      type="text"
+                      value={article.applicationLastDate}
+                      onChange={(e) => updateArticleField('applicationLastDate', e.target.value)}
+                      className="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-900"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">
+                      आवेदन शुल्क (Status: {article.applicationFeeStatus || 'not_mentioned'})
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="यदि लागू नहीं हो तो खाली छोड़ें"
+                      value={article.applicationFee}
+                      onChange={(e) => updateArticleField('applicationFee', e.target.value)}
+                      className="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-900"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">पात्रता एवं योग्यता (Eligibility)</label>
+                    <input
+                      type="text"
+                      value={article.eligibility}
+                      onChange={(e) => updateArticleField('eligibility', e.target.value)}
+                      className="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-900"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">Direct PDF / Download URL</label>
+                    <input
+                      type="url"
+                      value={article.officialPdfUrl}
+                      onChange={(e) => updateArticleField('officialPdfUrl', e.target.value)}
+                      className="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-900"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">Apply Online URL</label>
+                    <input
+                      type="url"
+                      value={article.officialApplicationUrl}
+                      onChange={(e) => updateArticleField('officialApplicationUrl', e.target.value)}
+                      className="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-900"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">Official Website URL</label>
+                    <input
+                      type="url"
+                      value={article.officialWebsiteUrl}
+                      onChange={(e) => updateArticleField('officialWebsiteUrl', e.target.value)}
+                      className="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-900"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">आवश्यक दस्तावेज़ (Documents)</label>
+                    <input
+                      type="text"
+                      value={article.requiredDocuments}
+                      onChange={(e) => updateArticleField('requiredDocuments', e.target.value)}
+                      className="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-900"
+                    />
+                  </div>
                 </div>
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">Short Summary / Excerpt</label>
@@ -1343,7 +1455,10 @@ export const OneClickAutoPublish: React.FC<OneClickAutoPublishProps> = ({
               const scanReport = article.sourceScanReport;
               const coverageItems = article.sourceCoverageCheck || [];
               const missingCoverageLabels = coverageItems
-                .filter((c) => c.status === 'Missing')
+                .filter((c) => c.status === 'Missing' && c.isBlocking)
+                .map((c) => c.labelHi);
+              const nonBlockingMissingLabels = coverageItems
+                .filter((c) => c.status === 'Missing' && !c.isBlocking)
                 .map((c) => c.labelHi);
 
               const validation = validateArticleBeforePublish({
@@ -1372,7 +1487,9 @@ export const OneClickAutoPublish: React.FC<OneClickAutoPublishProps> = ({
                 faqs: article.faqs,
                 usesSharedTemplate: true,
                 sourceScanStatus: scanReport?.scanStatus,
+                applicationFeeStatus: article.applicationFeeStatus,
                 missingCoverageLabels,
+                nonBlockingMissingLabels,
                 hindiFlaggedCount: article.hindiProofreadReport?.flaggedIssues.length,
                 hindiFactsPreserved: article.hindiProofreadReport?.factsPreserved
               });
@@ -1755,173 +1872,191 @@ export const OneClickAutoPublish: React.FC<OneClickAutoPublishProps> = ({
                 </div>
 
                 {/* 3. Short Introduction */}
-                <div className={SCHEME2U_DESIGN.introBox}>
-                  <p className="text-xs font-extrabold text-[#0B235B] uppercase tracking-wide">
-                    संक्षिप्त परिचय (Short Introduction)
-                  </p>
-                  <p className={SCHEME2U_DESIGN.paragraphText}>{article.excerpt || article.shortSummaryHi}</p>
-                </div>
+                {(() => {
+                  const cleanPreviewSummary = stripMissingConfirmationLines(
+                    article.excerpt || article.shortSummaryHi
+                  );
+                  const previewLinksResult = buildCleanImportantLinks({
+                    officialWebsiteUrl: article.officialWebsiteUrl,
+                    officialSourceUrl: article.officialSourceUrl,
+                    officialSourceName: article.officialSourceName,
+                    officialApplicationUrl: article.officialApplicationUrl,
+                    officialPdfUrl: article.officialPdfUrl,
+                    extraLinks: Array.isArray(article.importantLinks) ? article.importantLinks : [],
+                    isHindi: true,
+                    maxLinks: 3
+                  });
+                  const previewFaqs = (article.faqs || []).filter(
+                    (f) => f.q?.trim() && f.a?.trim() && !isMissingConfirmationText(f.a)
+                  );
+                  const cleanPreviewBody = deduplicateArticleContent(article.fullContentHi, {
+                    shortSummary: cleanPreviewSummary,
+                    hasStructuredOfficialLinks:
+                      previewLinksResult.links.length > 0 ||
+                      Boolean(previewLinksResult.officialWebsite),
+                    hasStructuredFaqs: previewFaqs.length > 0
+                  });
 
-                {/* 4. Important Information (All distinct deadlines separated) */}
-                <div className={SCHEME2U_DESIGN.card}>
-                  <div className={SCHEME2U_DESIGN.navyHeaderBar}>
-                    <span>महत्वपूर्ण जानकारी (Important Information)</span>
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-px bg-[#E2E8F0] text-xs">
-                    {article.organizationHi && (
-                      <div className="bg-[#F8FAFC] p-3">
-                        <span className="text-[#374151] font-bold block">विभाग / संगठन</span>
-                        <span className="font-extrabold text-[#0B235B] mt-0.5 block">{article.organizationHi}</span>
-                      </div>
-                    )}
-                    {article.applicationStartDate && (
-                      <div className="bg-white p-3">
-                        <span className="text-[#374151] font-bold block">आवेदन प्रारंभ तिथि</span>
-                        <span className="font-extrabold text-black mt-0.5 block">{article.applicationStartDate}</span>
-                      </div>
-                    )}
-                    {article.applicationLastDate && (
-                      <div className="bg-[#FACC15]/18 border-l-4 border-[#FACC15] p-3">
-                        <span className="text-[#071535] font-bold block">आवेदन अंतिम तिथि</span>
-                        <span className="font-extrabold text-[#071535] mt-0.5 block">{article.applicationLastDate}</span>
-                      </div>
-                    )}
-                    {article.feeLastDate && (
-                      <div className="bg-white p-3">
-                        <span className="text-[#374151] font-bold block">फीस जमा करने की अंतिम तिथि</span>
-                        <span className="font-extrabold text-black mt-0.5 block">{article.feeLastDate}</span>
-                      </div>
-                    )}
-                    {article.correctionDate && (
-                      <div className="bg-white p-3">
-                        <span className="text-[#374151] font-bold block">सुधार (Correction) तिथि</span>
-                        <span className="font-extrabold text-black mt-0.5 block">{article.correctionDate}</span>
-                      </div>
-                    )}
-                    {article.totalVacancies && (
-                      <div className="bg-[#EFF6FF] p-3">
-                        <span className="text-[#374151] font-bold block">कुल पद / लाभ</span>
-                        <span className="font-extrabold text-[#0B235B] mt-0.5 block">{article.totalVacancies}</span>
-                      </div>
-                    )}
-                    {article.examDate && (
-                      <div className="bg-white p-3">
-                        <span className="text-[#374151] font-bold block">परीक्षा तिथि</span>
-                        <span className="font-extrabold text-black mt-0.5 block">{article.examDate}</span>
-                      </div>
-                    )}
-                    {article.admitCardDate && (
-                      <div className="bg-white p-3">
-                        <span className="text-[#374151] font-bold block">एडमिट कार्ड तिथि</span>
-                        <span className="font-extrabold text-black mt-0.5 block">{article.admitCardDate}</span>
-                      </div>
-                    )}
-                    {article.resultDate && (
-                      <div className="bg-white p-3">
-                        <span className="text-[#374151] font-bold block">परिणाम तिथि</span>
-                        <span className="font-extrabold text-black mt-0.5 block">{article.resultDate}</span>
-                      </div>
-                    )}
-                    {article.otherImportantDates && (
-                      <div className="bg-[#F8FAFC] p-3 sm:col-span-2">
-                        <span className="text-[#374151] font-bold block">अन्य महत्वपूर्ण तारीखें</span>
-                        <span className="font-extrabold text-black mt-0.5 block">{article.otherImportantDates}</span>
-                      </div>
-                    )}
-                    <div className="bg-[#F8FAFC] p-3">
-                      <span className="text-[#374151] font-bold block">स्रोत पुष्टि</span>
-                      <span className="font-extrabold text-black mt-0.5 block">{article.officialSourceName}</span>
-                    </div>
-                  </div>
-                </div>
-
-                {/* 5. Complete Detailed Article */}
-                <div className="max-w-none text-black bg-white">
-                  <RichMarkdownArticle content={article.fullContentHi} />
-                </div>
-
-                {/* 6. Important Links (ALWAYS immediately above FAQs) */}
-                <div className={SCHEME2U_DESIGN.card}>
-                  <div className={SCHEME2U_DESIGN.navyHeaderBar}>
-                    <span>महत्वपूर्ण आधिकारिक लिंक (Important Links)</span>
-                  </div>
-                  <div className="divide-y divide-[#E2E8F0] text-xs sm:text-sm bg-white">
-                    {article.officialApplicationUrl && (
-                      <div className="p-3.5 bg-white flex items-center justify-between gap-2">
-                        <span className="font-bold text-black">ऑनलाइन आवेदन लिंक</span>
-                        <a
-                          href={article.officialApplicationUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="px-3 py-1.5 rounded-lg bg-[#0B235B] text-[#FACC15] font-extrabold text-xs"
-                        >
-                          यहाँ क्लिक करें
-                        </a>
-                      </div>
-                    )}
-                    {article.officialPdfUrl && (
-                      <div className="p-3.5 bg-white flex items-center justify-between gap-2">
-                        <span className="font-bold text-black">आधिकारिक नोटिफिकेशन PDF</span>
-                        <a
-                          href={article.officialPdfUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="px-3 py-1.5 rounded-lg bg-[#0B235B] text-white font-extrabold text-xs"
-                        >
-                          PDF देखें
-                        </a>
-                      </div>
-                    )}
-                    {article.officialWebsiteUrl && (
-                      <div className="p-3.5 bg-white flex items-center justify-between gap-2">
-                        <span className="font-bold text-black">आधिकारिक वेबसाइट</span>
-                        <a
-                          href={article.officialWebsiteUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="px-3 py-1.5 rounded-lg border border-[#0B235B] text-[#0B235B] font-extrabold text-xs"
-                        >
-                          पोर्टल खोलें
-                        </a>
-                      </div>
-                    )}
-                    {article.officialSourceUrl && (
-                      <div className="p-3.5 bg-white flex items-center justify-between gap-2">
-                        <span className="font-bold text-black">प्राथमिक स्रोत संदर्भ</span>
-                        <a
-                          href={article.officialSourceUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="font-extrabold text-[#0B235B] underline break-all text-right"
-                        >
-                          स्रोत खोलें
-                        </a>
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                {/* 8. FAQs */}
-                {article.faqs.length > 0 && (
-                  <div className="space-y-3">
-                    <h3 className={SCHEME2U_DESIGN.sectionTitle}>
-                      अक्सर पूछे जाने वाले प्रश्न (FAQs)
-                    </h3>
-                    <div className="space-y-2">
-                      {article.faqs.map((f, idx) => (
-                        <div key={idx} className="p-3.5 rounded-xl bg-[#F8FAFC] border border-[#CBD5E1] border-l-4 border-l-[#0B235B] text-xs sm:text-sm">
-                          <p className="font-extrabold text-[#0B235B]">Q{idx + 1}. {f.q}</p>
-                          <p className="text-black mt-1">{f.a}</p>
+                  return (
+                    <>
+                      {cleanPreviewSummary && (
+                        <div className={SCHEME2U_DESIGN.introBox}>
+                          <p className="text-xs font-extrabold text-[#0B235B] uppercase tracking-wide">
+                            संक्षिप्त परिचय (Short Introduction)
+                          </p>
+                          <p className={SCHEME2U_DESIGN.paragraphText}>{cleanPreviewSummary}</p>
                         </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
+                      )}
 
-                {/* 9. Related Posts */}
-                <div className="pt-3 border-t border-[#E2E8F0] text-xs text-[#374151]">
-                  <strong className="text-[#0B235B]">9. Related Posts:</strong> प्रकाशित होने के बाद इस श्रेणी ({article.category}) के संबंधित लेख लाइव पेज पर सबसे नीचे स्वतः दिखाई देंगे।
-                </div>
+                      {/* 4. Important Information (All distinct deadlines separated) */}
+                      <div className={SCHEME2U_DESIGN.card}>
+                        <div className={SCHEME2U_DESIGN.navyHeaderBar}>
+                          <span>महत्वपूर्ण जानकारी (Important Information)</span>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-px bg-[#E2E8F0] text-xs">
+                          {article.organizationHi && (
+                            <div className="bg-[#F8FAFC] p-3">
+                              <span className="text-[#374151] font-bold block">विभाग / संगठन</span>
+                              <span className="font-extrabold text-[#0B235B] mt-0.5 block">{article.organizationHi}</span>
+                            </div>
+                          )}
+                          {article.applicationStartDate && !isMissingConfirmationText(article.applicationStartDate) && (
+                            <div className="bg-white p-3">
+                              <span className="text-[#374151] font-bold block">आवेदन प्रारंभ तिथि</span>
+                              <span className="font-extrabold text-black mt-0.5 block">{article.applicationStartDate}</span>
+                            </div>
+                          )}
+                          {article.applicationLastDate && !isMissingConfirmationText(article.applicationLastDate) && (
+                            <div className="bg-[#FACC15]/18 border-l-4 border-[#FACC15] p-3">
+                              <span className="text-[#071535] font-bold block">आवेदन अंतिम तिथि</span>
+                              <span className="font-extrabold text-[#071535] mt-0.5 block">{article.applicationLastDate}</span>
+                            </div>
+                          )}
+                          {article.feeLastDate && !isMissingConfirmationText(article.feeLastDate) && (
+                            <div className="bg-white p-3">
+                              <span className="text-[#374151] font-bold block">फीस जमा करने की अंतिम तिथि</span>
+                              <span className="font-extrabold text-black mt-0.5 block">{article.feeLastDate}</span>
+                            </div>
+                          )}
+                          {article.correctionDate && !isMissingConfirmationText(article.correctionDate) && (
+                            <div className="bg-white p-3">
+                              <span className="text-[#374151] font-bold block">सुधार (Correction) तिथि</span>
+                              <span className="font-extrabold text-black mt-0.5 block">{article.correctionDate}</span>
+                            </div>
+                          )}
+                          {article.totalVacancies && !isMissingConfirmationText(article.totalVacancies) && (
+                            <div className="bg-[#EFF6FF] p-3">
+                              <span className="text-[#374151] font-bold block">कुल पद / लाभ</span>
+                              <span className="font-extrabold text-[#0B235B] mt-0.5 block">{article.totalVacancies}</span>
+                            </div>
+                          )}
+                          {article.examDate && !isMissingConfirmationText(article.examDate) && (
+                            <div className="bg-white p-3">
+                              <span className="text-[#374151] font-bold block">परीक्षा तिथि</span>
+                              <span className="font-extrabold text-black mt-0.5 block">{article.examDate}</span>
+                            </div>
+                          )}
+                          {article.admitCardDate && !isMissingConfirmationText(article.admitCardDate) && (
+                            <div className="bg-white p-3">
+                              <span className="text-[#374151] font-bold block">एडमिट कार्ड तिथि</span>
+                              <span className="font-extrabold text-black mt-0.5 block">{article.admitCardDate}</span>
+                            </div>
+                          )}
+                          {article.resultDate && !isMissingConfirmationText(article.resultDate) && (
+                            <div className="bg-white p-3">
+                              <span className="text-[#374151] font-bold block">परिणाम तिथि</span>
+                              <span className="font-extrabold text-black mt-0.5 block">{article.resultDate}</span>
+                            </div>
+                          )}
+                          {article.otherImportantDates && !isMissingConfirmationText(article.otherImportantDates) && (
+                            <div className="bg-[#F8FAFC] p-3 sm:col-span-2">
+                              <span className="text-[#374151] font-bold block">अन्य महत्वपूर्ण तारीखें</span>
+                              <span className="font-extrabold text-black mt-0.5 block">{article.otherImportantDates}</span>
+                            </div>
+                          )}
+                          {previewLinksResult.officialWebsite && (
+                            <div className="bg-[#F8FAFC] p-3">
+                              <span className="text-[#374151] font-bold block">आधिकारिक वेबसाइट</span>
+                              <span className="font-extrabold text-black mt-0.5 block break-words">
+                                {previewLinksResult.officialWebsite.name &&
+                                previewLinksResult.officialWebsite.name.toLowerCase() !==
+                                  previewLinksResult.officialWebsite.displayUrl.toLowerCase()
+                                  ? `${previewLinksResult.officialWebsite.name} (${previewLinksResult.officialWebsite.displayUrl})`
+                                  : previewLinksResult.officialWebsite.displayUrl}
+                              </span>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* 5. Complete Detailed Article */}
+                      {cleanPreviewBody.trim() && (
+                        <div className="max-w-none text-black bg-white">
+                          <RichMarkdownArticle content={cleanPreviewBody} />
+                        </div>
+                      )}
+
+                      {/* 6. Important Links (single deduplicated section of 1–3 links, ALWAYS immediately above FAQs) */}
+                      {previewLinksResult.links.length > 0 && (
+                        <div className={SCHEME2U_DESIGN.card}>
+                          <div className={SCHEME2U_DESIGN.navyHeaderBar}>
+                            <span>महत्वपूर्ण लिंक (Important Links)</span>
+                          </div>
+                          <div className="divide-y divide-[#E2E8F0] text-xs sm:text-sm bg-white">
+                            {previewLinksResult.links.map((lnk) => (
+                              <div key={lnk.key} className="p-3.5 bg-white flex items-center justify-between gap-2">
+                                <span className="font-semibold text-black flex items-center gap-2 min-w-0">
+                                  <span className="truncate">{lnk.label}</span>
+                                  {lnk.isPdf && (
+                                    <span className="px-1.5 py-0.5 rounded bg-red-100 text-red-800 text-[10px] font-extrabold shrink-0">
+                                      PDF
+                                    </span>
+                                  )}
+                                </span>
+                                <a
+                                  href={lnk.url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className={
+                                    lnk.isPdf
+                                      ? 'px-3 py-1.5 rounded-lg bg-red-600 text-white font-extrabold text-xs shrink-0'
+                                      : lnk.kind === 'primary'
+                                      ? 'px-3 py-1.5 rounded-lg bg-[#0B235B] text-[#FACC15] font-extrabold text-xs shrink-0'
+                                      : 'px-3 py-1.5 rounded-lg border border-[#0B235B] text-[#0B235B] font-extrabold text-xs shrink-0'
+                                  }
+                                >
+                                  {lnk.actionLabel}
+                                </a>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* 8. FAQs */}
+                      {previewFaqs.length > 0 && (
+                        <div className="space-y-3">
+                          <h3 className={SCHEME2U_DESIGN.sectionTitle}>
+                            अक्सर पूछे जाने वाले प्रश्न (FAQs)
+                          </h3>
+                          <div className="space-y-2">
+                            {previewFaqs.map((f, idx) => (
+                              <div key={idx} className="p-3.5 rounded-xl bg-[#F8FAFC] border border-[#CBD5E1] border-l-4 border-l-[#0B235B] text-xs sm:text-sm">
+                                <p className="font-extrabold text-[#0B235B]">Q{idx + 1}. {f.q}</p>
+                                <p className="text-black mt-1">{f.a}</p>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* 9. Related Posts */}
+                      <div className="pt-3 border-t border-[#E2E8F0] text-xs text-[#374151]">
+                        <strong className="text-[#0B235B]">9. Related Posts:</strong> प्रकाशित होने के बाद इस श्रेणी ({article.category}) के संबंधित लेख लाइव पेज पर सबसे नीचे स्वतः दिखाई देंगे।
+                      </div>
+                    </>
+                  );
+                })()}
               </div>
               );
             })()}
@@ -2221,22 +2356,33 @@ export const OneClickAutoPublish: React.FC<OneClickAutoPublishProps> = ({
                       {article.sourceCoverageCheck.map((item) => (
                         <div
                           key={item.key}
-                          className="p-2.5 rounded-lg bg-white border border-slate-200 flex items-center justify-between gap-2"
+                          className="p-2.5 rounded-lg bg-white border border-slate-200 space-y-1"
                         >
-                          <span className="font-semibold text-slate-800">{item.labelHi}</span>
-                          <span
-                            className={`px-2 py-0.5 rounded text-[10px] font-extrabold ${
-                              item.status === 'Included'
-                                ? 'bg-emerald-100 text-emerald-800'
-                                : item.status === 'Missing'
-                                ? 'bg-red-100 text-red-800'
-                                : item.status === 'Unverified'
-                                ? 'bg-amber-100 text-amber-900'
-                                : 'bg-slate-200 text-slate-700'
-                            }`}
-                          >
-                            {item.status}
-                          </span>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-semibold text-slate-800">{item.labelHi}</span>
+                            <span
+                              className={`px-2 py-0.5 rounded text-[10px] font-extrabold shrink-0 ${
+                                item.status === 'Included'
+                                  ? 'bg-emerald-100 text-emerald-800'
+                                  : item.status === 'Missing'
+                                  ? item.isBlocking
+                                    ? 'bg-red-100 text-red-800'
+                                    : 'bg-amber-100 text-amber-900'
+                                  : item.status === 'Unverified'
+                                  ? 'bg-amber-100 text-amber-900'
+                                  : item.status === 'लागू नहीं'
+                                  ? 'bg-blue-50 text-blue-700'
+                                  : 'bg-slate-200 text-slate-700'
+                              }`}
+                            >
+                              {item.status}
+                            </span>
+                          </div>
+                          {(item.sourceHintHi || item.status === 'Missing') && (
+                            <p className="text-[10px] text-slate-600 leading-snug break-words">
+                              {item.sourceHintHi || item.noteHi}
+                            </p>
+                          )}
                         </div>
                       ))}
                     </div>

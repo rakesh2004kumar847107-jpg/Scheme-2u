@@ -64,7 +64,40 @@ export interface AutoSourceScanReport {
   checkedAt: string;
 }
 
-export type AutoSourceCoverageStatus = 'Included' | 'Missing' | 'Unverified' | 'Source में उपलब्ध नहीं';
+export type AutoSourceCoverageStatus =
+  | 'Included'
+  | 'Missing'
+  | 'Unverified'
+  | 'Source में उपलब्ध नहीं'
+  | 'लागू नहीं';
+
+export type ApplicationFeeStatus =
+  | 'applicable_present'
+  | 'applicable_missing'
+  | 'not_applicable'
+  | 'free'
+  | 'not_mentioned'
+  | 'unclear';
+
+export type ImportantLinkType =
+  | 'pdf'
+  | 'apply'
+  | 'admit_card'
+  | 'result'
+  | 'model_paper'
+  | 'answer_key'
+  | 'portal'
+  | 'guideline'
+  | 'official'
+  | 'other';
+
+export interface ExtractedImportantLink {
+  label: string;
+  url: string;
+  type: ImportantLinkType;
+  isDirectPdf?: boolean;
+  verified?: boolean;
+}
 
 export interface AutoSourceCoverageItem {
   key: string;
@@ -73,6 +106,8 @@ export interface AutoSourceCoverageItem {
   foundInSource: boolean;
   includedInArticle: boolean;
   noteHi: string;
+  sourceHintHi?: string;
+  isBlocking?: boolean;
 }
 
 export interface AutoPublishGeneratedArticle {
@@ -110,6 +145,8 @@ export interface AutoPublishGeneratedArticle {
   resultDate: string;
   otherImportantDates?: string;
   applicationFee: string;
+  applicationFeeStatus?: ApplicationFeeStatus;
+  applicationFeeNoteHi?: string;
   ageLimit: string;
   eligibility: string;
   requiredDocuments: string;
@@ -121,6 +158,8 @@ export interface AutoPublishGeneratedArticle {
   officialPdfUrl: string;
   officialSourceName: string;
   officialSourceUrl: string;
+  importantLinks?: ExtractedImportantLink[];
+  detectedTopicKind?: string;
   sourceUrls: string[];
   faqs: PostFaqItem[];
   sourceEvidence: SourceEvidenceItem[];

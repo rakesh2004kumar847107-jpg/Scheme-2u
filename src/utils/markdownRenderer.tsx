@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { ExternalLink, ImageOff, Info } from 'lucide-react';
 import { isSafeHttpUrl } from '../types/cms';
+import { stripMissingConfirmationLines } from './postStructure';
 
 export interface TocItem {
   id: string;
@@ -170,7 +171,8 @@ const INTRO_HEADING_RE = /(संक्षिप्त परिचय|परि
 const DATES_HEADING_RE = /(महत्वपूर्ण तिथ|important dates|key dates|आवेदन तिथ|exam date)/i;
 const DOCS_HEADING_RE = /(आवश्यक दस्तावेज|जरूरी दस्तावेज|required documents|documents required)/i;
 const HOWTO_HEADING_RE = /(आवेदन प्रक्रिया|आवेदन कैसे करें|ऑनलाइन आवेदन कैसे|डाउनलोड कैसे करें|चेक कैसे करें|how to apply|how to download|how to check|application process)/i;
-const LINKS_HEADING_RE = /(महत्वपूर्ण आधिकारिक लिंक|आधिकारिक लिंक|important official links|official links|direct link)/i;
+const LINKS_HEADING_RE =
+  /(महत्वपूर्ण\s*(?:आधिकारिक|डाउनलोड|डायरेक्ट|उपयोगी)?\s*(?:एवं|व|और|&)?\s*(?:डायरेक्ट\s*)?लिंक|आधिकारिक\s*लिंक|डाउनलोड\s*(?:एवं|व|और|&)?\s*(?:डायरेक्ट\s*)?लिंक|डायरेक्ट\s*लिंक|important\s*(?:official|download|direct|useful)?\s*links|official\s*links|direct\s*(?:download\s*)?links|download\s*links|useful\s*links)/i;
 const ELIGIBILITY_HEADING_RE = /(पात्रता|शैक्षणिक योग्यता|योग्यता|eligibility|qualification)/i;
 const FEE_AGE_HEADING_RE = /(आवेदन शुल्क|शुल्क विवरण|application fee|आयु सीमा|age limit)/i;
 const SELECTION_HEADING_RE = /(चयन प्रक्रिया|सत्यापन एवं भुगतान|संस्थान सत्यापन|selection process|verification process)/i;
@@ -194,17 +196,27 @@ export function deduplicateArticleContent(
 
   const kept: MarkdownSectionBlock[] = [];
   const summaryText = options.shortSummary || '';
+  let keptMarkdownLinksSection = false;
 
   for (let i = 0; i < sections.length; i += 1) {
     const sec = sections[i];
     const h = sec.heading.trim();
-    const b = sec.body.trim();
+    const cleanedBody = stripMissingConfirmationLines(sec.body);
+    const b = cleanedBody.trim();
     const isEmptyOrPlaceholder =
       !b ||
-      /^(अभी आधिकारिक पुष्टि उपलब्ध नहीं है।?|official confirmation not available\.?)$/i.test(b);
+      /^(अभी आधिकारिक पुष्टि उपलब्ध नहीं है।?|आधिकारिक पुष्टि उपलब्ध नहीं है।?|आधिकारिक जानकारी उपलब्ध नहीं है।?|पुष्टि लंबित है।?|official confirmation (?:is )?(?:not available|pending)\.?)$/i.test(b);
 
     // Drop separate References / Official Sources & Edited/Verification Notes sections at render time only
     if (h && (REFERENCES_HEADING_RE.test(h) || VERIFICATION_NOTES_HEADING_RE.test(h))) {
+      continue;
+    }
+
+    // Drop any section whose entire content was just missing-confirmation filler text
+    if (isEmptyOrPlaceholder && h) {
+      continue;
+    }
+    if (!h && isEmptyOrPlaceholder) {
       continue;
     }
 
@@ -253,9 +265,13 @@ export function deduplicateArticleContent(
       }
     }
 
-    if (h && options.hasStructuredOfficialLinks && LINKS_HEADING_RE.test(h)) {
-      // Official links box is always rendered clearly right after the application process
-      continue;
+    if (h && LINKS_HEADING_RE.test(h)) {
+      // Keep zero markdown link sections when the structured Important Links box is shown,
+      // and never allow duplicate link lists even if structured links are absent.
+      if (options.hasStructuredOfficialLinks || keptMarkdownLinksSection) {
+        continue;
+      }
+      keptMarkdownLinksSection = true;
     }
 
     if (h && options.hasStructuredEligibility && ELIGIBILITY_HEADING_RE.test(h)) {
@@ -290,7 +306,7 @@ export function deduplicateArticleContent(
       continue;
     }
 
-    kept.push(sec);
+    kept.push({ ...sec, body: cleanedBody });
   }
 
   return kept
@@ -300,6 +316,295 @@ export function deduplicateArticleContent(
     })
     .filter(Boolean)
     .join('\n\n');
+}
+
+const OFFICIAL_DOMAIN_SUFFIX_RE = /\.(gov\.in|nic\.in|ac\.in|edu\.in|res\.in|gov)$/i;
+const SOCIAL_OR_NOISE_HOST_RE = /(?:^|\.)(?:facebook\.com|instagram\.com|twitter\.com|x\.com|t\.me|telegram\.me|whatsapp\.com|youtube\.com|youtu\.be|linkedin\.com|pinterest\.com|play\.google\.com|apps\.apple\.com)$/i;
+const NOISE_PATH_RE = /\/(?:about(?:-us)?|contact(?:-us)?|privacy(?:-policy)?|terms(?:-of-use|-and-conditions)?|disclaimer|sitemap|feedback|gallery|photo-gallery|video-gallery|faq|helpdesk|accessibility|screen-reader|copyright|rti)(?:\/|$|\.)/i;
+const NOISE_LABEL_RE = /(?:home\s*page|मुख्य\s*पृष्ठ|about\s*us|contact\s*us|privacy|disclaimer|terms|sitemap|feedback|gallery|telegram|whatsapp|youtube|facebook|instagram|twitter|follow\s*us|share|skip\s+to\s+main)/i;
+
+export function isOfficialDomainUrl(url?: string | null): boolean {
+  if (!isSafeHttpUrl(url)) return false;
+  try {
+    const parsed = new URL((url || '').trim());
+    const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
+    return OFFICIAL_DOMAIN_SUFFIX_RE.test(host);
+  } catch {
+    return false;
+  }
+}
+
+export function normalizeLinkKey(url?: string | null): string {
+  if (!url || typeof url !== 'string') return '';
+  try {
+    const parsed = new URL(url.trim());
+    const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
+    const path = parsed.pathname.replace(/\/+$/, '').toLowerCase() || '/';
+    // Drop common tracking parameters while keeping meaningful IDs/doc params
+    const keptParams: string[] = [];
+    parsed.searchParams.forEach((value, key) => {
+      const k = key.toLowerCase();
+      if (!k.startsWith('utm_') && k !== 'fbclid' && k !== 'gclid' && k !== 'ref') {
+        keptParams.push(`${k}=${value}`);
+      }
+    });
+    keptParams.sort();
+    return `${host}${path}${keptParams.length ? `?${keptParams.join('&')}` : ''}`;
+  } catch {
+    return url.trim().toLowerCase().replace(/\/+$/, '');
+  }
+}
+
+export function isBareHomepageUrl(url?: string | null): boolean {
+  if (!isSafeHttpUrl(url)) return false;
+  try {
+    const parsed = new URL((url || '').trim());
+    const path = parsed.pathname.replace(/\/+$/, '').toLowerCase();
+    const hasQuery = Array.from(parsed.searchParams.keys()).length > 0;
+    if (hasQuery) return false;
+    return !path || path === '/' || /^\/(?:index|home|default|main)\.(?:html?|php|aspx?|jsp)$/i.test(path);
+  } catch {
+    return false;
+  }
+}
+
+export function isLikelyPdfUrl(url?: string | null, explicitPdfFlag?: boolean): boolean {
+  if (explicitPdfFlag) return true;
+  if (!url || typeof url !== 'string') return false;
+  try {
+    const parsed = new URL(url.trim());
+    const path = parsed.pathname.toLowerCase();
+    const query = parsed.search.toLowerCase();
+    return path.endsWith('.pdf') || query.includes('.pdf');
+  } catch {
+    return /\.pdf(?:$|[?#])/i.test(url);
+  }
+}
+
+export interface CleanImportantLinkCandidate {
+  label: string;
+  url: string;
+  isDirectPdf?: boolean;
+}
+
+export interface CleanImportantLinkItem {
+  key: string;
+  url: string;
+  label: string;
+  actionLabel: string;
+  kind: 'primary' | 'pdf' | 'extra';
+  isPdf: boolean;
+  isOfficial: boolean;
+}
+
+export interface OfficialWebsitePlainDisplay {
+  name: string;
+  url: string;
+  displayUrl: string;
+}
+
+export interface CleanImportantLinksResult {
+  officialWebsite: OfficialWebsitePlainDisplay | null;
+  links: CleanImportantLinkItem[];
+}
+
+export interface BuildCleanImportantLinksInput {
+  officialWebsiteUrl?: string | null;
+  officialSourceUrl?: string | null;
+  officialSourceName?: string | null;
+  officialApplicationUrl?: string | null;
+  officialApplicationLabel?: string;
+  officialPdfUrl?: string | null;
+  officialPdfLabel?: string;
+  extraLinks?: CleanImportantLinkCandidate[];
+  isHindi?: boolean;
+  maxLinks?: number;
+}
+
+function formatPlainDisplayUrl(rawUrl: string): string {
+  try {
+    const parsed = new URL(rawUrl.trim());
+    const host = parsed.hostname.replace(/^www\./i, '');
+    const path = parsed.pathname.replace(/\/+$/, '');
+    if (!path || path === '/') return host;
+    return `${host}${path.length > 36 ? `${path.slice(0, 36)}...` : path}`;
+  } catch {
+    return rawUrl.trim();
+  }
+}
+
+function sanitizeLinkLabel(rawLabel: string, isOfficial: boolean, isPdf: boolean): string {
+  let clean = stripRawMarkdownSymbols(rawLabel).replace(/\s+/g, ' ').trim();
+  // Never falsely label a non-official domain as "Official" / "आधिकारिक"
+  if (!isOfficial) {
+    clean = clean
+      .replace(/आधिकारिक\s*/gi, '')
+      .replace(/\bofficial\s+/gi, '')
+      .replace(/\bdirect\s+download\b/gi, isPdf ? 'PDF' : 'Link')
+      .trim();
+  }
+  if (!isPdf) {
+    clean = clean.replace(/डायरेक्ट\s*डाउनलोड\s*PDF/gi, 'लिंक').trim();
+  }
+  return clean;
+}
+
+/**
+ * Builds a single deduplicated, topic-focused Important Links list (1–3 links max)
+ * and extracts Official Website as plain text so it is never repeated in two places.
+ */
+export function buildCleanImportantLinks(
+  input: BuildCleanImportantLinksInput
+): CleanImportantLinksResult {
+  const isHindi = input.isHindi !== false;
+  const maxLinks = Math.max(1, Math.min(3, input.maxLinks ?? 3));
+
+  // 1. Official Website plain text display (ONLY verified official domains)
+  let officialWebsite: OfficialWebsitePlainDisplay | null = null;
+  const websiteCandidate = isOfficialDomainUrl(input.officialWebsiteUrl)
+    ? input.officialWebsiteUrl!.trim()
+    : isOfficialDomainUrl(input.officialSourceUrl)
+    ? input.officialSourceUrl!.trim()
+    : null;
+
+  if (websiteCandidate) {
+    let fallbackHost = '';
+    try {
+      fallbackHost = new URL(websiteCandidate).hostname.replace(/^www\./i, '');
+    } catch {
+      fallbackHost = websiteCandidate;
+    }
+    const rawName = (input.officialSourceName || '').trim();
+    const safeName =
+      rawName && !/^(government portal|official portal|website)$/i.test(rawName)
+        ? rawName
+        : fallbackHost;
+    officialWebsite = {
+      name: safeName,
+      url: websiteCandidate,
+      displayUrl: formatPlainDisplayUrl(websiteCandidate)
+    };
+  }
+
+  const seenKeys = new Set<string>();
+  const excludedWebsiteKey = officialWebsite ? normalizeLinkKey(officialWebsite.url) : '';
+  if (excludedWebsiteKey) {
+    seenKeys.add(excludedWebsiteKey);
+  }
+
+  const links: CleanImportantLinkItem[] = [];
+
+  const isUsefulCandidate = (url: string, label: string, allowHomepage = false): boolean => {
+    if (!isSafeHttpUrl(url)) return false;
+    try {
+      const parsed = new URL(url.trim());
+      const host = parsed.hostname.toLowerCase();
+      if (SOCIAL_OR_NOISE_HOST_RE.test(host)) return false;
+      if (NOISE_PATH_RE.test(parsed.pathname)) return false;
+    } catch {
+      return false;
+    }
+    if (NOISE_LABEL_RE.test(label)) return false;
+    if (!allowHomepage && isBareHomepageUrl(url)) return false;
+    return true;
+  };
+
+  const pushLink = (
+    rawUrl: string | null | undefined,
+    rawLabel: string,
+    kind: 'primary' | 'pdf' | 'extra',
+    explicitPdfFlag?: boolean
+  ) => {
+    if (links.length >= maxLinks) return;
+    if (!isSafeHttpUrl(rawUrl)) return;
+    const url = rawUrl!.trim();
+    const key = normalizeLinkKey(url);
+    if (!key || seenKeys.has(key)) return;
+    const isPdf = isLikelyPdfUrl(url, explicitPdfFlag);
+    const isOfficial = isOfficialDomainUrl(url);
+    if (!isUsefulCandidate(url, rawLabel, false)) return;
+
+    const cleanedLabel =
+      sanitizeLinkLabel(rawLabel, isOfficial, isPdf) ||
+      (isPdf
+        ? isHindi
+          ? 'नोटिफिकेशन / PDF दस्तावेज़'
+          : 'Notification / PDF Document'
+        : isHindi
+        ? 'संबंधित लिंक'
+        : 'Related Link');
+
+    const actionLabel = isPdf
+      ? isHindi
+        ? isOfficial
+          ? 'PDF डाउनलोड'
+          : 'PDF देखें'
+        : isOfficial
+        ? 'Download PDF'
+        : 'View PDF'
+      : isHindi
+      ? 'यहाँ क्लिक करें'
+      : 'Open Link';
+
+    seenKeys.add(key);
+    links.push({
+      key,
+      url,
+      label: cleanedLabel,
+      actionLabel,
+      kind,
+      isPdf,
+      isOfficial
+    });
+  };
+
+  // Priority 1: Primary action link (apply / download / check)
+  if (isSafeHttpUrl(input.officialApplicationUrl)) {
+    const defaultLabel = input.officialApplicationLabel
+      ? input.officialApplicationLabel
+      : isHindi
+      ? 'आवेदन / जांच लिंक'
+      : 'Application / Check Link';
+    pushLink(input.officialApplicationUrl, defaultLabel, 'primary');
+  }
+
+  // Priority 2: Direct PDF link (only if distinct & genuinely useful)
+  if (isSafeHttpUrl(input.officialPdfUrl)) {
+    const pdfFlag = isLikelyPdfUrl(input.officialPdfUrl, true);
+    const defaultPdfLabel = input.officialPdfLabel
+      ? input.officialPdfLabel
+      : isHindi
+      ? 'अधिसूचना / PDF नोटिस'
+      : 'Notification PDF';
+    if (pdfFlag || !isBareHomepageUrl(input.officialPdfUrl)) {
+      pushLink(input.officialPdfUrl, defaultPdfLabel, 'pdf', pdfFlag);
+    }
+  }
+
+  // Priority 3: Topic-relevant extra links (prefer direct PDFs first, capped by maxLinks)
+  if (Array.isArray(input.extraLinks) && links.length < maxLinks) {
+    const sortedExtras = [...input.extraLinks].sort(
+      (a, b) => Number(Boolean(b.isDirectPdf)) - Number(Boolean(a.isDirectPdf))
+    );
+    for (const extra of sortedExtras) {
+      if (links.length >= maxLinks) break;
+      if (!extra?.url || !extra?.label) continue;
+      pushLink(extra.url, extra.label, extra.isDirectPdf ? 'pdf' : 'extra', extra.isDirectPdf);
+    }
+  }
+
+  // Priority 4: Source URL ONLY if distinct, non-homepage, not shown as plain-text website, and slots remain
+  if (links.length < maxLinks && isSafeHttpUrl(input.officialSourceUrl)) {
+    const srcOfficial = isOfficialDomainUrl(input.officialSourceUrl);
+    const srcLabel = srcOfficial
+      ? input.officialSourceName?.trim() || (isHindi ? 'संबंधित आधिकारिक पृष्ठ' : 'Related Official Page')
+      : isHindi
+      ? 'संदर्भ स्रोत पृष्ठ'
+      : 'Reference Source Page';
+    pushLink(input.officialSourceUrl, srcLabel, 'extra');
+  }
+
+  return { officialWebsite, links };
 }
 
 export function extractTocFromMarkdown(content: string): TocItem[] {

@@ -6,6 +6,7 @@ export type SourceFailureCode =
   | 'http_401'
   | 'http_403'
   | 'http_404'
+  | 'http_405'
   | 'http_429'
   | 'http_502'
   | 'http_503'
@@ -31,6 +32,26 @@ export interface DiscoveredLink {
   contextText: string;
   isPdf: boolean;
   isNoticeSubpage: boolean;
+}
+
+export type ImportantLinkType =
+  | 'pdf'
+  | 'apply'
+  | 'admit_card'
+  | 'result'
+  | 'model_paper'
+  | 'answer_key'
+  | 'portal'
+  | 'guideline'
+  | 'official'
+  | 'other';
+
+export interface ExtractedImportantLink {
+  label: string;
+  url: string;
+  type: ImportantLinkType;
+  isDirectPdf?: boolean;
+  verified?: boolean;
 }
 
 export type SourceScanStatus = 'COMPLETE' | 'PARTIAL' | 'FAILED';
@@ -92,6 +113,7 @@ export interface WebpageExtract {
   textContent: string;
   pdfLinks: string[];
   applyLinks: string[];
+  importantLinks?: ExtractedImportantLink[];
   paginationLinks?: string[];
   discoveredLinks?: DiscoveredLink[];
   scanMetrics?: SourceScanMetrics;
@@ -141,6 +163,8 @@ export function describeFailureCode(code?: SourceFailureCode, statusCode?: numbe
       return 'HTTP 403 — portal blocked automated access (WAF/bot protection)';
     case 'http_404':
       return 'HTTP 404 — page or PDF not found at this URL';
+    case 'http_405':
+      return 'HTTP 405 — Method Not Allowed (remote server rejected the HTTP request method)';
     case 'http_429':
       return 'HTTP 429 — portal rate-limited requests (try again later)';
     case 'http_502':
@@ -186,6 +210,7 @@ export function classifyHttpStatus(statusCode: number): SourceFailureCode {
   if (statusCode === 401) return 'http_401';
   if (statusCode === 403) return 'http_403';
   if (statusCode === 404) return 'http_404';
+  if (statusCode === 405) return 'http_405';
   if (statusCode === 429) return 'http_429';
   if (statusCode === 502) return 'http_502';
   if (statusCode === 503) return 'http_503';
@@ -441,7 +466,12 @@ async function safeFetchUrlOnce(
         'User-Agent': BROWSER_USER_AGENT,
         Accept: opts.accept,
         'Accept-Language': 'hi-IN,hi;q=0.9,en-IN;q=0.8,en;q=0.7',
-        'Cache-Control': 'no-cache'
+        'Cache-Control': 'no-cache',
+        'Sec-Fetch-Dest': 'document',
+        'Sec-Fetch-Mode': 'navigate',
+        'Sec-Fetch-Site': 'none',
+        'Upgrade-Insecure-Requests': '1',
+        Connection: 'keep-alive'
       },
       signal: AbortSignal.timeout(FETCH_TIMEOUT_MS)
     });
@@ -516,12 +546,90 @@ function resolveAbsoluteUrl(href: string | undefined, baseUrl: string): string |
   }
 }
 
-const PDF_PATH_REGEX = /(\.pdf($|\?)|\/download\/|download\.php|viewpdf|viewfile|getfile|getdocument|\/circulars\/.*\.pdf)/i;
+const PDF_PATH_REGEX =
+  /(\.pdf($|\?)|\/download\/|download\.php|viewpdf|viewfile|viewdocument|getfile|getdocument|download\?|\/circulars\/.*\.pdf|drive\.google\.com\/file\/|drive\.google\.com\/uc\?)/i;
+const IMPORTANT_LINK_REGEX =
+  /(download|pdf|apply\s*online|online\s*form|registration|register|login|admit\s*card|hall\s*ticket|result|merit\s*list|model\s*paper|question\s*paper|sample\s*paper|answer\s*key|syllabus|notification|notice|guideline|scholarship|official\s*website|official\s*portal|status\s*check|check\s*status|आवेदन|डाउनलोड|प्रवेश\s*पत्र|रिजल्ट|परिणाम|मॉडल\s*पेपर|उत्तर\s*कुंजी|आधिकारिक|वेबसाइट|पोर्टल|लॉगिन|सूचना|गाइडलाइन)/i;
 const NOTICE_SUBPAGE_REGEX =
-  /(notice|notif|important-notice|latest-update|whats-?new|circular|recruitment|vacancy|advt|advertisement|result|exam-?calendar|calendar|archived-news|archive|scholar|press-release|corrigendum|\/node\/\d+)/i;
+  /(notice|notif|important-notice|latest-update|whats-?new|circular|recruitment|vacancy|advt|advertisement|result|admit|model-?paper|answer-?key|exam-?calendar|calendar|archived-news|archive|scholar|press-release|corrigendum|\/node\/\d+)/i;
 
 const IGNORE_SUBPAGE_REGEX =
-  /(login|signin|sign-in|register|logout|sitemap|contact|about|tender|rti|gallery|photo|video|feedback|faq|privacy|disclaimer|terms|accessibility|screen-?reader|facebook|twitter|youtube|instagram|linkedin|play\.google|t\.me|whatsapp)/i;
+  /(logout|sitemap|contact|about-us|\/about|tender|rti|gallery|photo|video|feedback|privacy|disclaimer|terms|accessibility|screen-?reader|facebook\.com|twitter\.com|x\.com|youtube\.com|instagram\.com|linkedin\.com|play\.google\.com|t\.me|whatsapp\.com|api\.whatsapp|pinterest\.com|share\?)/i;
+
+function classifyImportantLinkType(label: string, url: string, isDirectPdf: boolean): ImportantLinkType {
+  const combined = `${label} ${url}`.toLowerCase();
+  if (/model[\s_-]*paper|question[\s_-]*paper|sample[\s_-]*paper|मॉडल[\s]*पेपर/.test(combined)) {
+    return 'model_paper';
+  }
+  if (/admit[\s_-]*card|hall[\s_-]*ticket|call[\s_-]*letter|प्रवेश[\s]*पत्र/.test(combined)) {
+    return 'admit_card';
+  }
+  if (/answer[\s_-]*key|उत्तर[\s]*कुंजी/.test(combined)) {
+    return 'answer_key';
+  }
+  if (/result|merit[\s_-]*list|cut[\s_-]*off|रिजल्ट|परिणाम/.test(combined)) {
+    return 'result';
+  }
+  if (/apply|registration|online[\s_-]*form|आवेदन/.test(combined)) {
+    return 'apply';
+  }
+  if (/guideline|instruction|prospectus|brochure|syllabus|notification|गाइडलाइन|दिशा/.test(combined)) {
+    return isDirectPdf ? 'pdf' : 'guideline';
+  }
+  if (isDirectPdf) {
+    return 'pdf';
+  }
+  if (/(\.gov\.in|\.nic\.in|\.ac\.in|\.edu\.in)/.test(url.toLowerCase())) {
+    if (/portal|login|status|dashboard|student|scholarship/.test(combined)) return 'portal';
+    return 'official';
+  }
+  if (/portal|login|status|official/.test(combined)) return 'portal';
+  return 'other';
+}
+
+export function smartChunkExtractedText(text: string, maxChars: number): string {
+  const clean = (text || '').trim();
+  if (clean.length <= maxChars) return clean;
+  if (maxChars < 4000) return clean.slice(0, maxChars);
+
+  // Always preserve any trailing EXTRACTED PAGE LINKS section intact when present
+  const linksMarker = '\n\n## EXTRACTED PAGE LINKS\n';
+  const markerIdx = clean.lastIndexOf(linksMarker);
+  let body = clean;
+  let linksBlock = '';
+  if (markerIdx > 0) {
+    body = clean.slice(0, markerIdx).trim();
+    linksBlock = clean.slice(markerIdx).trim();
+    const maxLinksLen = Math.min(linksBlock.length, Math.floor(maxChars * 0.18));
+    if (linksBlock.length > maxLinksLen) {
+      linksBlock = linksBlock.slice(0, maxLinksLen);
+    }
+  }
+
+  const budget = maxChars - (linksBlock ? linksBlock.length + 2 : 0) - 220;
+  if (body.length <= budget) {
+    return linksBlock ? `${body}\n\n${linksBlock}` : body;
+  }
+
+  const headLen = Math.floor(budget * 0.5);
+  const midLen = Math.floor(budget * 0.22);
+  const tailLen = Math.max(0, budget - headLen - midLen);
+
+  const head = body.slice(0, headLen).trim();
+  const midStart = Math.max(headLen, Math.floor((body.length - midLen) / 2));
+  const mid = body.slice(midStart, midStart + midLen).trim();
+  const tail = body.slice(Math.max(midStart + midLen, body.length - tailLen)).trim();
+
+  const stitched = [
+    head,
+    `\n\n[... मध्य भाग का सारांश (कुल ${body.length} अक्षर) ...]\n\n`,
+    mid,
+    `\n\n[... पेज का अंतिम महत्वपूर्ण भाग (Instructions / Links / FAQs) ...]\n\n`,
+    tail
+  ].join('');
+
+  return linksBlock ? `${stitched}\n\n${linksBlock}` : stitched;
+}
 
 function getHostnameSafe(urlStr: string): string {
   try {
@@ -560,8 +668,9 @@ export async function fetchOfficialWebpage(rawUrl: string): Promise<WebpageExtra
     const $ = cheerio.load(html);
     const pageHost = getHostnameSafe(finalUrl);
 
-    // Collect rich official PDF, notice subpage & apply links WITH anchor + row context BEFORE stripping noise
+    // Collect rich official PDF, notice subpage, download & apply links WITH anchor + row context BEFORE stripping noise
     const discoveredMap = new Map<string, DiscoveredLink>();
+    const importantLinkMap = new Map<string, ExtractedImportantLink>();
     const pdfLinkSet = new Set<string>();
     const applyLinkSet = new Set<string>();
 
@@ -575,7 +684,7 @@ export async function fetchOfficialWebpage(rawUrl: string): Promise<WebpageExtra
       const titleAttr = ($el.attr('title') || $el.attr('aria-label') || '').replace(/\s+/g, ' ').trim();
       const linkText = (anchorText || titleAttr).slice(0, 220);
 
-      // Capture enclosing row/item text so generic "Download" links keep their notice title & advt number!
+      // Capture enclosing row/item text so generic "Download" / "Click Here" links keep their label!
       let contextText = '';
       const container = $el.closest('tr, li, .views-row, .notice-item, .list-group-item, article, p');
       if (container.length > 0) {
@@ -584,28 +693,65 @@ export async function fetchOfficialWebpage(rawUrl: string): Promise<WebpageExtra
 
       const lowerUrl = abs.toLowerCase();
       const combined = `${linkText} ${contextText} ${lowerUrl}`.toLowerCase();
-      const isPdf = PDF_PATH_REGEX.test(lowerUrl) || (lowerUrl.includes('.pdf'));
+      const isDirectPdf =
+        /\.pdf($|\?)/i.test(lowerUrl) ||
+        PDF_PATH_REGEX.test(lowerUrl);
+      const isPdf = isDirectPdf;
       const sameHost = getHostnameSafe(abs) === pageHost;
+      const isIgnoredSocial = IGNORE_SUBPAGE_REGEX.test(lowerUrl);
       const isNoticeSubpage =
         !isPdf &&
         sameHost &&
         NOTICE_SUBPAGE_REGEX.test(`${linkText} ${lowerUrl}`) &&
-        !IGNORE_SUBPAGE_REGEX.test(lowerUrl);
+        !isIgnoredSocial;
+      const isImportant =
+        !isIgnoredSocial &&
+        (isPdf ||
+          IMPORTANT_LINK_REGEX.test(`${linkText} ${contextText}`) ||
+          /\.(gov\.in|nic\.in)\b/i.test(lowerUrl));
 
       if (isPdf) {
         pdfLinkSet.add(abs);
       }
 
       if (
-        combined.includes('apply online') ||
-        combined.includes('online form') ||
-        combined.includes('आवेदन') ||
-        lowerUrl.includes('apply')
+        !isIgnoredSocial &&
+        (combined.includes('apply online') ||
+          combined.includes('online form') ||
+          combined.includes('आवेदन') ||
+          lowerUrl.includes('apply'))
       ) {
         applyLinkSet.add(abs);
       }
 
-      if (isPdf || isNoticeSubpage) {
+      if (isImportant && abs !== finalUrl) {
+        // Build clean human-readable label (prefer meaningful row label over bare "Click Here")
+        const isGenericClick = /^(click\s*here|here|link|open|view|download|क्लिक\s*करें|यहाँ\s*क्लिक\s*करें)$/i.test(linkText);
+        let cleanLabel = linkText;
+        if ((!cleanLabel || isGenericClick) && contextText) {
+          cleanLabel = contextText
+            .replace(/click\s*here|क्लिक\s*करें/gi, '')
+            .replace(/\s+/g, ' ')
+            .trim()
+            .slice(0, 120);
+        }
+        if (!cleanLabel) cleanLabel = isPdf ? 'Download PDF' : 'Important Link';
+        if (!importantLinkMap.has(abs)) {
+          importantLinkMap.set(abs, {
+            label: cleanLabel.slice(0, 140),
+            url: abs,
+            type: classifyImportantLinkType(`${cleanLabel} ${linkText}`, abs, isDirectPdf),
+            isDirectPdf: isDirectPdf || undefined
+          });
+        } else {
+          const existingImp = importantLinkMap.get(abs)!;
+          if (existingImp.label.length < 10 && cleanLabel.length > existingImp.label.length) {
+            existingImp.label = cleanLabel.slice(0, 140);
+          }
+        }
+      }
+
+      if (isPdf || isNoticeSubpage || (isImportant && /model|admit|result|scholarship|guideline|apply/i.test(combined))) {
         const existing = discoveredMap.get(abs);
         if (!existing) {
           discoveredMap.set(abs, {
@@ -621,6 +767,28 @@ export async function fetchOfficialWebpage(rawUrl: string): Promise<WebpageExtra
         }
       }
     });
+
+    // Prioritize direct PDFs first, then apply/model_paper/admit_card/result/official, capped cleanly
+    const priorityOrder: Record<ImportantLinkType, number> = {
+      pdf: 1,
+      model_paper: 2,
+      admit_card: 2,
+      result: 2,
+      answer_key: 2,
+      apply: 3,
+      guideline: 4,
+      official: 5,
+      portal: 5,
+      other: 7
+    };
+    const importantLinks = Array.from(importantLinkMap.values())
+      .sort((a, b) => {
+        const pDiff = (priorityOrder[a.type] || 8) - (priorityOrder[b.type] || 8);
+        if (pDiff !== 0) return pDiff;
+        if (Boolean(a.isDirectPdf) !== Boolean(b.isDirectPdf)) return a.isDirectPdf ? -1 : 1;
+        return 0;
+      })
+      .slice(0, 60);
 
     // Separate PDF links (up to 250) and notice subpage links (up to 45)
     const pdfDiscovered: DiscoveredLink[] = [];
@@ -730,8 +898,21 @@ export async function fetchOfficialWebpage(rawUrl: string): Promise<WebpageExtra
             $(tr)
               .find('th, td')
               .each((_ci, cell) => {
-                const txt = $(cell).text().replace(/\s+/g, ' ').trim();
-                if (txt) cells.push(txt.slice(0, 240));
+                const $cell = $(cell);
+                let txt = $cell.text().replace(/\s+/g, ' ').trim();
+                // Preserve direct <a href="..."> links inside Important Links / Download tables!
+                const cellUrls: string[] = [];
+                $cell.find('a[href]').each((_ai, aEl) => {
+                  const abs = resolveAbsoluteUrl($(aEl).attr('href'), finalUrl);
+                  if (abs && !IGNORE_SUBPAGE_REGEX.test(abs.toLowerCase()) && !cellUrls.includes(abs)) {
+                    cellUrls.push(abs);
+                  }
+                });
+                if (cellUrls.length > 0) {
+                  const urlSuffix = cellUrls.slice(0, 2).join(', ');
+                  txt = txt ? `${txt.slice(0, 200)} (${urlSuffix})` : urlSuffix;
+                }
+                if (txt) cells.push(txt.slice(0, 320));
               });
             if (cells.length > 0) {
               if (cells.length > tcMax) tcMax = cells.length;
@@ -814,9 +995,17 @@ export async function fetchOfficialWebpage(rawUrl: string): Promise<WebpageExtra
 
     // Pick the most complete content container so bottom tables/links outside <article> are NEVER missed
     let chosenRes = bodyRes;
-    if (mainRes && mainRes.text.length >= Math.max(400, bodyRes.text.length * 0.65)) {
+    if (
+      mainRes &&
+      mainRes.text.length >= Math.max(400, bodyRes.text.length * 0.85) &&
+      mainRes.counts.tables >= bodyRes.counts.tables
+    ) {
       chosenRes = mainRes;
-    } else if (articleRes && articleRes.text.length >= Math.max(400, bodyRes.text.length * 0.72)) {
+    } else if (
+      articleRes &&
+      articleRes.text.length >= Math.max(400, bodyRes.text.length * 0.88) &&
+      articleRes.counts.tables >= bodyRes.counts.tables
+    ) {
       chosenRes = articleRes;
     }
     headingsCount = chosenRes.counts.headings;
@@ -837,15 +1026,18 @@ export async function fetchOfficialWebpage(rawUrl: string): Promise<WebpageExtra
       .replace(/\n{3,}/g, '\n\n')
       .trim();
 
+    // Handle div-heavy Blogspot/ASP.NET/WordPress pages where <p> tags are sparse
     let bodyText =
-      chosenRes.text.length >= Math.min(200, fallbackFlat.length) ? chosenRes.text : fallbackFlat;
+      chosenRes.text.length >= Math.max(200, fallbackFlat.length * 0.45)
+        ? chosenRes.text
+        : `${chosenRes.text}\n\n${fallbackFlat}`.trim();
 
-    // Append structured list of discovered official/apply/PDF links from the full page (including bottom sections)
+    // Append structured list of discovered official/apply/PDF/download links from the full page (including bottom sections)
     const bottomOfficialLinks: string[] = [];
-    for (const item of discoveredLinks.slice(0, 50)) {
+    for (const item of importantLinks.slice(0, 50)) {
       if (item.url) {
         bottomOfficialLinks.push(
-          `- ${item.text || item.contextText?.slice(0, 80) || 'Link'}: ${item.url}`
+          `- [${item.type.toUpperCase()}${item.isDirectPdf ? '/PDF' : ''}] ${item.label}: ${item.url}`
         );
       }
     }
@@ -858,8 +1050,9 @@ export async function fetchOfficialWebpage(rawUrl: string): Promise<WebpageExtra
     const truncated = rawExtractedLen > MAX_EXTRACTED_CHARS;
     if (truncated) {
       missingElements.push(
-        `पेज सामग्री बहुत बड़ी थी (${rawExtractedLen} अक्षर) — शुरुआती ${MAX_EXTRACTED_CHARS} अक्षर स्कैन हुए, अंतिम ${rawExtractedLen - MAX_EXTRACTED_CHARS} अक्षर छोड़े गए`
+        `पेज सामग्री बहुत बड़ी थी (${rawExtractedLen} अक्षर) — स्मार्ट Head + Middle + Bottom हिस्सा (${MAX_EXTRACTED_CHARS} अक्षर) स्कैन हुआ`
       );
+      bodyText = smartChunkExtractedText(bodyText, MAX_EXTRACTED_CHARS);
     }
 
     const textLower = bodyText.toLowerCase();
@@ -915,6 +1108,7 @@ export async function fetchOfficialWebpage(rawUrl: string): Promise<WebpageExtra
         textContent: bodyText,
         pdfLinks: Array.from(pdfLinkSet).slice(0, 60),
         applyLinks: Array.from(applyLinkSet).slice(0, 15),
+        importantLinks,
         paginationLinks,
         discoveredLinks,
         scanMetrics: {
@@ -939,6 +1133,7 @@ export async function fetchOfficialWebpage(rawUrl: string): Promise<WebpageExtra
       textContent: bodyText.slice(0, MAX_EXTRACTED_CHARS),
       pdfLinks: Array.from(pdfLinkSet).slice(0, 100),
       applyLinks: Array.from(applyLinkSet).slice(0, 20),
+      importantLinks,
       paginationLinks,
       discoveredLinks,
       scanMetrics,
@@ -955,6 +1150,7 @@ export async function fetchOfficialWebpage(rawUrl: string): Promise<WebpageExtra
       textContent: '',
       pdfLinks: [],
       applyLinks: [],
+      importantLinks: [],
       paginationLinks: [],
       discoveredLinks: [],
       extractedAt,

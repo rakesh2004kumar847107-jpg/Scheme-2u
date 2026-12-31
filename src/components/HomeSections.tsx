@@ -1,7 +1,9 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import {
   Bell,
   ArrowRight,
+  ChevronLeft,
+  ChevronRight,
   Youtube,
   Send,
   MessageCircle,
@@ -19,8 +21,6 @@ import { isSafeHttpUrl } from '../types/cms';
 import { getPostDateInfo, parseValidDateMs } from '../utils/postDisplay';
 
 const LATEST_UPDATES_LIMIT = 10;
-const LATEST_ROW_HEIGHT = 56;
-const LATEST_VISIBLE_ROWS = 5;
 const BOX_POST_LIMIT = 5;
 
 function getDisplayDate(post: PostItem): string {
@@ -223,6 +223,8 @@ interface LatestUpdatesScrollerProps {
   onOpenAdmin: () => void;
 }
 
+const AUTO_SCROLL_SPEED_PX_PER_SEC = 42;
+
 const LatestUpdatesScroller: React.FC<LatestUpdatesScrollerProps> = ({
   posts,
   totalCount,
@@ -234,10 +236,16 @@ const LatestUpdatesScroller: React.FC<LatestUpdatesScrollerProps> = ({
   onOpenPost,
   onOpenAdmin
 }) => {
-  const [scrollIndex, setScrollIndex] = useState(0);
-  const [enableTransition, setEnableTransition] = useState(true);
+  const trackRef = useRef<HTMLDivElement | null>(null);
+  const primaryGroupRef = useRef<HTMLDivElement | null>(null);
   const [isPaused, setIsPaused] = useState(false);
+  const [isTouching, setIsTouching] = useState(false);
   const [reducedMotion, setReducedMotion] = useState(false);
+  const [cardWidthPx, setCardWidthPx] = useState<number>(0);
+  const [cloneGroups, setCloneGroups] = useState<number>(1);
+  const resumeTimerRef = useRef<number | null>(null);
+  const scrollPosRef = useRef<number>(0);
+  const programScrollRef = useRef<boolean>(false);
 
   useEffect(() => {
     if (typeof window === 'undefined' || !window.matchMedia) return;
@@ -248,47 +256,184 @@ const LatestUpdatesScroller: React.FC<LatestUpdatesScrollerProps> = ({
     return () => mq.removeEventListener?.('change', update);
   }, []);
 
-  const canAutoScroll = !isLoading && !loadError && !reducedMotion && posts.length > LATEST_VISIBLE_ROWS;
-  const displayRows = useMemo(() => {
-    if (!canAutoScroll) return posts;
-    return [...posts, ...posts.slice(0, LATEST_VISIBLE_ROWS)];
-  }, [posts, canAutoScroll]);
-
   useEffect(() => {
-    setScrollIndex(0);
-    setEnableTransition(true);
-  }, [posts.length]);
+    return () => {
+      if (resumeTimerRef.current !== null) {
+        window.clearTimeout(resumeTimerRef.current);
+      }
+    };
+  }, []);
 
+  const shouldLoop = !isLoading && !loadError && posts.length > 1;
+  const canAutoScroll = shouldLoop && !reducedMotion;
+
+  // Keep card widths responsive to the outer scroller width and ensure enough clone groups to fill wide screens with zero gap
   useEffect(() => {
-    if (!canAutoScroll || isPaused) return;
-    const timer = window.setInterval(() => {
-      setEnableTransition(true);
-      setScrollIndex((prev) => prev + 1);
-    }, 2800);
-    return () => window.clearInterval(timer);
-  }, [canAutoScroll, isPaused]);
+    const trackEl = trackRef.current;
+    if (!trackEl || posts.length === 0) return;
 
-  const handleTransitionEnd = () => {
+    const measure = () => {
+      const containerW = trackEl.clientWidth;
+      if (!containerW) return;
+      let nextCardW: number;
+      if (containerW < 560) {
+        nextCardW = Math.max(220, Math.round(containerW * 0.8));
+      } else if (containerW < 920) {
+        nextCardW = Math.max(250, Math.round((containerW - 40) * 0.46));
+      } else {
+        nextCardW = Math.max(270, Math.round((containerW - 40) / 3.15));
+      }
+      setCardWidthPx(nextCardW);
+
+      const estimatedGroupW = posts.length * (nextCardW + 12);
+      if (shouldLoop && estimatedGroupW > 0) {
+        const needed = Math.max(1, Math.min(4, Math.ceil((containerW + nextCardW) / estimatedGroupW)));
+        setCloneGroups(needed);
+      } else {
+        setCloneGroups(0);
+      }
+    };
+
+    measure();
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null;
+    ro?.observe(trackEl);
+    window.addEventListener('resize', measure, { passive: true });
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener('resize', measure);
+    };
+  }, [posts.length, shouldLoop]);
+
+  const scheduleResume = useCallback((delayMs: number) => {
+    if (resumeTimerRef.current !== null) {
+      window.clearTimeout(resumeTimerRef.current);
+    }
+    resumeTimerRef.current = window.setTimeout(() => {
+      setIsTouching(false);
+      setIsPaused(false);
+    }, delayMs);
+  }, []);
+
+  const handleTouchStart = useCallback(() => {
+    if (resumeTimerRef.current !== null) {
+      window.clearTimeout(resumeTimerRef.current);
+    }
+    setIsTouching(true);
+  }, []);
+
+  const handleTouchEnd = useCallback(() => {
+    scheduleResume(1800);
+  }, [scheduleResume]);
+
+  const handleUserWheel = useCallback(() => {
     if (!canAutoScroll) return;
-    if (scrollIndex >= posts.length) {
-      setEnableTransition(false);
-      setScrollIndex(0);
-    }
-  };
+    setIsTouching(true);
+    scheduleResume(2000);
+  }, [canAutoScroll, scheduleResume]);
 
+  // Keep float position synced during manual swipe/scroll & wrap seamlessly at loop boundary
+  const handleTrackScroll = useCallback(() => {
+    const el = trackRef.current;
+    const primaryEl = primaryGroupRef.current;
+    if (!el) return;
+    if (programScrollRef.current) return;
+
+    const loopWidth = primaryEl ? primaryEl.offsetWidth : 0;
+    if (shouldLoop && loopWidth > 0 && el.scrollLeft >= loopWidth) {
+      programScrollRef.current = true;
+      el.scrollLeft -= loopWidth;
+      scrollPosRef.current = el.scrollLeft;
+      programScrollRef.current = false;
+      return;
+    }
+    scrollPosRef.current = el.scrollLeft;
+  }, [shouldLoop]);
+
+  // Continuous seamless auto-scroll via requestAnimationFrame (no abrupt stops or blank gap resets)
   useEffect(() => {
-    if (!enableTransition) {
-      const raf = window.requestAnimationFrame(() => {
-        setEnableTransition(true);
-      });
-      return () => window.cancelAnimationFrame(raf);
-    }
-  }, [enableTransition]);
+    if (!canAutoScroll || isPaused || isTouching) return;
+    const el = trackRef.current;
+    const primaryEl = primaryGroupRef.current;
+    if (!el || !primaryEl) return;
 
-  const viewportHeight =
-    posts.length > 0
-      ? Math.min(posts.length, LATEST_VISIBLE_ROWS) * LATEST_ROW_HEIGHT
-      : undefined;
+    scrollPosRef.current = el.scrollLeft;
+    let rafId = 0;
+    let lastTs = 0;
+
+    const tick = (ts: number) => {
+      if (!lastTs) {
+        lastTs = ts;
+      }
+      const dtSec = Math.min(0.05, Math.max(0, (ts - lastTs) / 1000));
+      lastTs = ts;
+
+      const loopWidth = primaryEl.offsetWidth;
+      if (loopWidth > 0) {
+        let next = scrollPosRef.current + AUTO_SCROLL_SPEED_PX_PER_SEC * dtSec;
+        if (next >= loopWidth) {
+          next -= loopWidth;
+        }
+        scrollPosRef.current = next;
+        programScrollRef.current = true;
+        el.scrollLeft = next;
+        programScrollRef.current = false;
+      }
+
+      rafId = window.requestAnimationFrame(tick);
+    };
+
+    rafId = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [canAutoScroll, isPaused, isTouching, cardWidthPx, cloneGroups]);
+
+  const scrollByStep = useCallback((direction: 'prev' | 'next') => {
+    const el = trackRef.current;
+    const primaryEl = primaryGroupRef.current;
+    if (!el) return;
+
+    const step = (cardWidthPx || 280) + 12;
+    const loopWidth = primaryEl ? primaryEl.offsetWidth : 0;
+
+    setIsTouching(true);
+    scheduleResume(2500);
+
+    let target = el.scrollLeft + (direction === 'next' ? step : -step);
+    if (shouldLoop && loopWidth > 0) {
+      if (target >= loopWidth) target -= loopWidth;
+      if (target < 0) target += loopWidth;
+    } else {
+      target = Math.max(0, Math.min(target, el.scrollWidth - el.clientWidth));
+    }
+
+    scrollPosRef.current = target;
+    el.scrollTo({ left: target, behavior: reducedMotion ? 'auto' : 'smooth' });
+  }, [cardWidthPx, reducedMotion, scheduleResume, shouldLoop]);
+
+  const renderCard = (post: PostItem, key: string, isLoopCopy: boolean) => {
+    const title = (isHindi ? post.titleHi : post.titleEn) || post.titleEn || post.titleHi;
+    const dateLabel = getDisplayDate(post);
+    return (
+      <button
+        key={key}
+        data-latest-card
+        type="button"
+        tabIndex={isLoopCopy ? -1 : 0}
+        onClick={() => onOpenPost(post.slug)}
+        style={cardWidthPx > 0 ? { width: `${cardWidthPx}px` } : undefined}
+        className={`shrink-0 ${
+          cardWidthPx > 0 ? '' : 'w-[260px] sm:w-[300px] lg:w-[320px]'
+        } min-h-[84px] p-3.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/50 hover:bg-blue-50/70 dark:hover:bg-slate-800 hover:border-blue-300 dark:hover:border-blue-500/60 transition-colors text-left flex flex-col justify-between gap-2 cursor-pointer`}
+      >
+        <span className="text-[13px] sm:text-sm font-bold text-[#1D4ED8] hover:text-[#0B235B] dark:text-blue-300 dark:hover:text-yellow-300 leading-snug line-clamp-2 break-words">
+          {title}
+        </span>
+        <div className="flex items-center justify-between gap-2 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+          <span className="tabular-nums truncate">{dateLabel || (isHindi ? 'नया अपडेट' : 'New Update')}</span>
+          <ArrowRight className="w-3.5 h-3.5 text-[#0B5D3B] dark:text-emerald-400 shrink-0" aria-hidden="true" />
+        </div>
+      </button>
+    );
+  };
 
   return (
     <section
@@ -300,9 +445,13 @@ const LatestUpdatesScroller: React.FC<LatestUpdatesScrollerProps> = ({
         onMouseEnter={() => setIsPaused(true)}
         onMouseLeave={() => setIsPaused(false)}
         onFocus={() => setIsPaused(true)}
-        onBlur={() => setIsPaused(false)}
+        onBlur={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+            setIsPaused(false);
+          }
+        }}
       >
-        {/* Dark green header bar with bell icon */}
+        {/* Dark green header bar with bell icon & horizontal carousel controls */}
         <div className="bg-[#0B5D3B] text-white px-4 sm:px-5 py-3 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
             <Bell className="w-4 h-4 sm:w-5 sm:h-5 text-yellow-300 shrink-0" aria-hidden="true" />
@@ -310,17 +459,39 @@ const LatestUpdatesScroller: React.FC<LatestUpdatesScrollerProps> = ({
               LATEST UPDATES
             </h2>
           </div>
-          {canAutoScroll && (
-            <span className="text-[11px] font-medium text-emerald-100 whitespace-nowrap shrink-0 hidden sm:inline">
-              {isPaused
-                ? isHindi
-                  ? 'रुका हुआ'
-                  : 'Paused'
-                : isHindi
-                ? 'रोकने के लिए होवर करें'
-                : 'Hover to pause'}
-            </span>
-          )}
+          <div className="flex items-center gap-2 shrink-0">
+            {canAutoScroll && (
+              <span className="text-[11px] font-medium text-emerald-100 whitespace-nowrap hidden md:inline">
+                {isPaused || isTouching
+                  ? isHindi
+                    ? 'रुका हुआ'
+                    : 'Paused'
+                  : isHindi
+                  ? 'स्वाइप / होवर से रोकें'
+                  : 'Hover or swipe'}
+              </span>
+            )}
+            {posts.length > 1 && (
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  aria-label={isHindi ? 'पिछली अपडेट्स' : 'Previous updates'}
+                  onClick={() => scrollByStep('prev')}
+                  className="w-7 h-7 rounded-md bg-white/15 hover:bg-white/25 text-white flex items-center justify-center transition-colors cursor-pointer"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  aria-label={isHindi ? 'अगली अपडेट्स' : 'Next updates'}
+                  onClick={() => scrollByStep('next')}
+                  className="w-7 h-7 rounded-md bg-white/15 hover:bg-white/25 text-white flex items-center justify-center transition-colors cursor-pointer"
+                >
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              </div>
+            )}
+          </div>
         </div>
 
         {/* Body */}
@@ -373,56 +544,37 @@ const LatestUpdatesScroller: React.FC<LatestUpdatesScrollerProps> = ({
           </div>
         ) : (
           <div
-            className={
-              reducedMotion
-                ? 'overflow-y-auto overflow-x-hidden'
-                : 'overflow-hidden'
-            }
-            style={{ height: viewportHeight }}
+            ref={trackRef}
+            onScroll={handleTrackScroll}
+            onTouchStart={handleTouchStart}
+            onTouchEnd={handleTouchEnd}
+            onTouchCancel={handleTouchEnd}
+            onWheel={handleUserWheel}
+            className="w-full overflow-x-auto overflow-y-hidden touch-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            role="region"
+            aria-roledescription="carousel"
+            aria-label={isHindi ? 'ताज़ा पोस्ट स्लाइडर' : 'Latest posts carousel'}
           >
-            <ul
-              onTransitionEnd={handleTransitionEnd}
-              className="w-full"
-              style={{
-                transform: canAutoScroll
-                  ? `translate3d(0, -${scrollIndex * LATEST_ROW_HEIGHT}px, 0)`
-                  : undefined,
-                transition:
-                  canAutoScroll && enableTransition
-                    ? 'transform 600ms cubic-bezier(0.22, 1, 0.36, 1)'
-                    : 'none'
-              }}
-            >
-              {displayRows.map((post, idx) => {
-                const title = (isHindi ? post.titleHi : post.titleEn) || post.titleEn || post.titleHi;
-                const dateLabel = getDisplayDate(post);
-                const isDuplicate = idx >= posts.length;
-                return (
-                  <li
-                    key={`${post.id}-${idx}`}
-                    aria-hidden={isDuplicate ? true : undefined}
-                    className="border-b border-slate-200/80 dark:border-slate-800 last:border-b-0"
-                    style={{ height: LATEST_ROW_HEIGHT }}
+            <div className="flex items-stretch w-max py-3.5 sm:py-4 pl-3.5 sm:pl-5">
+              <div
+                ref={primaryGroupRef}
+                className="flex items-stretch gap-3 pr-3 shrink-0"
+              >
+                {posts.map((post) => renderCard(post, post.id, false))}
+              </div>
+              {shouldLoop &&
+                Array.from({ length: cloneGroups }).map((_, groupIdx) => (
+                  <div
+                    key={`loop-${groupIdx}`}
+                    aria-hidden="true"
+                    className="flex items-stretch gap-3 pr-3 shrink-0"
                   >
-                    <button
-                      type="button"
-                      tabIndex={isDuplicate ? -1 : 0}
-                      onClick={() => onOpenPost(post.slug)}
-                      className="w-full h-full px-4 sm:px-5 flex items-center justify-between gap-3 sm:gap-4 text-left hover:bg-blue-50/60 dark:hover:bg-slate-800/60 transition-colors cursor-pointer min-w-0"
-                    >
-                      <span className="text-[13px] sm:text-sm font-bold text-[#1D4ED8] hover:text-[#0B235B] dark:text-blue-300 dark:hover:text-yellow-300 hover:underline leading-snug line-clamp-1 min-w-0 flex-1">
-                        {title}
-                      </span>
-                      {dateLabel && (
-                        <span className="text-[11px] sm:text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums whitespace-nowrap shrink-0">
-                          {dateLabel}
-                        </span>
-                      )}
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
+                    {posts.map((post) =>
+                      renderCard(post, `loop-${groupIdx}-${post.id}`, true)
+                    )}
+                  </div>
+                ))}
+            </div>
           </div>
         )}
 
@@ -434,7 +586,7 @@ const LatestUpdatesScroller: React.FC<LatestUpdatesScrollerProps> = ({
           </span>
           {posts.length > 0 && (
             <span className="text-[11px] text-slate-500 dark:text-slate-400 hidden sm:inline">
-              {isHindi ? 'किसी भी अपडेट पर क्लिक करके पूरी जानकारी देखें' : 'Click any update to open full post'}
+              {isHindi ? 'दाएँ-बाएँ स्वाइप करें या किसी अपडेट पर क्लिक करें' : 'Swipe left/right or click any update'}
             </span>
           )}
         </div>
@@ -544,16 +696,26 @@ export const HomeSections: React.FC = () => {
   const instagramUrl = isSafeHttpUrl(siteSettings.instagramUrl) ? siteSettings.instagramUrl.trim() : SOCIAL_LINKS.instagram.url.trim();
   const facebookUrl = isSafeHttpUrl(siteSettings.facebookUrl) ? siteSettings.facebookUrl.trim() : SOCIAL_LINKS.facebook.url.trim();
 
-  // Deduplicate published posts by id and sort newest first
+  // Deduplicate published posts by BOTH id and slug, and sort by latest publication date first
   const uniqueSortedPosts = useMemo(() => {
     const publishedOnly = posts.filter((p) => !p.postStatus || p.postStatus === 'published');
     const sorted = [...publishedOnly].sort((a, b) => {
-      const aMs = parseValidDateMs(a.lastUpdated) ?? parseValidDateMs(a.postedDate) ?? 0;
-      const bMs = parseValidDateMs(b.lastUpdated) ?? parseValidDateMs(b.postedDate) ?? 0;
+      const aMs = parseValidDateMs(a.postedDate) ?? parseValidDateMs(a.lastUpdated) ?? 0;
+      const bMs = parseValidDateMs(b.postedDate) ?? parseValidDateMs(b.lastUpdated) ?? 0;
       if (bMs !== aMs) return bMs - aMs;
-      return (b.lastUpdated || b.postedDate || '').localeCompare(a.lastUpdated || a.postedDate || '');
+      return (b.postedDate || b.lastUpdated || '').localeCompare(a.postedDate || a.lastUpdated || '');
     });
-    return Array.from(new Map(sorted.map((p) => [p.id, p])).values());
+    const seenIds = new Set<string>();
+    const seenSlugs = new Set<string>();
+    const deduped: PostItem[] = [];
+    for (const p of sorted) {
+      const normSlug = (p.slug || '').trim().toLowerCase();
+      if (seenIds.has(p.id) || (normSlug && seenSlugs.has(normSlug))) continue;
+      seenIds.add(p.id);
+      if (normSlug) seenSlugs.add(normSlug);
+      deduped.push(p);
+    }
+    return deduped;
   }, [posts]);
 
   // Full-width Latest Updates (10 latest published posts)

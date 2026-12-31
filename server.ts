@@ -966,6 +966,25 @@ async function startServer() {
     });
   });
 
+  // Explicitly return HTTP 405 Method Not Allowed (with Allow: POST) for wrong HTTP methods on POST-only endpoints
+  app.all('/api/ai/auto-generate-from-url', (_req, res) => {
+    res.set('Allow', 'POST');
+    return res.status(405).json({
+      success: false,
+      errorCode: 'METHOD_NOT_ALLOWED',
+      error: 'HTTP 405: This endpoint only accepts POST requests.'
+    });
+  });
+
+  app.all(['/api/verify-image-url', '/api/verify-published-url'], (_req, res) => {
+    res.set('Allow', 'POST');
+    return res.status(405).json({
+      success: false,
+      errorCode: 'METHOD_NOT_ALLOWED',
+      error: 'HTTP 405: This endpoint only accepts POST requests.'
+    });
+  });
+
   // Always return structured JSON for unknown /api routes (never SPA HTML)
   app.all('/api/*', (_req, res) => {
     res.status(404).json({

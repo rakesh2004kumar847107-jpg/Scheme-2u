@@ -54,7 +54,15 @@ export interface ValidatableArticleInput {
   faqs?: Array<{ q: string; a: string }>;
   usesSharedTemplate?: boolean;
   sourceScanStatus?: 'COMPLETE' | 'PARTIAL' | 'FAILED';
+  applicationFeeStatus?:
+    | 'applicable_present'
+    | 'applicable_missing'
+    | 'not_applicable'
+    | 'free'
+    | 'not_mentioned'
+    | 'unclear';
   missingCoverageLabels?: string[];
+  nonBlockingMissingLabels?: string[];
   hindiFlaggedCount?: number;
   hindiFactsPreserved?: boolean;
 }
@@ -281,26 +289,39 @@ export function validateArticleBeforePublish(input: ValidatableArticleInput): Ar
       : 'स्थायी Scheme 2U सेक्शन क्रम सक्रिय (Important Info → Complete Article → Important Links → FAQs)।'
   });
 
-  // 9. Source Coverage Check Guard (never mark final publish-ready if key source info is missing or scan failed!)
-  const missingCov = (input.missingCoverageLabels || []).filter(Boolean);
+  // 9. Source Coverage Check Guard
+  // Never block publish solely for N/A or unmentioned fields (e.g., Application Fee on BSEB Model Paper).
+  // Reserve blocking errors for FAILED source scan or genuinely missing core applicable facts.
+  const blockingMissing = (input.missingCoverageLabels || []).filter(Boolean);
+  const nonBlockingMissing = (input.nonBlockingMissingLabels || []).filter(Boolean);
   const scanStatus = input.sourceScanStatus;
-  if (scanStatus || missingCov.length > 0) {
-    const coverageFailed = missingCov.length > 0 || scanStatus === 'FAILED';
-    const coveragePartial = !coverageFailed && scanStatus === 'PARTIAL';
+  if (scanStatus || blockingMissing.length > 0 || nonBlockingMissing.length > 0) {
+    const coverageFailed = blockingMissing.length > 0 || scanStatus === 'FAILED';
+    const coveragePartial =
+      !coverageFailed && (scanStatus === 'PARTIAL' || nonBlockingMissing.length > 0);
+    const detailParts: string[] = [];
+    if (scanStatus === 'FAILED') {
+      detailParts.push('Original URL स्कैन FAILED हुआ है — लेख को अंतिम पब्लिश-रेडी नहीं माना जा सकता।');
+    } else if (blockingMissing.length > 0) {
+      detailParts.push(
+        `स्रोत की मुख्य जानकारी लेख में छूटी है (${blockingMissing.join(', ')}) — पहले Review/Edit से जोड़ें।`
+      );
+    }
+    if (nonBlockingMissing.length > 0) {
+      detailParts.push(
+        `वैकल्पिक समीक्षा (${nonBlockingMissing.join(', ')}) — यदि स्रोत में लागू हो तो Review/Edit से जोड़ लें (पब्लिश ब्लॉक नहीं होगा)।`
+      );
+    }
+    if (!coverageFailed && scanStatus === 'PARTIAL') {
+      detailParts.push('वेबपेज स्कैन PARTIAL था — पब्लिश करने से पहले छूटे हुए हिस्से की पुष्टि कर लें।');
+    }
     checks.push({
       id: 'source_coverage_complete',
       labelHi: 'स्रोत कवरेज व स्कैन पूर्णता जाँच',
       labelEn: 'Source Coverage & Scan Completeness',
       severity: coverageFailed ? 'error' : 'warning',
       passed: !coverageFailed && !coveragePartial,
-      detailHi:
-        scanStatus === 'FAILED'
-          ? 'Original URL स्कैन FAILED हुआ है — लेख को अंतिम पब्लिश-रेडी नहीं माना जा सकता।'
-          : missingCov.length > 0
-          ? `स्रोत की महत्वपूर्ण जानकारी लेख में छूटी है (${missingCov.join(', ')}) — पहले Review/Edit से जोड़ें।`
-          : coveragePartial
-          ? 'वेबपेज स्कैन PARTIAL था — पब्लिश करने से पहले छूटे हुए हिस्से की मैनुअल पुष्टि करें।'
-          : 'सभी उपलब्ध वेबपेज जानकारी लेख में कवर की गई है।'
+      detailHi: detailParts.length > 0 ? detailParts.join(' ') : 'सभी लागू वेबपेज जानकारी लेख में कवर की गई है।'
     });
   }
 
