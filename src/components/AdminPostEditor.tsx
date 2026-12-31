@@ -91,6 +91,12 @@ import {
   type ManagedImportantLink,
   type ManualLinkType
 } from '../utils/manualLinks';
+import {
+  discoverPostOfficialLinks,
+  inspectOfficialLinkDestination,
+  type OfficialLinkSlot,
+  type VerifiedLinkSlotResult
+} from '../services/officialLinkService';
 
 interface AdminPostEditorProps {
   existingPost?: CmsPost | null;
@@ -218,7 +224,13 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
   const [linkDraftType, setLinkDraftType] = useState<ManualLinkType>('official_website');
   const [linkDraftError, setLinkDraftError] = useState<string | null>(null);
   const [linkDraftCheck, setLinkDraftCheck] = useState<LinkValidationResult | null>(null);
+  const [linkDraftInspection, setLinkDraftInspection] = useState<VerifiedLinkSlotResult | null>(null);
+  const [linkDraftInspecting, setLinkDraftInspecting] = useState(false);
   const [linksFeedback, setLinksFeedback] = useState<string | null>(null);
+  const [slotInspecting, setSlotInspecting] = useState<Partial<Record<OfficialLinkSlot, boolean>>>({});
+  const [slotResults, setSlotResults] = useState<Partial<Record<OfficialLinkSlot, VerifiedLinkSlotResult>>>({});
+  const [discoveringLinks, setDiscoveringLinks] = useState(false);
+  const [discoveryLimitations, setDiscoveryLimitations] = useState<string[]>([]);
 
   const [officialApplicationUrl, setOfficialApplicationUrl] = useState(existingPost?.officialApplicationUrl || '');
   const [officialWebsiteUrl, setOfficialWebsiteUrl] = useState(existingPost?.officialWebsiteUrl || '');
@@ -252,6 +264,7 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
     setLinkDraftType(lnk.linkType);
     setLinkDraftError(null);
     setLinkDraftCheck(null);
+    setLinkDraftInspection(null);
     setLinksFeedback(null);
   };
 
@@ -262,6 +275,7 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
     setLinkDraftType('direct_pdf');
     setLinkDraftError(null);
     setLinkDraftCheck(null);
+    setLinkDraftInspection(null);
     setLinksFeedback(null);
   };
 
@@ -269,6 +283,7 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
     setEditingLinkId(null);
     setLinkDraftError(null);
     setLinkDraftCheck(null);
+    setLinkDraftInspection(null);
   };
 
   const handleCheckLinkDraft = () => {
@@ -382,6 +397,229 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
       cancelLinkDraft();
     }
     setLinksFeedback('लिंक हटा दिया गया है। पोस्ट Save करने पर यह परिवर्तन लागू होगा (AI इसे दोबारा नहीं जोड़ेगा)।');
+  };
+
+  const setPrimarySlotUrl = (slot: OfficialLinkSlot, nextUrl: string, preserveResult = false) => {
+    const clean = nextUrl;
+    const trimmed = clean.trim();
+    const defaultLabel =
+      slot === 'official_website'
+        ? 'Official Website'
+        : slot === 'application_portal'
+        ? 'Apply Online Portal'
+        : 'Official Notification PDF';
+
+    // Update top-level input state immediately
+    if (slot === 'official_website') setOfficialWebsiteUrl(clean);
+    if (slot === 'application_portal') setOfficialApplicationUrl(clean);
+    if (slot === 'direct_pdf') setOfficialPdfUrl(clean);
+
+    // Clear stale verification result when URL is edited manually
+    if (!preserveResult) {
+      setSlotResults((prev) => {
+        const copy = { ...prev };
+        delete copy[slot];
+        return copy;
+      });
+    }
+
+    setManagedLinks((prev) => {
+      const existingIdx = prev.findIndex((l) => l.linkType === slot);
+      if (!trimmed) {
+        if (existingIdx === -1) return prev;
+        return prev.filter((_, i) => i !== existingIdx);
+      }
+      if (existingIdx >= 0) {
+        return prev.map((item, i) =>
+          i === existingIdx
+            ? { ...item, url: trimmed, isManual: true, protected: true }
+            : item
+        );
+      }
+      return [
+        ...prev,
+        {
+          id: `slot-${slot}-${Date.now()}`,
+          label: defaultLabel,
+          url: trimmed,
+          linkType: slot,
+          isManual: true,
+          protected: true
+        }
+      ];
+    });
+    setManualLinksLocked(true);
+  };
+
+  const handleTestPrimarySlot = async (slot: OfficialLinkSlot) => {
+    const targetUrl =
+      slot === 'official_website'
+        ? officialWebsiteUrl.trim()
+        : slot === 'application_portal'
+        ? officialApplicationUrl.trim()
+        : officialPdfUrl.trim();
+
+    if (!targetUrl) {
+      setSlotResults((prev) => ({
+        ...prev,
+        [slot]: {
+          slot,
+          url: '',
+          finalUrl: '',
+          destinationTitle: '',
+          domain: '',
+          isOfficialDomain: false,
+          isDirectPdf: false,
+          status: 'admin_verification_required',
+          verified: false,
+          reason: 'Admin verification required — URL खाली है।',
+          matchedSignals: [],
+          checkedAt: new Date().toISOString()
+        }
+      }));
+      return;
+    }
+
+    setSlotInspecting((prev) => ({ ...prev, [slot]: true }));
+    setLinksFeedback(null);
+    try {
+      const res = await inspectOfficialLinkDestination({
+        url: targetUrl,
+        slot,
+        title: titleHi || titleEn,
+        slug,
+        category,
+        subcategory,
+        tags: tagsInput.split(',').map((t) => t.trim()).filter(Boolean),
+        organization: organizationHi || organizationEn,
+        postName: postNameHi || postNameEn,
+        advertisementNumber,
+        sourceArticleUrl: officialSourceUrl
+      });
+      setSlotResults((prev) => ({ ...prev, [slot]: res }));
+    } catch (err) {
+      setSlotResults((prev) => ({
+        ...prev,
+        [slot]: {
+          slot,
+          url: targetUrl,
+          finalUrl: targetUrl,
+          destinationTitle: '',
+          domain: '',
+          isOfficialDomain: false,
+          isDirectPdf: slot === 'direct_pdf',
+          status: 'unreachable',
+          verified: false,
+          reason: `Admin verification required — ${err instanceof Error ? err.message : 'Test failed'}`,
+          matchedSignals: [],
+          checkedAt: new Date().toISOString()
+        }
+      }));
+    } finally {
+      setSlotInspecting((prev) => ({ ...prev, [slot]: false }));
+    }
+  };
+
+  const handleTestDraftLink = async () => {
+    const targetUrl = linkDraftUrl.trim();
+    if (!targetUrl) {
+      setLinkDraftError('कृपया जाँच करने से पहले URL दर्ज करें।');
+      return;
+    }
+    const mappedSlot: OfficialLinkSlot =
+      linkDraftType === 'direct_pdf'
+        ? 'direct_pdf'
+        : linkDraftType === 'application_portal'
+        ? 'application_portal'
+        : 'official_website';
+    setLinkDraftInspecting(true);
+    setLinkDraftError(null);
+    try {
+      const res = await inspectOfficialLinkDestination({
+        url: targetUrl,
+        slot: mappedSlot,
+        title: titleHi || titleEn,
+        slug,
+        category,
+        subcategory,
+        tags: tagsInput.split(',').map((t) => t.trim()).filter(Boolean),
+        organization: organizationHi || organizationEn,
+        postName: postNameHi || postNameEn,
+        advertisementNumber,
+        sourceArticleUrl: officialSourceUrl
+      });
+      setLinkDraftInspection(res);
+      if (!res.verified && (res.status === 'mismatch' || res.status === 'blocked_third_party')) {
+        setLinkDraftError(res.reason);
+      }
+    } catch (err) {
+      setLinkDraftError(err instanceof Error ? err.message : 'Link inspection failed.');
+    } finally {
+      setLinkDraftInspecting(false);
+    }
+  };
+
+  const handleDiscoverOfficialLinks = async () => {
+    if (!titleHi.trim() && !titleEn.trim() && !organizationHi.trim() && !organizationEn.trim()) {
+      setErrorMsg('कृपया पहले Article Title या Department/Organization दर्ज करें।');
+      return;
+    }
+    setDiscoveringLinks(true);
+    setLinksFeedback(null);
+    setDiscoveryLimitations([]);
+    try {
+      const result = await discoverPostOfficialLinks({
+        title: titleHi || titleEn,
+        slug,
+        category,
+        subcategory,
+        tags: tagsInput.split(',').map((t) => t.trim()).filter(Boolean),
+        organization: organizationHi || organizationEn,
+        postName: postNameHi || postNameEn,
+        advertisementNumber,
+        sourceArticleUrl: officialSourceUrl,
+        existingOfficialWebsiteUrl: officialWebsiteUrl,
+        existingApplyUrl: officialApplicationUrl,
+        existingPdfUrl: officialPdfUrl
+      });
+      setDiscoveryLimitations(result.limitations || []);
+      const nextSlotResults: Partial<Record<OfficialLinkSlot, VerifiedLinkSlotResult>> = { ...slotResults };
+      let filledCount = 0;
+
+      // Never overwrite an already filled manual link when locked; fill empty slots ONLY with verified URLs!
+      const applySlotIfAllowed = (
+        slot: OfficialLinkSlot,
+        currentVal: string,
+        discovered: VerifiedLinkSlotResult
+      ) => {
+        const hasExistingManual = Boolean(currentVal.trim()) && manualLinksLocked;
+        if (hasExistingManual) return;
+        nextSlotResults[slot] = discovered;
+        if (discovered.verified && discovered.finalUrl) {
+          setPrimarySlotUrl(slot, discovered.finalUrl, true);
+          filledCount += 1;
+        }
+      };
+
+      applySlotIfAllowed('official_website', officialWebsiteUrl, result.officialWebsite);
+      applySlotIfAllowed('application_portal', officialApplicationUrl, result.applyOnline);
+      applySlotIfAllowed('direct_pdf', officialPdfUrl, result.notificationPdf);
+
+      setSlotResults(nextSlotResults);
+      if (filledCount > 0) {
+        setLinksFeedback(
+          `${filledCount} आधिकारिक लिंक वास्तविक गंतव्य निरीक्षण के बाद सत्यापित होकर भरे गए। जिन फ़ील्ड का सत्यापन नहीं हुआ वे खाली हैं ("Admin verification required")।`
+        );
+      } else {
+        setLinksFeedback(
+          'कोई नया स्वचालित रूप से सत्यापित लिंक नहीं मिला — अमान्य या असत्यापित लिंक नहीं जोड़ा गया। जिन फ़ील्ड की पुष्टि नहीं हुई उन्हें खाली रखा गया है ("Admin verification required")।'
+        );
+      }
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Official link discovery failed.');
+    } finally {
+      setDiscoveringLinks(false);
+    }
   };
 
   const [seoTitle, setSeoTitle] = useState(existingPost?.seoTitle || '');
@@ -693,6 +931,38 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
       if (!isSafeHttpUrl(officialSourceUrl)) {
         setErrorMsg('A valid Official Source URL (https://...) is required before publishing.');
         return;
+      }
+      // Never auto-publish mismatched, third-party, or failed/unreachable links
+      const postTags = tagsInput.split(',').map((t) => t.trim()).filter(Boolean);
+      for (const lnk of managedLinks) {
+        const vCheck = validateImportantLinkInput(
+          { label: lnk.label, url: lnk.url, linkType: lnk.linkType },
+          {
+            category,
+            subcategory,
+            title: titleHi || titleEn,
+            slug,
+            tags: postTags,
+            advertisementNumber,
+            organization: organizationHi || organizationEn
+          }
+        );
+        if (
+          vCheck.validationCode === 'THIRD_PARTY_NEWS' ||
+          vCheck.validationCode === 'RECRUITMENT_MISMATCH' ||
+          vCheck.validationCode === 'ADVT_NUMBER_MISMATCH' ||
+          vCheck.validationCode === 'TOPIC_MISMATCH'
+        ) {
+          setErrorMsg(`पब्लिश रोका गया — गलत/असंबंधित लिंक (${lnk.label}): ${vCheck.rejectionReason}`);
+          return;
+        }
+      }
+      for (const slotKey of ['official_website', 'application_portal', 'direct_pdf'] as OfficialLinkSlot[]) {
+        const sRes = slotResults[slotKey];
+        if (sRes && !sRes.verified && sRes.url && (sRes.status === 'mismatch' || sRes.status === 'blocked_third_party')) {
+          setErrorMsg(`पब्लिश रोका गया — ${slotKey.replace(/_/g, ' ')} सत्यापन में विफल है: ${sRes.reason}`);
+          return;
+        }
       }
     }
 
@@ -1573,6 +1843,15 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
                 </button>
                 <button
                   type="button"
+                  disabled={discoveringLinks}
+                  onClick={handleDiscoverOfficialLinks}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold cursor-pointer disabled:opacity-60"
+                >
+                  {discoveringLinks ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ShieldCheck className="w-3.5 h-3.5" />}
+                  <span>{discoveringLinks ? 'Checking Portals...' : 'Discover & Verify Links'}</span>
+                </button>
+                <button
+                  type="button"
                   onClick={openAddLink}
                   className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#0B235B] hover:bg-[#071535] text-white text-xs font-bold cursor-pointer"
                 >
@@ -1580,6 +1859,138 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
                   <span>Add New Link</span>
                 </button>
               </div>
+            </div>
+
+            {discoveryLimitations.length > 0 && (
+              <div className="px-3 py-2 rounded-lg bg-amber-50 border border-amber-200 text-[11px] text-amber-950 space-y-1">
+                {discoveryLimitations.map((lim, i) => (
+                  <p key={i}>• {lim}</p>
+                ))}
+              </div>
+            )}
+
+            {/* 3 Dedicated Editable Official Link Fields (Independent per post) */}
+            <div className="grid grid-cols-1 gap-3">
+              {(
+                [
+                  {
+                    slot: 'official_website' as OfficialLinkSlot,
+                    label: 'Official Website URL (आधिकारिक वेबसाइट)',
+                    value: officialWebsiteUrl,
+                    placeholder: 'https://bpssc.bihar.gov.in/'
+                  },
+                  {
+                    slot: 'application_portal' as OfficialLinkSlot,
+                    label: 'Apply Online URL (ऑनलाइन आवेदन पोर्टल)',
+                    value: officialApplicationUrl,
+                    placeholder: 'https://...'
+                  },
+                  {
+                    slot: 'direct_pdf' as OfficialLinkSlot,
+                    label: 'Notification PDF URL (अधिसूचना / विज्ञापन PDF)',
+                    value: officialPdfUrl,
+                    placeholder: 'https://.../notification.pdf'
+                  }
+                ] as const
+              ).map((field) => {
+                const res = slotResults[field.slot];
+                const isBusy = Boolean(slotInspecting[field.slot]);
+                const hasUrl = Boolean(field.value.trim());
+                return (
+                  <div
+                    key={field.slot}
+                    className={`p-3 rounded-xl border bg-white space-y-2 ${
+                      res?.verified
+                        ? 'border-emerald-300'
+                        : res && (res.status === 'mismatch' || res.status === 'blocked_third_party')
+                        ? 'border-red-300 bg-red-50/20'
+                        : 'border-slate-200'
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <label className="text-xs font-extrabold text-slate-800">{field.label}</label>
+                      {res?.verified ? (
+                        <span className="px-2 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-[10px] font-bold text-emerald-800">
+                          Verified
+                        </span>
+                      ) : res?.status === 'blocked_third_party' ? (
+                        <span className="px-2 py-0.5 rounded bg-red-50 border border-red-200 text-[10px] font-bold text-red-700">
+                          Blocked (Third-Party)
+                        </span>
+                      ) : res?.status === 'mismatch' ? (
+                        <span className="px-2 py-0.5 rounded bg-red-50 border border-red-200 text-[10px] font-bold text-red-700">
+                          Mismatch
+                        </span>
+                      ) : res?.status === 'unreachable' ? (
+                        <span className="px-2 py-0.5 rounded bg-amber-50 border border-amber-300 text-[10px] font-bold text-amber-900">
+                          Unreachable · Admin verification required
+                        </span>
+                      ) : (
+                        <span className="px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-[10px] font-bold text-slate-600">
+                          Admin verification required
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex flex-col sm:flex-row gap-2">
+                      <input
+                        type="url"
+                        value={field.value}
+                        onChange={(e) => setPrimarySlotUrl(field.slot, e.target.value)}
+                        placeholder={field.placeholder}
+                        className={inputCls}
+                      />
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          disabled={isBusy || !hasUrl}
+                          onClick={() => handleTestPrimarySlot(field.slot)}
+                          className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 border border-blue-200 text-xs font-bold text-[#0B235B] cursor-pointer disabled:opacity-50"
+                        >
+                          {isBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ExternalLink className="w-3.5 h-3.5" />}
+                          <span>Test Link</span>
+                        </button>
+                        {hasUrl && (
+                          <button
+                            type="button"
+                            onClick={() => setPrimarySlotUrl(field.slot, '')}
+                            className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-red-50 hover:bg-red-100 border border-red-200 text-xs font-bold text-red-700 cursor-pointer"
+                            title="Clear / Delete URL"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            <span>Delete</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    {res && (
+                      <div className="text-[11px] text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-2 space-y-0.5">
+                        {res.destinationTitle && (
+                          <p className="font-bold text-slate-900">
+                            Destination Title: <span className="font-semibold">{res.destinationTitle}</span>
+                          </p>
+                        )}
+                        <p className={res.verified ? 'text-emerald-800 font-semibold' : 'text-amber-900 font-medium'}>
+                          {res.reason}
+                        </p>
+                        {(res.domain || res.httpStatus || res.matchedSignals.length > 0) && (
+                          <p className="text-[10px] text-slate-500">
+                            {[
+                              res.domain ? `Domain: ${res.domain}` : '',
+                              res.httpStatus ? `HTTP ${res.httpStatus}` : '',
+                              res.inspectedContentType && res.inspectedContentType !== 'unknown'
+                                ? `Type: ${res.inspectedContentType.toUpperCase()}`
+                                : '',
+                              ...res.matchedSignals
+                            ]
+                              .filter(Boolean)
+                              .join(' · ')}
+                          </p>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
             </div>
 
             {linksFeedback && (
@@ -1661,14 +2072,25 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
                 )}
 
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <button
-                    type="button"
-                    onClick={handleCheckLinkDraft}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 border border-blue-200 text-xs font-bold text-[#0B235B] cursor-pointer"
-                  >
-                    <ShieldCheck className="w-3.5 h-3.5" />
-                    <span>Verify Domain &amp; Topic</span>
-                  </button>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={handleCheckLinkDraft}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 border border-blue-200 text-xs font-bold text-[#0B235B] cursor-pointer"
+                    >
+                      <ShieldCheck className="w-3.5 h-3.5" />
+                      <span>Verify Domain &amp; Topic</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={linkDraftInspecting || !linkDraftUrl.trim()}
+                      onClick={handleTestDraftLink}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-xs font-bold text-indigo-800 cursor-pointer disabled:opacity-50"
+                    >
+                      {linkDraftInspecting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ExternalLink className="w-3.5 h-3.5" />}
+                      <span>Test Link</span>
+                    </button>
+                  </div>
                   <div className="flex flex-wrap gap-2">
                     <button
                       type="button"
@@ -1687,6 +2109,20 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
                     </button>
                   </div>
                 </div>
+                {linkDraftInspection && (
+                  <div
+                    className={`px-3 py-2 rounded-lg border text-xs space-y-0.5 ${
+                      linkDraftInspection.verified
+                        ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                        : 'bg-amber-50 border-amber-300 text-amber-950'
+                    }`}
+                  >
+                    <p className="font-bold">
+                      Destination Title: {linkDraftInspection.destinationTitle || '—'} ({linkDraftInspection.verified ? 'Verified' : 'Admin verification required'})
+                    </p>
+                    <p className="text-[11px]">{linkDraftInspection.reason}</p>
+                  </div>
+                )}
               </div>
             )}
 

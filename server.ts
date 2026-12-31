@@ -43,6 +43,11 @@ import {
   verifyLocalPublishedRoute
 } from './server/autoPublishService';
 import {
+  discoverAndVerifyPostOfficialLinks,
+  inspectAndVerifyOfficialLink,
+  type OfficialLinkSlot
+} from './server/officialLinkService';
+import {
   buildDynamicSitemapXml,
   buildRobotsTxt,
   resolveServerSeoForPath,
@@ -985,7 +990,92 @@ async function startServer() {
     });
   });
 
-  app.all(['/api/verify-image-url', '/api/verify-published-url'], (_req, res) => {
+  // --- Smart Official Link Inspection (actually opens HTML/PDF destination, Admin Only, SSRF-protected) ---
+  app.post('/api/links/inspect', requireMasterAdmin, async (req: AuthenticatedRequest, res) => {
+    try {
+      const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+      const rawUrl = typeof body.url === 'string' ? body.url.trim().slice(0, 1000) : '';
+      const rawSlot = typeof body.slot === 'string' ? body.slot.trim() : '';
+      const slot: OfficialLinkSlot =
+        rawSlot === 'official_website' || rawSlot === 'application_portal' || rawSlot === 'direct_pdf'
+          ? rawSlot
+          : 'official_website';
+      if (!rawUrl) {
+        return res.status(400).json({ success: false, error: 'Link URL is required.' });
+      }
+      const tags = Array.isArray(body.tags)
+        ? body.tags.map((t) => String(t || '').trim().slice(0, 40)).filter(Boolean).slice(0, 20)
+        : [];
+      const result = await inspectAndVerifyOfficialLink({
+        url: rawUrl,
+        slot,
+        title: typeof body.title === 'string' ? body.title.trim().slice(0, 300) : '',
+        slug: typeof body.slug === 'string' ? body.slug.trim().slice(0, 160) : '',
+        category: typeof body.category === 'string' ? body.category.trim().slice(0, 60) : '',
+        subcategory: typeof body.subcategory === 'string' ? body.subcategory.trim().slice(0, 80) : '',
+        tags,
+        organization: typeof body.organization === 'string' ? body.organization.trim().slice(0, 240) : '',
+        postName: typeof body.postName === 'string' ? body.postName.trim().slice(0, 240) : '',
+        advertisementNumber:
+          typeof body.advertisementNumber === 'string' ? body.advertisementNumber.trim().slice(0, 120) : '',
+        sourceArticleUrl:
+          typeof body.sourceArticleUrl === 'string' ? body.sourceArticleUrl.trim().slice(0, 1000) : ''
+      });
+      return res.json({ success: result.verified, result });
+    } catch (err) {
+      return res.status(500).json({
+        success: false,
+        error: err instanceof Error ? err.message : 'Could not inspect link destination.'
+      });
+    }
+  });
+
+  // --- Smart Official Link Discovery & Verification (3 independent slots, per-post isolated, Admin Only) ---
+  app.post('/api/links/discover', requireMasterAdmin, async (req: AuthenticatedRequest, res) => {
+    try {
+      const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+      const title = typeof body.title === 'string' ? body.title.trim().slice(0, 300) : '';
+      const organization = typeof body.organization === 'string' ? body.organization.trim().slice(0, 240) : '';
+      if (!title && !organization) {
+        return res.status(400).json({
+          success: false,
+          error: 'Post title or department/organization is required to discover official links.'
+        });
+      }
+      const tags = Array.isArray(body.tags)
+        ? body.tags.map((t) => String(t || '').trim().slice(0, 40)).filter(Boolean).slice(0, 20)
+        : [];
+      const result = await discoverAndVerifyPostOfficialLinks({
+        title,
+        slug: typeof body.slug === 'string' ? body.slug.trim().slice(0, 160) : '',
+        category: typeof body.category === 'string' ? body.category.trim().slice(0, 60) : '',
+        subcategory: typeof body.subcategory === 'string' ? body.subcategory.trim().slice(0, 80) : '',
+        tags,
+        organization,
+        postName: typeof body.postName === 'string' ? body.postName.trim().slice(0, 240) : '',
+        advertisementNumber:
+          typeof body.advertisementNumber === 'string' ? body.advertisementNumber.trim().slice(0, 120) : '',
+        sourceArticleUrl:
+          typeof body.sourceArticleUrl === 'string' ? body.sourceArticleUrl.trim().slice(0, 1000) : '',
+        existingOfficialWebsiteUrl:
+          typeof body.existingOfficialWebsiteUrl === 'string'
+            ? body.existingOfficialWebsiteUrl.trim().slice(0, 1000)
+            : '',
+        existingApplyUrl:
+          typeof body.existingApplyUrl === 'string' ? body.existingApplyUrl.trim().slice(0, 1000) : '',
+        existingPdfUrl:
+          typeof body.existingPdfUrl === 'string' ? body.existingPdfUrl.trim().slice(0, 1000) : ''
+      });
+      return res.json({ success: true, result });
+    } catch (err) {
+      return res.status(500).json({
+        success: false,
+        error: err instanceof Error ? err.message : 'Could not discover official links.'
+      });
+    }
+  });
+
+  app.all(['/api/verify-image-url', '/api/verify-published-url', '/api/links/inspect', '/api/links/discover'], (_req, res) => {
     res.set('Allow', 'POST');
     return res.status(405).json({
       success: false,
