@@ -35,8 +35,14 @@ import {
 import { useApp } from '../context/AppContext';
 import { getCategoryById } from '../data/categories';
 import { SOCIAL_LINKS } from '../data/social';
-import { CmsPost, formatFirestoreDate, getSafeYouTubeEmbedUrl, isSafeHttpUrl } from '../types/cms';
-import { fetchPublishedPostBySlug } from '../services/firestoreService';
+import {
+  CmsPost,
+  CmsImportantLinkEntry,
+  formatFirestoreDate,
+  getSafeYouTubeEmbedUrl,
+  isSafeHttpUrl
+} from '../types/cms';
+import { fetchPublishedPostBySlug, fetchPostLinks } from '../services/firestoreService';
 import { getPostDateInfo, getRelatedCmsPosts } from '../utils/postDisplay';
 import {
   getPostContentProfile,
@@ -100,6 +106,7 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
   const [tocOpen, setTocOpen] = useState(true);
   const [checkedDocs, setCheckedDocs] = useState<Record<number, boolean>>({});
   const [showBackToTop, setShowBackToTop] = useState(false);
+  const [postLinks, setPostLinks] = useState<CmsImportantLinkEntry[]>([]);
 
   // Reset interactive state on slug change
   useEffect(() => {
@@ -151,6 +158,21 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
       active = false;
     };
   }, [slug, publishedCmsPosts]);
+
+  // Load unlimited custom Important Links from /posts/{postId}/links subcollection
+  useEffect(() => {
+    let active = true;
+    if (!post?.id) {
+      setPostLinks([]);
+      return;
+    }
+    fetchPostLinks(post.id).then((loaded) => {
+      if (active) setPostLinks(loaded);
+    });
+    return () => {
+      active = false;
+    };
+  }, [post?.id]);
 
   const relatedPosts = useMemo(
     () => (post ? getRelatedCmsPosts(post, publishedCmsPosts, 4) : []),
@@ -290,11 +312,11 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
       officialPdfLabel: isHindi
         ? profileForLinks.fields.officialPdfUrl.labelHi
         : profileForLinks.fields.officialPdfUrl.labelEn,
+      customLinks: postLinks.length > 0 ? postLinks : undefined,
       topicTitle: isHindi ? post.titleHi || post.titleEn : post.titleEn || post.titleHi,
-      isHindi,
-      maxLinks: 3
+      isHindi
     });
-  }, [post, isHindi]);
+  }, [post, postLinks, isHindi]);
 
   // Deduplicate redundant sections inside fullContentHi/En without modifying stored DB data
   const bodyContent = useMemo(() => {
@@ -1113,8 +1135,21 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
                       key={lnk.key}
                       className="p-3.5 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
                     >
-                      <span className="text-sm font-bold text-black break-words">
-                        {lnk.label}
+                      <span className="text-sm font-bold text-black flex flex-wrap items-center gap-2 break-words min-w-0">
+                        <span>{lnk.label}</span>
+                        {lnk.linkType && (
+                          <span
+                            className={`px-2 py-0.5 rounded text-[10px] font-extrabold shrink-0 ${
+                              lnk.isPdf
+                                ? 'bg-red-100 text-red-800 border border-red-200'
+                                : lnk.kind === 'official'
+                                ? 'bg-blue-50 text-[#0B235B] border border-blue-200'
+                                : 'bg-slate-100 text-slate-800 border border-slate-300'
+                            }`}
+                          >
+                            {lnk.linkType}
+                          </span>
+                        )}
                       </span>
                       <div className="flex flex-wrap gap-2 shrink-0">
                         {canPreviewPdf && (

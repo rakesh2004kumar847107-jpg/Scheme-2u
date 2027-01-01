@@ -911,7 +911,7 @@ export async function fetchOfficialWebpage(rawUrl: string): Promise<WebpageExtra
               .find('th, td')
               .each((_ci, cell) => {
                 const $cell = $(cell);
-                let txt = $cell.text().replace(/\s+/g, ' ').trim();
+                let txt = $cell.text().replace(/\|/g, '/').replace(/\s+/g, ' ').trim();
                 // Preserve direct <a href="..."> links inside Important Links / Download tables!
                 const cellUrls: string[] = [];
                 $cell.find('a[href]').each((_ai, aEl) => {
@@ -924,22 +924,36 @@ export async function fetchOfficialWebpage(rawUrl: string): Promise<WebpageExtra
                   const urlSuffix = cellUrls.slice(0, 2).join(', ');
                   txt = txt ? `${txt.slice(0, 200)} (${urlSuffix})` : urlSuffix;
                 }
-                if (txt) cells.push(txt.slice(0, 320));
+                // Preserve positional empty cells so column alignment never shifts!
+                cells.push(txt.slice(0, 320));
               });
-            if (cells.length > 0) {
+            if (cells.length > 0 && cells.some(Boolean)) {
               if (cells.length > tcMax) tcMax = cells.length;
-              rows.push(`| ${cells.join(' | ')} |`);
+              rows.push(cells.join('\u001F'));
             }
           });
           if (rows.length > 0) {
             tCount += 1;
             trCount += rows.length;
-            if (rows.length > 150) {
+            const parsedRows = rows.map((r) => r.split('\u001F'));
+            const colWidth = Math.max(1, ...parsedRows.map((r) => r.length));
+            const formatRow = (r: string[]) => {
+              const padded = [...r];
+              while (padded.length < colWidth) padded.push('');
+              return `| ${padded.join(' | ')} |`;
+            };
+            const formatted = parsedRows.map(formatRow);
+            const dividerRow = `| ${Array(colWidth).fill('---').join(' | ')} |`;
+            const withDivider =
+              formatted.length >= 2 && colWidth >= 2
+                ? [formatted[0], dividerRow, ...formatted.slice(1)]
+                : formatted;
+            if (rows.length > 300) {
               oversizedTables += 1;
-              blocks.push(rows.slice(0, 150).join('\n'));
-              blocks.push(`[... ${rows.length - 150} अतिरिक्त तालिका पंक्तियाँ सीमा के कारण छोड़ी गईं]`);
+              blocks.push(withDivider.slice(0, 301).join('\n'));
+              blocks.push(`[... ${rows.length - 300} अतिरिक्त तालिका पंक्तियाँ सीमा के कारण छोड़ी गईं]`);
             } else {
-              blocks.push(rows.join('\n'));
+              blocks.push(withDivider.join('\n'));
             }
           }
           return;
@@ -1029,7 +1043,7 @@ export async function fetchOfficialWebpage(rawUrl: string): Promise<WebpageExtra
 
     if (chosenRes.counts.oversizedTables > 0) {
       missingElements.push(
-        `${chosenRes.counts.oversizedTables} तालिका(ओं) में 150 से अधिक पंक्तियाँ थीं (अतिरिक्त पंक्तियाँ छोड़ी गईं)`
+        `${chosenRes.counts.oversizedTables} तालिका(ओं) में 300 से अधिक पंक्तियाँ थीं (अतिरिक्त पंक्तियाँ छोड़ी गईं)`
       );
     }
 
@@ -1057,12 +1071,12 @@ export async function fetchOfficialWebpage(rawUrl: string): Promise<WebpageExtra
       bodyText = `${bodyText}\n\n## EXTRACTED PAGE LINKS\n${bottomOfficialLinks.join('\n')}`;
     }
 
-    const MAX_EXTRACTED_CHARS = 80000;
+    const MAX_EXTRACTED_CHARS = 120000;
     const rawExtractedLen = bodyText.length;
     const truncated = rawExtractedLen > MAX_EXTRACTED_CHARS;
     if (truncated) {
       missingElements.push(
-        `पेज सामग्री बहुत बड़ी थी (${rawExtractedLen} अक्षर) — स्मार्ट Head + Middle + Bottom हिस्सा (${MAX_EXTRACTED_CHARS} अक्षर) स्कैन हुआ`
+        `पेज सामग्री बहुत बड़ी थी (${rawExtractedLen} अक्षर) — अधिकतम ${MAX_EXTRACTED_CHARS} अक्षर स्कैन हुए (${rawExtractedLen - MAX_EXTRACTED_CHARS} अक्षर सीमा के बाहर रहे)`
       );
       bodyText = smartChunkExtractedText(bodyText, MAX_EXTRACTED_CHARS);
     }
@@ -1365,7 +1379,7 @@ export function buildSourceScanReport(params: {
   }
 
   // Honest section accounting based on actual DOM headings/tables/pagination read vs missed/truncated
-  const hasOversizedTableIssue = missedContent.some((s) => /150 से अधिक पंक्तियाँ/i.test(s));
+  const hasOversizedTableIssue = missedContent.some((s) => /(?:150|300) से अधिक पंक्तियाँ/i.test(s));
   const rawSectionsTotal = Math.max(
     1,
     headingsCount + unreadPaginationPages + (hasOversizedTableIssue ? 1 : 0)
@@ -1558,7 +1572,7 @@ export async function extractPdfFromBuffer(buffer: Buffer, sourceLabel: string):
       .replace(/[ \t]+/g, ' ')
       .replace(/\n{3,}/g, '\n\n')
       .trim()
-      .slice(0, 32000);
+      .slice(0, 64000);
   } catch {
     textContent = '';
   } finally {

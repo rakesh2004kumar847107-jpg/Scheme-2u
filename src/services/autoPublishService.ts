@@ -12,12 +12,20 @@ import {
 import { db, auth } from '../firebase';
 import {
   type CmsPost,
+  type CmsImportantLinkEntry,
   type PostFaqItem,
   type SourceEvidenceItem,
+  buildInitialLinkEntriesFromPost,
+  mergeAiAndManualLinks,
   isSafeHttpUrl,
   slugify
 } from '../types/cms';
-import { logAdminActivity, createCmsPost, updateCmsPost } from './firestoreService';
+import {
+  logAdminActivity,
+  createCmsPost,
+  updateCmsPost,
+  syncPostLinksSubcollection
+} from './firestoreService';
 import {
   ORIGINAL_PRESENTER_ASSET_PATH,
   toFirestoreSafeImageUrl,
@@ -189,11 +197,252 @@ export interface AutoPublishGeneratedArticle {
   sourceScanReport?: AutoSourceScanReport;
   sourceCoverageCheck?: AutoSourceCoverageItem[];
   hindiProofreadReport?: import('../utils/hindiProofreader').HindiProofreadReport;
+  sourceFacts?: AutoSourceFactRecord[];
+  sourceConflicts?: AutoSourceConflictRecord[];
+  brandingReport?: AutoBrandingRemovalReport;
+  qualityAudit?: AutoFinalQualityAuditResult;
+  chunksProcessed?: number;
+  chunksSentToAi?: number;
+  promptTruncated?: boolean;
+  fourStageStatus?: AutoFourStagePipelineStatus;
+  articleCoverageReport?: AutoArticleCoverageReport;
+  missingCategorized?: AutoMissingInfoCategorized;
+  scanId?: string;
+  reusedScannedSession?: boolean;
+  researchBrief?: AutoAiResearchBrief;
+  verifiedFactLedger?: AutoVerifiedFactRecord[];
+  editorReport?: AutoProfessionalEditorReport;
+  generationIncomplete?: boolean;
   groundingUsed: boolean;
   insufficientSource: boolean;
   insufficientReason?: string;
   generatedAt: string;
   fromCache?: boolean;
+}
+
+export type AutoFactVerificationLabel =
+  | 'Source Confirmed'
+  | 'Unverified'
+  | 'Conflicting Information';
+
+export interface AutoVerifiedFactRecord {
+  field: string;
+  labelHi: string;
+  value: string;
+  sourceUrl: string;
+  sourceKind: string;
+  isOfficialSource: boolean;
+  verificationStatus: AutoFactVerificationLabel;
+  reasonHi: string;
+  snippet: string;
+}
+
+export interface AutoDynamicSectionPlanItem {
+  key: string;
+  headingHi: string;
+  requiredByCategory: boolean;
+  presentInSource: boolean;
+  action: 'include' | 'include_if_verified' | 'omit_not_in_source';
+  noteHi: string;
+}
+
+export interface AutoAiResearchBrief {
+  categoryKey: string;
+  categoryLabelHi: string;
+  topicTitle: string;
+  readerQuestionsHi: string[];
+  availableHighlightsHi: string[];
+  missingOrIncompleteHi: string[];
+  needsOfficialVerificationHi: string[];
+  sectionPlan: AutoDynamicSectionPlanItem[];
+  sourceConfirmedCount: number;
+  unverifiedCount: number;
+  conflictingCount: number;
+}
+
+export interface AutoEditorIssueItem {
+  code: string;
+  severity: 'high' | 'medium' | 'info';
+  messageHi: string;
+}
+
+export interface AutoProfessionalEditorReport {
+  checkedAt: string;
+  issuesBeforeRepair: AutoEditorIssueItem[];
+  issuesAfterRepair: AutoEditorIssueItem[];
+  movedPdfUrlsFromProse: string[];
+  autoEditAttempted: boolean;
+  autoEditApplied: boolean;
+  autoEditNoteHi: string;
+  generationIncomplete: boolean;
+  incompleteReasonHi?: string;
+}
+
+export type AutoMissingBucketCode =
+  | 'A_MISSING_IN_ARTICLE'
+  | 'B_SCANNER_UNREAD'
+  | 'C_NOT_IN_SOURCE';
+
+export interface AutoFactCoverageEntry {
+  field: string;
+  labelHi: string;
+  value: string;
+  sourceUrl: string;
+  isOfficialSource: boolean;
+  status: 'included' | 'partial' | 'missing' | 'unverified';
+  noteHi: string;
+}
+
+export interface AutoArticleCoverageReport {
+  totalFacts: number;
+  includedFacts: number;
+  partiallyIncludedFacts: number;
+  missingFacts: number;
+  unverifiedFacts: number;
+  coveragePercent: number;
+  entries: AutoFactCoverageEntry[];
+}
+
+export interface AutoMissingInfoItem {
+  key: string;
+  labelHi: string;
+  bucket: AutoMissingBucketCode;
+  reasonHi: string;
+  sourceHintHi?: string;
+}
+
+export interface AutoMissingInfoCategorized {
+  missingInArticle: AutoMissingInfoItem[];
+  scannerUnread: AutoMissingInfoItem[];
+  notInSource: AutoMissingInfoItem[];
+}
+
+export interface AutoFourStagePipelineStatus {
+  pageFetchStatus: {
+    status: 'OPENED' | 'BLOCKED' | 'FAILED';
+    labelHi: string;
+    detailHi: string;
+    httpStatus?: number;
+  };
+  contentExtractionStatus: {
+    status: 'COMPLETE' | 'PARTIAL' | 'FAILED';
+    percent: number;
+    labelHi: string;
+    detailHi: string;
+    sectionsTotal: number;
+    sectionsRead: number;
+    sectionsPartial: number;
+    sectionsUnread: number;
+    tablesFound: number;
+    tablesRead: boolean;
+    listItemsFound: number;
+    listsRead: boolean;
+    pdfsFound: number;
+    pdfsRead: number;
+    extractedChars: number;
+    chunksProcessed: number;
+    chunksSentToAi: number;
+    promptTruncated: boolean;
+  };
+  factExtractionStatus: {
+    status: 'COMPLETE' | 'PARTIAL' | 'LIMITED' | 'NONE';
+    percent: number;
+    totalFacts: number;
+    conflictsCount: number;
+    labelHi: string;
+    detailHi: string;
+  };
+  articleCoverageStatus: {
+    status: 'COMPLETE' | 'PARTIAL' | 'NEEDS_REVIEW';
+    percent: number;
+    totalFacts: number;
+    includedFacts: number;
+    partiallyIncludedFacts: number;
+    missingFacts: number;
+    unverifiedFacts: number;
+    labelHi: string;
+    detailHi: string;
+  };
+  finalQualityStatus?: {
+    status: 'READY_FOR_REVIEW' | 'NEEDS_REVIEW' | 'INCOMPLETE';
+    labelHi: string;
+    detailHi: string;
+    rawPipeIssues: number;
+    duplicateLinesRemoved: number;
+    linksCount: number;
+    unsyncedArticleUrlsCount: number;
+  };
+}
+
+export interface AutoSourceFactRecord {
+  field: string;
+  labelHi: string;
+  value: string;
+  sourceUrl: string;
+  sourceKind: string;
+  isOfficialSource: boolean;
+  snippet: string;
+}
+
+export interface AutoSourceConflictRecord {
+  field: string;
+  labelHi: string;
+  values: string[];
+  sources: string[];
+  messageHi: string;
+  severity: 'warning' | 'high';
+}
+
+export interface AutoBrandingRemovalReport {
+  removedLinesCount: number;
+  removedLinksCount: number;
+  removedSocialMentions: string[];
+  competitorDomainFiltered: string;
+  sampleRemovedItems: string[];
+}
+
+export interface AutoQualityAuditCheck {
+  id: string;
+  labelHi: string;
+  status: 'pass' | 'warning' | 'fail';
+  detailHi: string;
+}
+
+export interface AutoFinalQualityAuditResult {
+  passed: boolean;
+  score: number;
+  blockingCount: number;
+  warningCount: number;
+  summaryHi: string;
+  checks: AutoQualityAuditCheck[];
+}
+
+export interface AutoDetectedSectionPreview {
+  key: string;
+  labelHi: string;
+  status: 'Successfully Extracted' | 'Partially Extracted' | 'Not Available in Source' | 'Unable to Verify';
+  hintHi: string;
+}
+
+export interface AutoUrlSourceScanSummary {
+  scanId?: string;
+  inputUrl: string;
+  finalUrl: string;
+  pageTitle: string;
+  officialDomainConfirmed: boolean;
+  scanReport: AutoSourceScanReport;
+  sourceChecks: AutoSourceFetchRecord[];
+  sectionPreview: AutoDetectedSectionPreview[];
+  facts: AutoSourceFactRecord[];
+  verifiedFactLedger?: AutoVerifiedFactRecord[];
+  researchBrief?: AutoAiResearchBrief;
+  conflicts: AutoSourceConflictRecord[];
+  brandingReport: AutoBrandingRemovalReport;
+  chunksProcessed: number;
+  totalCleanedChars: number;
+  relevantLinksCount: number;
+  pdfsFoundCount: number;
+  pdfsReadCount: number;
 }
 
 export interface DuplicateCheckResult {
@@ -409,6 +658,42 @@ export async function checkDuplicateInFirestore(
 }
 
 /**
+ * Step 1 (0 AI tokens): Scans a source URL via /api/ai/scan-url-source,
+ * returning real coverage metrics, detected sections, facts, conflicts, and branding scrub summary.
+ */
+export async function requestUrlSourceScan(articleUrl: string): Promise<AutoUrlSourceScanSummary> {
+  const headers = await getAdminAuthHeaders();
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), 90000);
+  try {
+    const resp = await fetch('/api/ai/scan-url-source', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ articleUrl }),
+      signal: controller.signal
+    });
+    const rawText = await resp.text();
+    let parsed: { success?: boolean; scan?: AutoUrlSourceScanSummary; error?: string } = {};
+    try {
+      parsed = JSON.parse(rawText);
+    } catch {
+      throw new Error(`सर्वर से अमान्य स्कैन उत्तर मिला (HTTP ${resp.status})।`);
+    }
+    if (!resp.ok || !parsed.success || !parsed.scan) {
+      throw new Error(parsed.error || `URL स्कैन विफल हुआ (HTTP ${resp.status})।`);
+    }
+    return parsed.scan;
+  } catch (err) {
+    if ((err as { name?: string })?.name === 'AbortError') {
+      throw new Error('URL स्कैन का समय समाप्त हो गया (Timeout)। कृपया पुनः प्रयास करें।');
+    }
+    throw err;
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
+/**
  * Calls server-side /api/ai/auto-generate-from-url (protected by Master Admin ID token).
  */
 export async function requestAutoArticleFromUrl(params: {
@@ -416,6 +701,7 @@ export async function requestAutoArticleFromUrl(params: {
   preferredCategory?: string;
   extraNotes?: string;
   forceRefresh?: boolean;
+  scanId?: string;
 }): Promise<AutoPublishGeneratedArticle> {
   const headers = await getAdminAuthHeaders();
   const controller = new AbortController();
@@ -561,6 +847,7 @@ export async function saveAutoGeneratedDraft(params: {
   articleId: string;
   article: AutoPublishGeneratedArticle;
   uploadedBanner: UploadedBannerResult;
+  linkEntries?: CmsImportantLinkEntry[];
 }): Promise<CmsPost> {
   if (typeof auth.authStateReady === 'function') {
     await auth.authStateReady();
@@ -569,7 +856,7 @@ export async function saveAutoGeneratedDraft(params: {
   if (!user) {
     throw new Error('ड्राफ्ट सेव करने के लिए Master Admin लॉगिन आवश्यक है।');
   }
-  const { articleId, article, uploadedBanner } = params;
+  const { articleId, article, uploadedBanner, linkEntries } = params;
 
   let existingData: CmsPost | null = null;
   try {
@@ -645,11 +932,26 @@ export async function saveAutoGeneratedDraft(params: {
     lastSourceCheckAt: article.generatedAt
   };
 
+  const entriesToPersist: CmsImportantLinkEntry[] = Array.isArray(linkEntries)
+    ? linkEntries
+    : Array.isArray(article.importantLinks) && article.importantLinks.length > 0
+    ? mergeAiAndManualLinks(
+        [],
+        article.importantLinks.map((l) => ({
+          label: l.label,
+          type: l.type,
+          url: l.url,
+          isDirectPdf: l.isDirectPdf
+        }))
+      )
+    : buildInitialLinkEntriesFromPost(article);
+
   // CRITICAL FIX: When updating an existing draft/unpublished document, call updateCmsPost
   // so Firestore preserves immutable createdBy & createdAt fields (matching firestore.rules).
   // Calling setDoc/createCmsPost on an existing doc overwrites createdAt and triggers permission-denied!
   if (existingData) {
     await updateCmsPost(articleId, draftPayload, existingData);
+    await syncPostLinksSubcollection(articleId, entriesToPersist);
     return {
       ...existingData,
       ...(draftPayload as CmsPost),
@@ -661,6 +963,7 @@ export async function saveAutoGeneratedDraft(params: {
   }
 
   await createCmsPost(draftPayload);
+  await syncPostLinksSubcollection(articleId, entriesToPersist);
 
   return {
     ...(draftPayload as CmsPost),
@@ -682,13 +985,14 @@ export async function publishAutoDraftNow(params: {
   articleId: string;
   article: AutoPublishGeneratedArticle;
   uploadedBanner: UploadedBannerResult;
+  linkEntries?: CmsImportantLinkEntry[];
 }): Promise<PublishNowResult> {
   const user = auth.currentUser;
   if (!user) {
     throw new Error('पब्लिश करने के लिए Master Admin लॉगिन आवश्यक है।');
   }
 
-  const { articleId, article, uploadedBanner } = params;
+  const { articleId, article, uploadedBanner, linkEntries } = params;
   const cleanSlug = slugify(article.slug || article.titleEn || article.titleHi);
 
   // 1. Strict pre-publish validation
@@ -815,6 +1119,10 @@ export async function publishAutoDraftNow(params: {
       updatedAt: serverTimestamp()
     });
   });
+
+  if (Array.isArray(linkEntries)) {
+    await syncPostLinksSubcollection(articleId, linkEntries);
+  }
 
   await logAdminActivity(
     'AUTO_PUBLISH_POST',

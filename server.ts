@@ -42,6 +42,7 @@ import {
   verifyRemoteImageUrl,
   verifyLocalPublishedRoute
 } from './server/autoPublishService';
+import { scanUrlSourceBundle } from './server/generator/urlScanner';
 import {
   buildDynamicSitemapXml,
   buildRobotsTxt,
@@ -894,13 +895,44 @@ async function startServer() {
     });
   });
 
+  // --- HYBRID GENERATOR STEP 1: Scan URL & Extract Source Info (0 AI tokens, Admin Only) ---
+  app.post('/api/ai/scan-url-source', requireMasterAdmin, async (req: AuthenticatedRequest, res) => {
+    const cleanUrl = typeof req.body?.articleUrl === 'string' ? req.body.articleUrl.trim() : '';
+    if (!cleanUrl) {
+      return res.status(400).json({
+        success: false,
+        stage: 'VALIDATE_URL',
+        error: 'कृपया एक मान्य लेख URL (https://...) पेस्ट करें।'
+      });
+    }
+    try {
+      const bundle = await scanUrlSourceBundle({ articleUrl: cleanUrl });
+      return res.json({
+        success: true,
+        stage: 'URL_SCANNED',
+        scan: bundle.summary
+      });
+    } catch (err: unknown) {
+      const message =
+        err instanceof Error
+          ? err.message
+          : 'URL को स्कैन नहीं किया जा सका। कृपया URL जाँचकर पुनः प्रयास करें।';
+      return res.status(422).json({
+        success: false,
+        stage: 'URL_SCAN_FAILED',
+        error: message
+      });
+    }
+  });
+
   // --- ONE-CLICK AI AUTO PUBLISH: Generate complete Hindi article + banner copy from ANY article URL ---
   app.post('/api/ai/auto-generate-from-url', requireMasterAdmin, async (req: AuthenticatedRequest, res) => {
     const {
       articleUrl = '',
       preferredCategory = '',
       extraNotes = '',
-      forceRefresh = false
+      forceRefresh = false,
+      scanId = ''
     } = req.body || {};
 
     const cleanUrl = typeof articleUrl === 'string' ? articleUrl.trim() : '';
@@ -917,7 +949,8 @@ async function startServer() {
         articleUrl: cleanUrl,
         preferredCategory: typeof preferredCategory === 'string' ? preferredCategory.trim() : '',
         extraNotes: typeof extraNotes === 'string' ? extraNotes : '',
-        forceRefresh: Boolean(forceRefresh)
+        forceRefresh: Boolean(forceRefresh),
+        scanId: typeof scanId === 'string' ? scanId.trim() : undefined
       });
       return res.json({
         success: true,
@@ -967,7 +1000,7 @@ async function startServer() {
   });
 
   // Explicitly return HTTP 405 Method Not Allowed (with Allow: POST) for wrong HTTP methods on POST-only endpoints
-  app.all('/api/ai/auto-generate-from-url', (_req, res) => {
+  app.all(['/api/ai/auto-generate-from-url', '/api/ai/scan-url-source'], (_req, res) => {
     res.set('Allow', 'POST');
     return res.status(405).json({
       success: false,

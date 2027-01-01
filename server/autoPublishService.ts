@@ -28,6 +28,51 @@ import {
 } from './sourceFetcher';
 import { assertSafePublicUrl } from './security';
 import { proofreadArticleFields, type HindiProofreadReport } from '../src/utils/hindiProofreader';
+import {
+  scrubThirdPartyBranding,
+  type BrandingRemovalReport
+} from './generator/brandingScrubber';
+import {
+  formatFactLedgerForPrompt,
+  formatOrderedChunksForPrompt,
+  type SourceFactRecord,
+  type SourceConflictRecord
+} from './generator/chunkedExtractor';
+import {
+  runFinalQualityAudit,
+  type FinalQualityAuditResult
+} from './generator/qualityAudit';
+import {
+  scanUrlSourceBundle,
+  getScanSessionById,
+  getLatestScanSessionForUrl
+} from './generator/urlScanner';
+import {
+  buildVerifiedFactLedger,
+  buildResearchBrief,
+  formatResearchBriefForPrompt,
+  extractAndStripPdfUrlsFromProse,
+  detectIncompleteAiGeneration,
+  inspectDraftAsProfessionalEditor,
+  buildEditorRepairPrompt,
+  type AiResearchBrief,
+  type VerifiedFactRecord,
+  type ProfessionalEditorReport
+} from './generator/researcherEngine';
+import {
+  verifyArticleCoverageAgainstFacts,
+  buildCategorizedMissingReport,
+  buildFourStagePipelineStatus,
+  type ArticleCoverageReport,
+  type FourStagePipelineStatus,
+  type MissingInfoCategorized,
+  type MissingBucketCode
+} from './generator/articleCoverage';
+import {
+  sanitizeArticleMarkdown,
+  extractOfficialUrlsFromText,
+  isRecognizedOfficialPortalUrl
+} from '../src/utils/articleSanitizer';
 
 export type SourceCoverageStatus =
   | 'Included'
@@ -52,6 +97,7 @@ export type DetectedTopicKind =
   | 'scholarship'
   | 'recruitment'
   | 'admission'
+  | 'agriculture'
   | 'scheme'
   | 'service'
   | 'education';
@@ -68,6 +114,7 @@ export interface SourceCoverageItem {
   labelHi: string;
   status: SourceCoverageStatus;
   extractionStatus?: SourceExtractionStatus;
+  missingBucket?: MissingBucketCode;
   foundInSource: boolean;
   includedInArticle: boolean;
   noteHi: string;
@@ -155,6 +202,22 @@ export interface AutoPublishGeneratedArticle {
   sourceScanReport: SourceScanReport;
   sourceCoverageCheck: SourceCoverageItem[];
   hindiProofreadReport?: HindiProofreadReport;
+  sourceFacts?: SourceFactRecord[];
+  sourceConflicts?: SourceConflictRecord[];
+  brandingReport?: BrandingRemovalReport;
+  qualityAudit?: FinalQualityAuditResult;
+  chunksProcessed?: number;
+  chunksSentToAi?: number;
+  promptTruncated?: boolean;
+  fourStageStatus?: FourStagePipelineStatus;
+  articleCoverageReport?: ArticleCoverageReport;
+  missingCategorized?: MissingInfoCategorized;
+  scanId?: string;
+  reusedScannedSession?: boolean;
+  researchBrief?: AiResearchBrief;
+  verifiedFactLedger?: VerifiedFactRecord[];
+  editorReport?: ProfessionalEditorReport;
+  generationIncomplete?: boolean;
   groundedCitations: GroundedCitation[];
   groundingUsed: boolean;
   insufficientSource: boolean;
@@ -488,7 +551,10 @@ function detectTopicKind(params: {
   if (cat === 'admission' || cat === 'university' || /\b(admission|merit\s*list|counseling|counselling|registration\s*form|inter\s*admission|ug\s*admission|pg\s*admission|lnmu|ppu)\b|नामांकन|प्रवेश\s*परीक्षा/.test(titleAndUrl)) {
     return 'admission';
   }
-  if (cat === 'schemes' || /\b(yojana|scheme|pm[\s_-]*kisan|awas|ayushman|ration|subsidy|pension|dbt|myscheme)\b|योजना/.test(snippet)) {
+  if (/\b(pm[\s_-]*kisan|kisan|agriculture|krishi|crop|seed|subsidy|fertilizer|fasal|tractor|fpo|irrigation|kcc)\b|किसान|कृषि|फसल|उर्वरक|बीज\s*अनुदान/.test(snippet)) {
+    return 'agriculture';
+  }
+  if (cat === 'schemes' || /\b(yojana|scheme|awas|ayushman|ration|subsidy|pension|dbt|myscheme)\b|योजना/.test(snippet)) {
     return 'scheme';
   }
   if (cat === 'services' || /\b(online\s*service|certificate|caste|income|domicile|pan\s*card|aadhaar|voter|passport|driving\s*licen)\b|प्रमाण\s*पत्र|सेवा/.test(snippet)) {
@@ -1175,32 +1241,98 @@ export function selectSmartImportantLinks(params: {
     officialPdfLabel = pdfCandidates[0].label;
   }
 
-  // Final strict priority array (1. Official Website, 2. Direct Apply Online, 3. Single Notification/Guidelines PDF)
+  // --- Final Unlimited Relevant Links List ---
+  // Backward-compatible primary scalar slots remain set to the top-ranked item of each kind,
+  // while `finalImportantLinks` keeps ALL relevant verified websites, apply/portal links, and PDFs
+  // (no single-PDF cap and no 3-link cap!).
   const finalImportantLinks: ExtractedImportantLink[] = [];
-  if (officialWebsiteUrl) {
+  const emittedNormUrls = new Set<string>();
+  const pushFinal = (
+    item: { label: string; url: string; type: ExtractedImportantLink['type']; isDirectPdf?: boolean }
+  ) => {
+    const clean = safeHttp(item.url);
+    if (!clean) return;
+    const norm = normalizeComparableLinkKey(clean);
+    if (!norm || emittedNormUrls.has(norm)) return;
+    emittedNormUrls.add(norm);
     finalImportantLinks.push({
+      label: item.label.trim().slice(0, 220) || 'Important Link',
+      url: clean,
+      type: item.type,
+      isDirectPdf: Boolean(item.isDirectPdf || /\.pdf(?:$|[?#])/i.test(clean)),
+      verified: verifiedNormSet.has(norm) && isOfficialGovDomain(clean)
+    });
+  };
+
+  // 1. Primary Official Website + any additional verified official websites
+  if (officialWebsiteUrl) {
+    pushFinal({
       label: officialWebsiteLabel,
       url: officialWebsiteUrl,
-      type: 'official',
-      verified: verifiedNormSet.has(normalizeComparableLinkKey(officialWebsiteUrl)) && isOfficialGovDomain(officialWebsiteUrl)
+      type: 'official'
     });
   }
+  for (const w of websiteCandidates.slice(1)) {
+    if (isOfficialGovDomain(w.url) && !/\.pdf(?:$|[?#])/i.test(w.url)) {
+      const matched = allowedByNorm.get(normalizeComparableLinkKey(w.url));
+      const lbl = matched?.label?.trim() || w.label;
+      pushFinal({ label: lbl, url: w.url, type: 'official' });
+    }
+  }
+
+  // 2. Primary Direct Apply Online + any additional relevant apply/admit_card/result/answer_key links
   if (officialApplicationUrl) {
-    finalImportantLinks.push({
+    pushFinal({
       label: officialApplicationLabel,
       url: officialApplicationUrl,
-      type: 'apply',
-      verified: verifiedNormSet.has(normalizeComparableLinkKey(officialApplicationUrl)) && isOfficialGovDomain(officialApplicationUrl)
+      type: 'apply'
     });
   }
+  for (const a of applyCandidates.slice(1)) {
+    if (a.score >= 25) {
+      const matched = allowedByNorm.get(normalizeComparableLinkKey(a.url));
+      pushFinal({
+        label: a.label,
+        url: a.url,
+        type: matched?.type || 'apply'
+      });
+    }
+  }
+
+  // 3. Primary Notification / Guidelines PDF + ALL additional relevant PDFs (no single-PDF cap!)
   if (officialPdfUrl) {
-    finalImportantLinks.push({
+    pushFinal({
       label: officialPdfLabel,
       url: officialPdfUrl,
       type: 'pdf',
-      isDirectPdf: true,
-      verified: verifiedNormSet.has(normalizeComparableLinkKey(officialPdfUrl)) && isOfficialGovDomain(officialPdfUrl)
+      isDirectPdf: true
     });
+  }
+  for (const p of pdfCandidates.slice(1)) {
+    if (p.score >= 12) {
+      pushFinal({
+        label: p.label,
+        url: p.url,
+        type: 'pdf',
+        isDirectPdf: true
+      });
+    }
+  }
+
+  // 4. Any other genuinely relevant extracted links (e.g., guidelines, syllabus, model papers, portals)
+  for (const item of allowedByNorm.values()) {
+    const norm = normalizeComparableLinkKey(item.url);
+    if (!norm || emittedNormUrls.has(norm)) continue;
+    const ev = scoreFor(item);
+    if (ev.isCrossPostConflict || !ev.relevant) continue;
+    if (ev.isOfficial || item.isDirectPdf) {
+      pushFinal({
+        label: aiLabelByNorm.get(norm) || item.label,
+        url: item.url,
+        type: item.isDirectPdf ? 'pdf' : item.type,
+        isDirectPdf: Boolean(item.isDirectPdf)
+      });
+    }
   }
 
   return {
@@ -1409,6 +1541,15 @@ export function buildSourceCoverageCheck(params: {
         /(सत्यापन|verification|dbt|pfms|भुगतान स्थिति|बैंक खाता)/i.test(fullBody)
     },
     {
+      key: 'renewal_conditions',
+      labelHi: 'नवीनीकरण नियम (Renewal Conditions)',
+      notApplicable: topic !== 'scholarship' && topic !== 'scheme',
+      notApplicableNote: 'नवीनीकरण नियम मुख्यतः छात्रवृत्ति एवं दीर्घकालिक सरकारी योजनाओं पर लागू होते हैं।',
+      isBlockingIfMissing: false,
+      sourcePattern: /(renewal|renew\s+application|renewal\s+condition|continue\s+scholarship|नवीनीकरण|रिन्यूअल)/i,
+      articlePresent: () => /(नवीनीकरण|रिन्यूअल|renewal)/i.test(fullBody)
+    },
+    {
       key: 'process',
       labelHi: 'आवेदन / डाउनलोड प्रक्रिया',
       isBlockingIfMissing: false,
@@ -1488,6 +1629,7 @@ export function buildSourceCoverageCheck(params: {
         labelHi: chk.labelHi,
         status: 'Source में उपलब्ध नहीं',
         extractionStatus: scanIncomplete ? ('Unable to Verify' as const) : ('Not Available in Source' as const),
+        missingBucket: scanIncomplete ? ('B_SCANNER_UNREAD' as const) : ('C_NOT_IN_SOURCE' as const),
         foundInSource: false,
         includedInArticle,
         noteHi: scanIncomplete
@@ -1507,6 +1649,7 @@ export function buildSourceCoverageCheck(params: {
         labelHi: chk.labelHi,
         status: 'Missing',
         extractionStatus: 'Not Extracted' as const,
+        missingBucket: 'A_MISSING_IN_ARTICLE' as const,
         foundInSource: true,
         includedInArticle: false,
         noteHi: sourceHintHi
@@ -1517,18 +1660,32 @@ export function buildSourceCoverageCheck(params: {
       };
     }
 
-    if (!params.officialDomainConfirmed || params.scanStatus !== 'COMPLETE') {
+    // Separate EXTRACTION success from official .gov.in DOMAIN verification!
+    // Never falsely downgrade genuinely extracted content to "Partially Extracted" just because input was a third-party URL.
+    if (params.scanStatus !== 'COMPLETE') {
       return {
         key: chk.key,
         labelHi: chk.labelHi,
         status: 'Unverified',
-        extractionStatus: params.scanStatus !== 'COMPLETE' ? ('Partially Extracted' as const) : ('Unable to Verify' as const),
+        extractionStatus: 'Partially Extracted' as const,
+        missingBucket: 'B_SCANNER_UNREAD' as const,
         foundInSource: true,
         includedInArticle: true,
-        noteHi:
-          params.scanStatus !== 'COMPLETE'
-            ? 'लेख में आंशिक रूप से शामिल है, लेकिन स्रोत स्कैन अधूरा था — अंतिम पुष्टि करें।'
-            : 'लेख में शामिल है, लेकिन आधिकारिक .gov.in/.nic.in सत्यापन शेष है।',
+        noteHi: 'लेख में शामिल है, लेकिन स्रोत स्कैन अधूरा था — अंतिम पुष्टि करें।',
+        sourceHintHi,
+        isBlocking: false
+      };
+    }
+
+    if (!params.officialDomainConfirmed) {
+      return {
+        key: chk.key,
+        labelHi: chk.labelHi,
+        status: 'Unverified',
+        extractionStatus: 'Successfully Extracted' as const,
+        foundInSource: true,
+        includedInArticle: true,
+        noteHi: 'स्रोत से सफलतापूर्वक पढ़कर लेख में शामिल किया गया (आधिकारिक .gov.in/.nic.in सत्यापन शेष)।',
         sourceHintHi,
         isBlocking: false
       };
@@ -1553,6 +1710,7 @@ export async function generateCompleteArticleFromUrl(params: {
   preferredCategory?: string;
   extraNotes?: string;
   forceRefresh?: boolean;
+  scanId?: string;
 }): Promise<AutoPublishGeneratedArticle> {
   const parsedUrl = await assertSafePublicUrl(params.articleUrl);
   const inputUrl = parsedUrl.toString();
@@ -1579,152 +1737,24 @@ export async function generateCompleteArticleFromUrl(params: {
 
   const generatedAt = new Date().toISOString();
 
-  const sourceChecks: SourceFetchRecord[] = [];
-  let primaryWeb: WebpageExtract | null = null;
-  let primaryPdf: PdfExtract | null = null;
-  const pdfAttempts: Array<{ url: string; ok: boolean; error?: string; isLikelyScanned?: boolean }> = [];
-  const linkedPdfExtracts: PdfExtract[] = [];
-
-  // Step 1: Read the supplied URL (supports both Webpages AND Direct PDF URLs safely!)
-  const looksLikePdf = /\.pdf($|\?)/i.test(inputUrl);
-  if (looksLikePdf) {
-    primaryPdf = await fetchAndExtractPdf(inputUrl);
-    pdfAttempts.push({
-      url: primaryPdf.finalUrl || inputUrl,
-      ok: primaryPdf.ok,
-      error: primaryPdf.error,
-      isLikelyScanned: primaryPdf.isLikelyScanned
-    });
-    sourceChecks.push({
-      url: primaryPdf.finalUrl || inputUrl,
-      kind: 'primary_input',
-      ok: primaryPdf.ok,
-      statusCode: primaryPdf.statusCode,
-      title: 'Direct PDF Notification',
-      isOfficialDomain: isOfficialGovDomain(primaryPdf.finalUrl || inputUrl),
-      isPriorityDomain: Boolean(matchesPriorityDomain(primaryPdf.finalUrl || inputUrl)),
-      error: primaryPdf.error,
-      extractedChars: primaryPdf.textContent.length
-    });
+  // Step 1 & 2: ALWAYS reuse the exact Step 1 scanned bundle (via scanId or fresh URL session)
+  // so Generate Post never silently re-fetches different/incomplete data unless forceRefresh is true!
+  let reusedScannedSession = false;
+  let scanBundle = !params.forceRefresh
+    ? getScanSessionById(params.scanId, inputUrl) || getLatestScanSessionForUrl(inputUrl)
+    : null;
+  if (scanBundle) {
+    reusedScannedSession = true;
   } else {
-    primaryWeb = await fetchOfficialWebpageCached(inputUrl);
-    sourceChecks.push({
-      url: primaryWeb.finalUrl || inputUrl,
-      kind: 'primary_input',
-      ok: primaryWeb.ok,
-      statusCode: primaryWeb.statusCode,
-      title: primaryWeb.title,
-      isOfficialDomain: isOfficialGovDomain(primaryWeb.finalUrl || inputUrl),
-      isPriorityDomain: Boolean(matchesPriorityDomain(primaryWeb.finalUrl || inputUrl)),
-      error: primaryWeb.error,
-      extractedChars: primaryWeb.textContent.length
-    });
-    // Handle servers that return application/pdf without .pdf extension in URL
-    if (!primaryWeb.ok && primaryWeb.pdfLinks?.includes(primaryWeb.finalUrl)) {
-      primaryPdf = await fetchAndExtractPdf(primaryWeb.finalUrl);
-      primaryWeb = null;
-      pdfAttempts.push({
-        url: primaryPdf.finalUrl || inputUrl,
-        ok: primaryPdf.ok,
-        error: primaryPdf.error,
-        isLikelyScanned: primaryPdf.isLikelyScanned
-      });
-      sourceChecks.push({
-        url: primaryPdf.finalUrl || inputUrl,
-        kind: 'official_linked_pdf',
-        ok: primaryPdf.ok,
-        statusCode: primaryPdf.statusCode,
-        title: 'Direct PDF Document',
-        isOfficialDomain: isOfficialGovDomain(primaryPdf.finalUrl || inputUrl),
-        isPriorityDomain: Boolean(matchesPriorityDomain(primaryPdf.finalUrl || inputUrl)),
-        error: primaryPdf.error,
-        extractedChars: primaryPdf.textContent.length
-      });
-    }
+    scanBundle = await scanUrlSourceBundle({ articleUrl: params.articleUrl });
   }
-
-  // Step 2: Follow same-origin pagination pages (up to 3), official linked webpages (up to 2), and up to 1 official PDF when helpful
-  const paginationExtraPages: WebpageExtract[] = [];
-  const linkedOfficialPages: WebpageExtract[] = [];
-
-  if (primaryWeb?.ok) {
-    const nextPages = (primaryWeb.paginationLinks || []).slice(0, 3);
-    if (nextPages.length > 0) {
-      const pagResults = await Promise.all(nextPages.map((u) => fetchOfficialWebpageCached(u)));
-      for (const pg of pagResults) {
-        sourceChecks.push({
-          url: pg.finalUrl,
-          kind: 'official_linked_page',
-          ok: pg.ok,
-          statusCode: pg.statusCode,
-          title: pg.title,
-          isOfficialDomain: isOfficialGovDomain(pg.finalUrl),
-          isPriorityDomain: Boolean(matchesPriorityDomain(pg.finalUrl)),
-          error: pg.error,
-          extractedChars: pg.textContent.length
-        });
-        if (pg.ok && pg.textContent.length >= 60) {
-          paginationExtraPages.push(pg);
-        }
-      }
-    }
-
-    const discovered = extractOfficialLinksFromWebpage(primaryWeb);
-    const pageTargets = discovered.officialPages.slice(0, 2);
-    if (pageTargets.length > 0) {
-      const pageResults = await Promise.all(pageTargets.map((u) => fetchOfficialWebpageCached(u)));
-      for (const p of pageResults) {
-        sourceChecks.push({
-          url: p.finalUrl,
-          kind: 'official_linked_page',
-          ok: p.ok,
-          statusCode: p.statusCode,
-          title: p.title,
-          isOfficialDomain: isOfficialGovDomain(p.finalUrl),
-          isPriorityDomain: Boolean(matchesPriorityDomain(p.finalUrl)),
-          error: p.error,
-          extractedChars: p.textContent.length
-        });
-        if (p.ok && p.textContent.length >= 60) {
-          linkedOfficialPages.push(p);
-        }
-      }
-    }
-
-    // If an official linked PDF exists and webpage text is moderate/short, read at most 1 official PDF safely
-    if (discovered.officialPdfs.length > 0 && primaryWeb.textContent.length < 18000) {
-      const pdfUrl = discovered.officialPdfs[0];
-      const pdfRes = await fetchAndExtractPdf(pdfUrl);
-      pdfAttempts.push({
-        url: pdfRes.finalUrl || pdfUrl,
-        ok: pdfRes.ok,
-        error: pdfRes.error,
-        isLikelyScanned: pdfRes.isLikelyScanned
-      });
-      sourceChecks.push({
-        url: pdfRes.finalUrl || pdfUrl,
-        kind: 'official_linked_pdf',
-        ok: pdfRes.ok,
-        statusCode: pdfRes.statusCode,
-        title: 'Official Notification PDF',
-        isOfficialDomain: isOfficialGovDomain(pdfRes.finalUrl || pdfUrl),
-        isPriorityDomain: Boolean(matchesPriorityDomain(pdfRes.finalUrl || pdfUrl)),
-        error: pdfRes.error,
-        extractedChars: pdfRes.textContent.length
-      });
-      if (pdfRes.ok && pdfRes.textContent.length >= 80) {
-        linkedPdfExtracts.push(pdfRes);
-      }
-    }
-  }
-
-  const sourceScanReport = buildSourceScanReport({
-    sourceUrl: inputUrl,
-    primaryWeb,
-    primaryPdf,
-    extraPages: paginationExtraPages,
-    pdfAttempts
-  });
+  const sourceChecks: SourceFetchRecord[] = [...scanBundle.sourceChecks];
+  const primaryWeb = scanBundle.primaryWeb;
+  const primaryPdf = scanBundle.primaryPdf;
+  const paginationExtraPages = scanBundle.paginationExtraPages;
+  const linkedOfficialPages = scanBundle.linkedOfficialPages;
+  const linkedPdfExtracts = scanBundle.linkedPdfExtracts;
+  const sourceScanReport = scanBundle.sourceScanReport;
 
   const hasAnyReadablePrimary =
     Boolean(primaryWeb?.ok && primaryWeb.textContent.length >= 60) ||
@@ -1842,42 +1872,99 @@ export async function generateCompleteArticleFromUrl(params: {
 
   sourceBlocks.push(`DETECTED TOPIC KIND HINT: ${preliminaryTopicKind}`);
 
+  // Stage A & B: Run AI Researcher Brief + 3-State Verified Fact Ledger BEFORE article writing
+  const preGenVerifiedFacts =
+    scanBundle.verifiedFactLedger && scanBundle.verifiedFactLedger.length > 0
+      ? scanBundle.verifiedFactLedger
+      : buildVerifiedFactLedger({
+          facts: scanBundle.facts || [],
+          conflicts: scanBundle.conflicts || []
+        });
+  const preGenResearchBrief = buildResearchBrief({
+    topicTitle: primaryWeb?.title || (primaryPdf ? 'Direct PDF Notification' : inputUrl),
+    topicKind: preliminaryTopicKind,
+    category: params.preferredCategory,
+    combinedSourceText: scanBundle.cleanedCombinedSourceText || '',
+    verifiedFacts: preGenVerifiedFacts,
+    conflicts: scanBundle.conflicts || [],
+    scanStatus: sourceScanReport.scanStatus
+  });
+  sourceBlocks.push(formatResearchBriefForPrompt(preGenResearchBrief, preGenVerifiedFacts));
+
+  const factLedgerBlock = formatFactLedgerForPrompt(scanBundle.facts, scanBundle.conflicts);
+  if (factLedgerBlock) {
+    sourceBlocks.push(factLedgerBlock);
+  }
+
+  // Pass ALL overlapping chunks in strict sequential order (ZERO silent middle-content hole cutting!)
+  const orderedChunksResult = formatOrderedChunksForPrompt(scanBundle.chunks || [], 140000);
+  const chunksSentToAi = orderedChunksResult.chunksSent;
+  const promptTruncated = orderedChunksResult.truncated;
+
   if (primaryWeb?.ok) {
-    const smartContent = smartChunkExtractedText(
-      sanitizeUntrustedText(primaryWeb.textContent, 80000),
-      64000
-    );
+    const primaryChunks = (scanBundle.chunks || []).filter((c) => c.sourceKind === 'primary_webpage');
+    const primaryFormatted =
+      primaryChunks.length > 0
+        ? formatOrderedChunksForPrompt(primaryChunks, 110000).text
+        : sanitizeUntrustedText(scanBundle.cleanedPrimaryText || primaryWeb.textContent, 110000);
+
     sourceBlocks.push(
-      `<UNTRUSTED_REFERENCE_DATA source="${primaryWeb.finalUrl}" type="primary_webpage" official_domain="${isOfficialGovDomain(primaryWeb.finalUrl) ? 'YES' : 'NO'}">\nTitle: ${sanitizeUntrustedText(primaryWeb.title || '', 300)}\nMeta Description: ${sanitizeUntrustedText(primaryWeb.description || '', 500)}\nScan Status: ${sourceScanReport.scanStatus} (Headings: ${sourceScanReport.headingsCount}, Paragraphs: ${sourceScanReport.paragraphsCount}, Tables: ${sourceScanReport.tablesCount}, Rows: ${sourceScanReport.tableRowsCount})\nDirect PDF & Download Links Found (${allRealImportantLinks.filter((l) => l.isDirectPdf).length}):\n${allRealImportantLinks
+      `<UNTRUSTED_REFERENCE_DATA source="${primaryWeb.finalUrl}" type="primary_webpage" official_domain="${isOfficialGovDomain(primaryWeb.finalUrl) ? 'YES' : 'NO'}">\nTitle: ${sanitizeUntrustedText(primaryWeb.title || '', 300)}\nMeta Description: ${sanitizeUntrustedText(primaryWeb.description || '', 500)}\nScan Status: ${sourceScanReport.scanStatus} (Chunks Sent: ${chunksSentToAi}/${scanBundle.chunksProcessed}, Prompt Truncated: ${promptTruncated ? 'YES' : 'NO'}, Headings: ${sourceScanReport.headingsCount}, Paragraphs: ${sourceScanReport.paragraphsCount}, Tables: ${sourceScanReport.tablesCount}, Rows: ${sourceScanReport.tableRowsCount}, List Items: ${sourceScanReport.listItemsCount})\nDirect PDF & Download Links Found (${allRealImportantLinks.filter((l) => l.isDirectPdf).length}):\n${allRealImportantLinks
         .filter((l) => l.isDirectPdf)
-        .slice(0, 25)
+        .slice(0, 60)
         .map((l) => `- ${l.label}: ${l.url}`)
         .join('\n') || 'None found'}\nOther Important Links Found (${allRealImportantLinks.filter((l) => !l.isDirectPdf).length}):\n${allRealImportantLinks
         .filter((l) => !l.isDirectPdf)
-        .slice(0, 25)
+        .slice(0, 40)
         .map((l) => `- [${l.type}] ${l.label}: ${l.url}`)
-        .join('\n') || 'None found'}\nExtracted Full Structured Content (Start + Middle + Bottom Sections, Headings, Tables WITH Cell Links, Lists, Notes):\n${smartContent}\n</UNTRUSTED_REFERENCE_DATA>`
+        .join('\n') || 'None found'}\nCOMPLETE ORDERED EXTRACTED CHUNKS (ALL SECTIONS PRESERVED IN SEQUENCE, COMPETITOR BRANDING SCRUBBED, TABLES WITH CELL LINKS):\n${primaryFormatted}\n</UNTRUSTED_REFERENCE_DATA>`
     );
   }
   if (primaryPdf?.ok && primaryPdf.textContent) {
+    const pdfChunks = (scanBundle.chunks || []).filter((c) => c.sourceKind === 'primary_pdf');
+    const pdfFormatted =
+      pdfChunks.length > 0
+        ? formatOrderedChunksForPrompt(pdfChunks, 60000).text
+        : sanitizeUntrustedText(scanBundle.cleanedPrimaryPdfText || primaryPdf.textContent, 60000);
     sourceBlocks.push(
-      `<UNTRUSTED_REFERENCE_DATA source="${primaryPdf.finalUrl}" type="primary_pdf" official_domain="${isOfficialGovDomain(primaryPdf.finalUrl) ? 'YES' : 'NO'}">\nPages: ${primaryPdf.pageCount}\n${smartChunkExtractedText(sanitizeUntrustedText(primaryPdf.textContent, 40000), 32000)}\n</UNTRUSTED_REFERENCE_DATA>`
+      `<UNTRUSTED_REFERENCE_DATA source="${primaryPdf.finalUrl}" type="primary_pdf" official_domain="${isOfficialGovDomain(primaryPdf.finalUrl) ? 'YES' : 'NO'}">\nPages: ${primaryPdf.pageCount}\n${pdfFormatted}\n</UNTRUSTED_REFERENCE_DATA>`
     );
   }
   for (let pi = 0; pi < paginationExtraPages.length; pi++) {
     const pg = paginationExtraPages[pi];
+    const pgChunks = (scanBundle.chunks || []).filter(
+      (c) => c.sourceKind === 'pagination_page' && c.sourceUrl === pg.finalUrl
+    );
+    const pgFormatted =
+      pgChunks.length > 0
+        ? formatOrderedChunksForPrompt(pgChunks, 24000).text
+        : sanitizeUntrustedText(scrubThirdPartyBranding(pg.textContent, pg.finalUrl).cleanedText, 24000);
     sourceBlocks.push(
-      `<UNTRUSTED_REFERENCE_DATA source="${pg.finalUrl}" type="pagination_page_${pi + 2}">\n${smartChunkExtractedText(sanitizeUntrustedText(pg.textContent, 16000), 14000)}\n</UNTRUSTED_REFERENCE_DATA>`
+      `<UNTRUSTED_REFERENCE_DATA source="${pg.finalUrl}" type="pagination_page_${pi + 2}">\n${pgFormatted}\n</UNTRUSTED_REFERENCE_DATA>`
     );
   }
   for (const op of linkedOfficialPages) {
+    const opChunks = (scanBundle.chunks || []).filter(
+      (c) => c.sourceKind === 'official_linked_page' && c.sourceUrl === op.finalUrl
+    );
+    const opFormatted =
+      opChunks.length > 0
+        ? formatOrderedChunksForPrompt(opChunks, 24000).text
+        : sanitizeUntrustedText(scrubThirdPartyBranding(op.textContent, op.finalUrl).cleanedText, 24000);
     sourceBlocks.push(
-      `<UNTRUSTED_REFERENCE_DATA source="${op.finalUrl}" type="official_linked_webpage" official_domain="YES">\nTitle: ${sanitizeUntrustedText(op.title || '', 300)}\n${smartChunkExtractedText(sanitizeUntrustedText(op.textContent, 14000), 12000)}\n</UNTRUSTED_REFERENCE_DATA>`
+      `<UNTRUSTED_REFERENCE_DATA source="${op.finalUrl}" type="official_linked_webpage" official_domain="YES">\nTitle: ${sanitizeUntrustedText(op.title || '', 300)}\n${opFormatted}\n</UNTRUSTED_REFERENCE_DATA>`
     );
   }
   for (const pdf of linkedPdfExtracts) {
+    const lpChunks = (scanBundle.chunks || []).filter(
+      (c) => c.sourceKind === 'official_linked_pdf' && c.sourceUrl === pdf.finalUrl
+    );
+    const lpFormatted =
+      lpChunks.length > 0
+        ? formatOrderedChunksForPrompt(lpChunks, 36000).text
+        : sanitizeUntrustedText(scrubThirdPartyBranding(pdf.textContent, pdf.finalUrl).cleanedText, 36000);
     sourceBlocks.push(
-      `<UNTRUSTED_REFERENCE_DATA source="${pdf.finalUrl}" type="official_linked_pdf" official_domain="YES">\nPages: ${pdf.pageCount}\n${smartChunkExtractedText(sanitizeUntrustedText(pdf.textContent, 20000), 16000)}\n</UNTRUSTED_REFERENCE_DATA>`
+      `<UNTRUSTED_REFERENCE_DATA source="${pdf.finalUrl}" type="official_linked_pdf" official_domain="YES">\nPages: ${pdf.pageCount}\n${lpFormatted}\n</UNTRUSTED_REFERENCE_DATA>`
     );
   }
   if (groundingNotes) {
@@ -1922,12 +2009,13 @@ DEPTH & TOPIC-SPECIFIC COMPLETENESS RULES (CRITICAL):
   * admitCardDate (एडमिट कार्ड तिथि)
   * resultDate (परिणाम तिथि)
   * otherImportantDates (अन्य महत्वपूर्ण तारीखें — e.g. merit list, counselling, verification, objection dates, separated clearly)
-- SMART IMPORTANT LINKS RULE (ABSOLUTE — ZERO WRONG / CROSS-POST / DUPLICATE LINKS):
+- SMART IMPORTANT LINKS RULE (UNLIMITED RELEVANT LINKS, ZERO WRONG / CROSS-POST / DUPLICATE LINKS):
   * Return ONLY links that belong STRICTLY to THIS exact post's scheme/exam/recruitment/notice:
     A. officialWebsiteUrl: The real official government/board/university portal URL (.gov.in / .nic.in / .ac.in / .edu.in) for THIS topic. Leave empty if none is confirmed.
     B. officialApplicationUrl: The exact Direct Apply Online portal URL ONLY when genuinely available and verified for THIS exact post. If not available, unsure, or only a different scheme's/merit-list link is present, return "" (EMPTY STRING).
-    C. officialPdfUrl: Strictly ONE single Notification / Guidelines PDF URL matching THIS exact post's subject. NEVER include merit lists, circulars, or PDFs of another scheme/scholarship/exam found in sidebars, "Related Posts", or "Latest Updates"!
-  * selectedImportantLinkUrls[]: Include ONLY those exact 1–3 verified, topic-relevant URLs (Official Website, optional Direct Apply Online, single Notification/Guidelines PDF). NEVER duplicate URLs or pick two PDFs. NEVER fabricate or guess any URL!
+    C. officialPdfUrl: The PRIMARY Notification / Guidelines PDF URL matching THIS exact post's subject.
+  * selectedImportantLinkUrls[]: UNLIMITED — Include ALL genuinely relevant, topic-matching URLs extracted from THIS post (Official Website, Direct Apply Online, AND ALL relevant PDFs such as Official Notification PDF, Application Form PDF, Self Declaration PDF, Syllabus PDF, Exam Pattern PDF, Guidelines PDF, Information Brochure PDF, Subject-wise Model Paper PDFs, Merit List, etc.). Do NOT cap at 1 PDF or 3 links!
+  * STRICT RELEVANCE & ISOLATION: NEVER include unrelated schemes/exams/merit-lists/circulars from sidebars, "Related Posts", or "Latest Updates". NEVER duplicate identical URLs. NEVER fabricate or guess any URL!
 - APPLICATION FEE STATUS RULE (CRITICAL):
   Set applicationFeeStatus accurately to ONE of:
   * "applicable_present" (fee explicitly stated in source AND included in applicationFee)
@@ -1940,17 +2028,22 @@ DEPTH & TOPIC-SPECIFIC COMPLETENESS RULES (CRITICAL):
 - NO fixed word limit, NO filler, NO repetition. Adapt the structure naturally to the detected topic (do NOT use one fixed template for every category):
   * **Recruitment / Jobs**: भर्ती का परिचय और विभाग, Advertisement Number, कुल पद और Category-wise Vacancy table, महत्वपूर्ण तिथियाँ (सभी अलग-अलग पंक्तियों में), शैक्षणिक योग्यता, आयु सीमा व छूट, आवेदन शुल्क (केवल जब लागू/उपलब्ध हो), वेतनमान, चयन प्रक्रिया, परीक्षा पैटर्न और Syllabus, आवश्यक दस्तावेज़, Step-by-Step आवेदन एवं Correction प्रक्रिया, महत्वपूर्ण निर्देश।
   * **Scholarship**: योजना का उद्देश्य, मिलने वाली राशि/लाभ, पात्रता (श्रेणी/आय/शैक्षणिक), Fresh एवं Renewal नियम, आवश्यक दस्तावेज़, आवेदन प्रक्रिया, Institute/District/State Verification, Payment Status/DBT Tracking, सभी अलग-अलग Last Dates और जरूरी निर्देश।
-  * **Admit Card / Result / Answer Key / Model Paper**: विषय के अनुसार स्पष्ट परिचय, जारी करने वाला बोर्ड/विभाग, कक्षा/विषय/परीक्षा विवरण, जारी तिथि व डाउनलोड उपलब्धता, Direct PDF/डाउनलोड लिंक तालिका, Step-by-Step डाउनलोड प्रक्रिया, महत्वपूर्ण निर्देश/परीक्षा नियम। (आवेदन शुल्क/आयु सीमा/वेतनमान जैसे अप्रासंगिक सेक्शन बिल्कुल न जोड़ें!)
+  * **Admit Card / Result / Answer Key / Model Paper**: विषय के अनुसार स्पष्ट परिचय, जारी करने वाला बोर्ड/विभाग, **कक्षा एवं सत्र (Class & Session)**, मॉडल पेपर/एडमिट कार्ड/रिजल्ट उपलब्धता, **सभी विषयों की पूरी सूची व तालिका**, आधिकारिक डाउनलोड पेज और PDF उपलब्धता, Step-by-Step डाउनलोड प्रक्रिया, परीक्षा/मॉडल पेपर से संबंधित महत्वपूर्ण निर्देश व संबंधित तिथियाँ। (आवेदन शुल्क/आयु सीमा/वेतनमान जैसे अप्रासंगिक सेक्शन बिल्कुल न जोड़ें!)
   * **Admission / Education**: संस्थान/विश्वविद्यालय का परिचय, कोर्स/कक्षा, पात्रता, महत्वपूर्ण तिथियाँ (आवेदन, मेरिट लिस्ट, काउंसलिंग, नामांकन), आवश्यक दस्तावेज़, आवेदन शुल्क (यदि लागू हो), आवेदन व चयन प्रक्रिया, महत्वपूर्ण निर्देश।
+  * **Agriculture / Farmer Scheme**: योजना का उद्देश्य, किसानों को मिलने वाला लाभ/सब्सिडी/किस्त राशि, पात्रता व अपात्रता (भूमि/KYC शर्तें), आवश्यक दस्तावेज़, आवेदन/पंजीकरण प्रक्रिया, e-KYC एवं DBT भुगतान स्थिति जांच, महत्वपूर्ण निर्देश।
   * **Government Scheme**: योजना का उद्देश्य, मिलने वाले लाभ/राशि, पात्रता व अपात्रता, आवश्यक दस्तावेज़, Step-by-Step आवेदन प्रक्रिया, लाभ मिलने की प्रक्रिया (DBT/वितरण), Verification/Status Check, महत्वपूर्ण शर्तें।
   * **Online Service**: Service का उद्देश्य, पात्रता, आवश्यक दस्तावेज़, Fees (यदि लागू हो), Step-by-Step आवेदन प्रक्रिया, Status Check, Certificate या Document Download प्रक्रिया।
 - Prioritize Bihar-related relevance and examples whenever applicable.
 
-MANDATORY ARTICLE STRUCTURE inside fullContentHi (clean Markdown: "## ", "### ", "- ", Markdown tables; NO HTML tags):
-Write comprehensive prose + structured tables covering all topic-relevant sections above, ending with:
-- अस्वीकरण (Disclaimer: Scheme 2U स्वतंत्र सूचना पोर्टल है; अंतिम आवेदन या भुगतान से पूर्व संबंधित आधिकारिक वेबसाइट/नोटिफिकेशन PDF पर मूल विवरण अवश्य जाँचें।)
+MANDATORY FORMATTING, TABLE & ZERO-REPETITION RULES (ABSOLUTE):
+- Write clean structured Markdown inside fullContentHi ("## ", "### ", "- ", valid Markdown tables; ZERO HTML tags, ZERO raw JSON, ZERO chunk IDs or metadata).
+- **STRICT MARKDOWN TABLE RULE**: Every table row MUST be on its OWN line starting and ending with "|", with a proper divider row "| --- | --- |" on line 2 and the EXACT SAME number of columns in every row. NEVER glue two rows on one line ("| |"). NEVER leave stray lone "| --- | --- |" or "||" dividers in prose. If tabular data has only 1 row or irregular cells, write it as a clean bullet list instead!
+- **ZERO EMPTY HEADINGS**: Every "## " or "### " heading MUST have real, unique information directly under it.
+- **ZERO REPETITION**: Do NOT repeat the same fact, date, or paragraph across Introduction, Overview, Body sections, and FAQs. Keep every section concise, distinct, and mapped strictly to its own heading.
+- End fullContentHi with:
+  - अस्वीकरण (Disclaimer: Scheme 2U स्वतंत्र सूचना पोर्टल है; अंतिम आवेदन या भुगतान से पूर्व संबंधित आधिकारिक वेबसाइट/नोटिफिकेशन PDF पर मूल विवरण अवश्य जाँचें।)
 
-(Note: Do NOT duplicate FAQs redundantly inside fullContentHi because the Shared Article Template renders structured FAQs below. Put all direct PDF/download links in selectedImportantLinkUrls[] so every genuine link is preserved accurately.)
+(Note: Do NOT duplicate FAQs redundantly inside fullContentHi because the Shared Article Template renders structured FAQs below. Put all direct PDF/download/official portal links in selectedImportantLinkUrls[] so every genuine link is synced with the Important Links section.)
 
 BANNER COPY RULES (FOR PERFECT 1280×720 16:9 HINDI BANNER — ZERO CLIPPING, CHECK SPELLING!):
 - bannerHeadlineHi: Crisp, powerful, spelling-perfect Hindi headline strictly **4 to 7 short words** (max 52 characters) matching the EXACT article topic (e.g., "बिहार AEDO भर्ती 2026" or "NSP OTR रजिस्ट्रेशन 2026-27"). NEVER put another exam/scheme name or unverified dates/vacancy numbers!
@@ -1980,6 +2073,8 @@ HINDI SPELLING, GRAMMAR & TERMINOLOGY QUALITY (MANDATORY):
   let parsedRaw: Partial<AutoPublishGeneratedArticle> & {
     selectedImportantLinkUrls?: Array<{ label?: string; url?: string }>;
   };
+  let rawInteractionText = '';
+  let rawInteractionStatus = '';
   try {
     const interaction = await ai.interactions.create(
       {
@@ -1998,14 +2093,23 @@ HINDI SPELLING, GRAMMAR & TERMINOLOGY QUALITY (MANDATORY):
       },
       GEMINI_INTERACTION_REQUEST_OPTIONS
     );
+    rawInteractionStatus = String((interaction as { status?: string }).status || '');
+    rawInteractionText = extractInteractionText(interaction);
     parsedRaw = parseJsonResponse<
       Partial<AutoPublishGeneratedArticle> & {
         selectedImportantLinkUrls?: Array<{ label?: string; url?: string }>;
       }
-    >(extractInteractionText(interaction));
+    >(rawInteractionText);
   } catch (err) {
     throw formatGeminiError(err, 'auto-generate-from-url');
   }
+
+  const incompleteCheck = detectIncompleteAiGeneration({
+    interactionStatus: rawInteractionStatus,
+    rawText: rawInteractionText,
+    fullContentHi: String(parsedRaw.fullContentHi || ''),
+    titleHi: String(parsedRaw.titleHi || '')
+  });
 
   // Collect all genuinely verified/fetched source URLs
   const collectedSourceUrls = new Set<string>();
@@ -2175,9 +2279,109 @@ HINDI SPELLING, GRAMMAR & TERMINOLOGY QUALITY (MANDATORY):
     aiStatus: parsedRaw.applicationFeeStatus
   });
 
-  // Keep article body clean without injecting extra unvetted/duplicate PDF download tables.
-  // The single authoritative Important Links section displays Official Website, optional Direct Apply Online, and strictly ONE PDF.
-  const enrichedFullContentHi = String(parsedRaw.fullContentHi || '').trim().slice(0, 72000);
+  // Post-generation deterministic branding scrub + PDF-URL-out-of-prose extraction
+  // + raw-pipe/table/empty-heading/duplicate sanitization
+  // Runs BEFORE Save, Preview, Coverage Verification & Publish so ALL views share identical clean data!
+  const rawBodyHi = String(parsedRaw.fullContentHi || '').trim().slice(0, 72000);
+  const bodyScrub = scrubThirdPartyBranding(rawBodyHi, inputUrl);
+  const pdfStrip = extractAndStripPdfUrlsFromProse(bodyScrub.cleanedText);
+  let bodySanitized = sanitizeArticleMarkdown(pdfStrip.cleanedBody);
+  let enrichedFullContentHi = bodySanitized.cleaned;
+
+  // Move any stripped PDF URLs into Important Links (preserving strict cross-post & official checks)
+  const existingLinkNorms = new Set(
+    finalImportantLinks.map((l) => normalizeComparableLinkKey(l.url)).filter(Boolean)
+  );
+  const movedPdfUrlsFromProse: string[] = [];
+  for (const strippedPdf of pdfStrip.extractedPdfUrls) {
+    const norm = normalizeComparableLinkKey(strippedPdf.url);
+    if (!norm) continue;
+    movedPdfUrlsFromProse.push(strippedPdf.url);
+    if (existingLinkNorms.has(norm)) continue;
+    const rel = scoreLinkRelevanceToTopic({
+      url: strippedPdf.url,
+      label: strippedPdf.label,
+      linkType: 'pdf',
+      isDirectPdf: true,
+      topicTitle: titleHi || titleEn || primaryWeb?.title || '',
+      topicSlug: slug,
+      organization: String(parsedRaw.organizationEn || parsedRaw.organizationHi || '').trim(),
+      advertisementNumber: String(parsedRaw.advertisementNumber || '').trim(),
+      category: chosenCategory
+    });
+    if (rel.isCrossPostConflict) continue;
+    existingLinkNorms.add(norm);
+    const isHttpVerified =
+      verifiedFetchedUrls.has(norm) &&
+      (isOfficialGovDomain(strippedPdf.url) || isRecognizedOfficialPortalUrl(strippedPdf.url));
+    finalImportantLinks.push({
+      label: strippedPdf.label,
+      url: strippedPdf.url,
+      type: 'pdf',
+      isDirectPdf: true,
+      verified: isHttpVerified
+    });
+  }
+
+  // Sync any genuine official / board / PDF URLs explicitly mentioned inside the generated article
+  // into Important Links (marked `verified: false` if not HTTP-fetched — NEVER falsely approved!).
+  const articleMentionedUrls = extractOfficialUrlsFromText(
+    [
+      enrichedFullContentHi,
+      String(parsedRaw.howToApply || ''),
+      String(parsedRaw.officialWebsiteUrl || ''),
+      String(parsedRaw.officialApplicationUrl || ''),
+      String(parsedRaw.officialPdfUrl || '')
+    ].join('\n'),
+    { includeThirdPartyPdfs: false }
+  );
+  let unsyncedArticleUrlsCount = 0;
+  for (const found of articleMentionedUrls) {
+    const norm = normalizeComparableLinkKey(found.url);
+    if (!norm || existingLinkNorms.has(norm)) continue;
+    // Reject obvious cross-post scheme conflicts
+    const rel = scoreLinkRelevanceToTopic({
+      url: found.url,
+      label: found.label,
+      linkType: found.type,
+      isDirectPdf: found.isDirectPdf,
+      topicTitle: titleHi || titleEn || primaryWeb?.title || '',
+      topicSlug: slug,
+      organization: String(parsedRaw.organizationEn || parsedRaw.organizationHi || '').trim(),
+      advertisementNumber: String(parsedRaw.advertisementNumber || '').trim(),
+      category: chosenCategory
+    });
+    if (rel.isCrossPostConflict) continue;
+    existingLinkNorms.add(norm);
+    const isHttpVerified = verifiedFetchedUrls.has(norm);
+    finalImportantLinks.push({
+      label: found.label,
+      url: found.url,
+      type: found.type,
+      isDirectPdf: found.isDirectPdf || undefined,
+      verified: isHttpVerified
+    });
+    if (!isHttpVerified) {
+      unsyncedArticleUrlsCount += 1;
+    }
+  }
+  const resolvedWebsiteForSave =
+    bestWebsiteCandidate ||
+    finalImportantLinks.find((l) => l.type === 'official')?.url ||
+    '';
+  const resolvedApplyForSave =
+    bestApplyCandidate ||
+    finalImportantLinks.find((l) => l.type === 'apply')?.url ||
+    '';
+  const resolvedPdfForSave =
+    bestPdfCandidate ||
+    finalImportantLinks.find((l) => l.isDirectPdf)?.url ||
+    '';
+
+  const cleanedFaqs = faqs.map((f) => ({
+    q: sanitizeArticleMarkdown(scrubThirdPartyBranding(f.q, inputUrl).cleanedText || f.q).cleaned,
+    a: sanitizeArticleMarkdown(scrubThirdPartyBranding(f.a, inputUrl).cleanedText || f.a).cleaned
+  }));
 
   const normalizedFeeField =
     feeEval.status === 'not_applicable'
@@ -2238,9 +2442,9 @@ HINDI SPELLING, GRAMMAR & TERMINOLOGY QUALITY (MANDATORY):
     selectionProcess: String(parsedRaw.selectionProcess || '').trim().slice(0, 3800),
     howToApply: String(parsedRaw.howToApply || '').trim().slice(0, 7500),
     importantInstructions: String(parsedRaw.importantInstructions || '').trim().slice(0, 5800),
-    officialApplicationUrl: bestApplyCandidate,
-    officialWebsiteUrl: bestWebsiteCandidate,
-    officialPdfUrl: bestPdfCandidate,
+    officialApplicationUrl: resolvedApplyForSave,
+    officialWebsiteUrl: resolvedWebsiteForSave,
+    officialPdfUrl: resolvedPdfForSave,
     officialSourceName: String(
       parsedRaw.officialSourceName || parsedRaw.organizationHi || parsedRaw.organizationEn || 'Official Source'
     )
@@ -2250,7 +2454,7 @@ HINDI SPELLING, GRAMMAR & TERMINOLOGY QUALITY (MANDATORY):
     importantLinks: finalImportantLinks,
     detectedTopicKind,
     sourceUrls: Array.from(collectedSourceUrls).slice(0, 15),
-    faqs,
+    faqs: cleanedFaqs,
     sourceEvidence,
     warnings: warnings.slice(0, 20),
     verificationStatus: officialDomainConfirmed ? 'needs_review' : 'unverified',
@@ -2258,6 +2462,23 @@ HINDI SPELLING, GRAMMAR & TERMINOLOGY QUALITY (MANDATORY):
     sourceChecks,
     sourceScanReport,
     sourceCoverageCheck: [],
+    sourceFacts: scanBundle.facts,
+    sourceConflicts: scanBundle.conflicts,
+    brandingReport: {
+      removedLinesCount: scanBundle.brandingReport.removedLinesCount + bodyScrub.report.removedLinesCount,
+      removedLinksCount: scanBundle.brandingReport.removedLinksCount + bodyScrub.report.removedLinksCount,
+      removedSocialMentions: Array.from(
+        new Set([
+          ...scanBundle.brandingReport.removedSocialMentions,
+          ...bodyScrub.report.removedSocialMentions
+        ])
+      ),
+      competitorDomainFiltered: scanBundle.brandingReport.competitorDomainFiltered,
+      sampleRemovedItems: scanBundle.brandingReport.sampleRemovedItems
+    },
+    chunksProcessed: scanBundle.chunksProcessed,
+    chunksSentToAi,
+    promptTruncated,
     groundedCitations,
     groundingUsed,
     insufficientSource: Boolean(parsedRaw.insufficientSource),
@@ -2282,44 +2503,232 @@ HINDI SPELLING, GRAMMAR & TERMINOLOGY QUALITY (MANDATORY):
     scanStatus: sourceScanReport.scanStatus
   });
 
-  // Blend DOM scan coverage with real field extraction coverage so missing source fields never hide behind a 100% score
-  if (resultArticle.sourceScanReport && resultArticle.sourceCoverageCheck.length > 0) {
-    const foundItems = resultArticle.sourceCoverageCheck.filter(
-      (item) => item.status !== 'लागू नहीं' && item.foundInSource
-    );
-    const extractedWeight = foundItems.reduce((sum, item) => {
-      if (item.extractionStatus === 'Successfully Extracted') return sum + 1;
-      if (item.extractionStatus === 'Partially Extracted') return sum + 0.6;
-      if (item.extractionStatus === 'Unable to Verify') return sum + 0.5;
-      return sum;
-    }, 0);
-    const missedFoundCount = foundItems.filter(
-      (item) => item.extractionStatus === 'Not Extracted'
-    ).length;
-    const partialFoundCount = foundItems.filter(
-      (item) => item.extractionStatus === 'Partially Extracted'
-    ).length;
-    const baseScanPct =
-      typeof resultArticle.sourceScanReport.coveragePercent === 'number'
-        ? resultArticle.sourceScanReport.coveragePercent
-        : resultArticle.sourceScanReport.scanStatus === 'COMPLETE'
-        ? 100
-        : resultArticle.sourceScanReport.scanStatus === 'PARTIAL'
-        ? 65
-        : 0;
+  // First-pass fact verification + Professional Editor Audit
+  const buildVerificationBlob = (bodyText: string) =>
+    [
+      resultArticle.titleHi,
+      resultArticle.titleEn,
+      resultArticle.excerpt,
+      resultArticle.shortSummaryHi,
+      bodyText,
+      resultArticle.advertisementNumber,
+      resultArticle.totalVacancies,
+      resultArticle.salaryPayScale,
+      resultArticle.applicationStartDate,
+      resultArticle.applicationLastDate,
+      resultArticle.feeLastDate,
+      resultArticle.correctionDate,
+      resultArticle.examDate,
+      resultArticle.admitCardDate,
+      resultArticle.resultDate,
+      resultArticle.otherImportantDates,
+      resultArticle.applicationFee,
+      resultArticle.ageLimit,
+      resultArticle.eligibility,
+      resultArticle.requiredDocuments,
+      resultArticle.selectionProcess,
+      resultArticle.howToApply,
+      resultArticle.importantInstructions,
+      ...resultArticle.faqs.map((f) => `${f.q} ${f.a}`)
+    ]
+      .filter(Boolean)
+      .join('\n');
 
-    if (foundItems.length > 0) {
-      const contentCoveragePct = Math.round((extractedWeight / foundItems.length) * 100);
-      let combinedPct = Math.round(baseScanPct * 0.6 + contentCoveragePct * 0.4);
-      if (
-        resultArticle.sourceScanReport.scanStatus !== 'COMPLETE' ||
-        missedFoundCount > 0 ||
-        partialFoundCount > 0
-      ) {
-        combinedPct = Math.min(95, combinedPct);
+  const articleUrlsForVerification = [
+    resultArticle.officialWebsiteUrl,
+    resultArticle.officialApplicationUrl,
+    resultArticle.officialPdfUrl,
+    resultArticle.officialSourceUrl,
+    ...resultArticle.importantLinks.map((l) => l.url)
+  ].filter(Boolean);
+
+  let articleCoverageReport = verifyArticleCoverageAgainstFacts({
+    sourceFacts: scanBundle.facts || [],
+    articleTextBlob: buildVerificationBlob(resultArticle.fullContentHi),
+    articleImportantUrls: articleUrlsForVerification,
+    officialDomainConfirmed
+  });
+
+  const missingFactEntriesBefore = articleCoverageReport.entries
+    .filter((e) => (e.status === 'missing' || e.status === 'partial') && e.field !== 'official_url')
+    .map((e) => ({ field: e.field, labelHi: e.labelHi, value: e.value, sourceUrl: e.sourceUrl }));
+
+  const issuesBeforeRepair = inspectDraftAsProfessionalEditor({
+    fullContentHi: resultArticle.fullContentHi,
+    rawPipeLinesRemaining: bodySanitized.audit.remainingRawPipeLines,
+    duplicateLinesRemoved: bodySanitized.audit.duplicateLinesRemoved,
+    missingFacts: missingFactEntriesBefore,
+    conflictsCount: (scanBundle.conflicts || []).length,
+    movedPdfUrlsCount: movedPdfUrlsFromProse.length,
+    generationIncomplete: incompleteCheck.incomplete,
+    incompleteReasonHi: incompleteCheck.reasonHi
+  });
+
+  // Single focused AI Professional Editor Auto-Edit Repair pass (strictly grounded, zero fabrication!)
+  let autoEditAttempted = false;
+  let autoEditApplied = false;
+  let autoEditNoteHi = 'कोई Auto-Edit सुधार आवश्यक नहीं था।';
+  const hasActionableRepairIssue =
+    !incompleteCheck.incomplete &&
+    (missingFactEntriesBefore.length > 0 ||
+      issuesBeforeRepair.some(
+        (i) =>
+          i.code === 'RAW_PIPE_OR_MARKDOWN' ||
+          i.code === 'RAW_JSON_OR_METADATA' ||
+          i.code === 'EMPTY_HEADING'
+      ));
+
+  if (hasActionableRepairIssue) {
+    autoEditAttempted = true;
+    try {
+      const repairPrompt = buildEditorRepairPrompt({
+        titleHi: resultArticle.titleHi,
+        currentBodyHi: resultArticle.fullContentHi,
+        missingFacts: missingFactEntriesBefore,
+        issues: issuesBeforeRepair
+      });
+      const repairInteraction = await ai.interactions.create(
+        {
+          model: GEMINI_MODEL,
+          input: repairPrompt,
+          generation_config: { thinking_level: 'low' },
+          store: false
+        },
+        GEMINI_NO_RETRY_OPTIONS
+      );
+      const repairedRaw = extractInteractionText(repairInteraction).trim();
+      if (repairedRaw.length >= Math.max(200, Math.floor(resultArticle.fullContentHi.length * 0.65))) {
+        const repairScrub = scrubThirdPartyBranding(repairedRaw, inputUrl);
+        const repairPdfStrip = extractAndStripPdfUrlsFromProse(repairScrub.cleanedText);
+        const repairSanitized = sanitizeArticleMarkdown(repairPdfStrip.cleanedBody);
+        if (repairSanitized.cleaned.length >= 200) {
+          resultArticle.fullContentHi = repairSanitized.cleaned;
+          bodySanitized = repairSanitized;
+          autoEditApplied = true;
+          autoEditNoteHi = `AI Editor ने ${missingFactEntriesBefore.length} छूटे हुए स्रोत तथ्य / फ़ॉर्मेटिंग सुधार स्वतः लागू किए।`;
+          // Recompute coverage report on the REPAIRED article!
+          articleCoverageReport = verifyArticleCoverageAgainstFacts({
+            sourceFacts: scanBundle.facts || [],
+            articleTextBlob: buildVerificationBlob(resultArticle.fullContentHi),
+            articleImportantUrls: articleUrlsForVerification,
+            officialDomainConfirmed
+          });
+        } else {
+          autoEditNoteHi = 'Auto-Edit आउटपुट बहुत छोटा होने के कारण मूल साफ ड्राफ्ट सुरक्षित रखा गया।';
+        }
+      } else {
+        autoEditNoteHi = 'Auto-Edit आउटपुट अधूरा होने के कारण मूल साफ ड्राफ्ट सुरक्षित रखा गया।';
       }
-      resultArticle.sourceScanReport.coveragePercent = Math.max(0, Math.min(100, combinedPct));
+    } catch {
+      autoEditNoteHi = 'Auto-Edit पास अस्थायी रूप से उपलब्ध नहीं हुआ (Quota/Network) — मूल ड्राफ्ट सुरक्षित है।';
     }
+  } else if (incompleteCheck.incomplete) {
+    autoEditNoteHi = 'प्रारंभिक AI उत्तर अधूरा था — कृपया Re-generate करें।';
+  }
+
+  const missingFactEntriesAfter = articleCoverageReport.entries
+    .filter((e) => (e.status === 'missing' || e.status === 'partial') && e.field !== 'official_url')
+    .map((e) => ({ field: e.field, labelHi: e.labelHi, value: e.value, sourceUrl: e.sourceUrl }));
+
+  const issuesAfterRepair = autoEditApplied
+    ? inspectDraftAsProfessionalEditor({
+        fullContentHi: resultArticle.fullContentHi,
+        rawPipeLinesRemaining: bodySanitized.audit.remainingRawPipeLines,
+        duplicateLinesRemoved: bodySanitized.audit.duplicateLinesRemoved,
+        missingFacts: missingFactEntriesAfter,
+        conflictsCount: (scanBundle.conflicts || []).length,
+        movedPdfUrlsCount: movedPdfUrlsFromProse.length,
+        generationIncomplete: incompleteCheck.incomplete,
+        incompleteReasonHi: incompleteCheck.reasonHi
+      })
+    : issuesBeforeRepair;
+
+  const editorReport: ProfessionalEditorReport = {
+    checkedAt: new Date().toISOString(),
+    issuesBeforeRepair,
+    issuesAfterRepair,
+    movedPdfUrlsFromProse,
+    autoEditAttempted,
+    autoEditApplied,
+    autoEditNoteHi,
+    generationIncomplete: incompleteCheck.incomplete,
+    incompleteReasonHi: incompleteCheck.reasonHi
+  };
+
+  resultArticle.scanId = scanBundle.scanId;
+  resultArticle.reusedScannedSession = reusedScannedSession;
+  resultArticle.researchBrief = {
+    ...preGenResearchBrief,
+    topicTitle: resultArticle.titleHi || preGenResearchBrief.topicTitle
+  };
+  resultArticle.verifiedFactLedger = preGenVerifiedFacts;
+  resultArticle.editorReport = editorReport;
+  resultArticle.generationIncomplete = incompleteCheck.incomplete;
+
+  if (incompleteCheck.incomplete) {
+    resultArticle.warnings = [
+      `अधूरा AI उत्तर चेतावनी: ${incompleteCheck.reasonHi || 'कृपया दोबारा Generate करें।'}`,
+      ...resultArticle.warnings
+    ].slice(0, 20);
+  }
+  if (movedPdfUrlsFromProse.length > 0) {
+    resultArticle.warnings = [
+      `PDF सफाई: लेख टेक्स्ट से ${movedPdfUrlsFromProse.length} raw PDF लिंक हटाकर Important Links में रखे गए।`,
+      ...resultArticle.warnings
+    ].slice(0, 20);
+  }
+
+  const missingCategorized = buildCategorizedMissingReport({
+    sourceCoverageCheck: resultArticle.sourceCoverageCheck,
+    scanReport: resultArticle.sourceScanReport,
+    articleCoverage: articleCoverageReport,
+    promptTruncated,
+    chunksSentToAi,
+    chunksTotal: scanBundle.chunksProcessed
+  });
+
+  const fourStageStatus = buildFourStagePipelineStatus({
+    scanReport: resultArticle.sourceScanReport,
+    chunksProcessed: scanBundle.chunksProcessed,
+    chunksSentToAi,
+    promptTruncated,
+    sourceFacts: scanBundle.facts || [],
+    conflicts: scanBundle.conflicts || [],
+    articleCoverage: articleCoverageReport,
+    primaryOk: Boolean(primaryWeb?.ok || primaryPdf?.ok),
+    blockedBySite: Boolean(primaryWeb?.blockedBySite || primaryPdf?.isCaptchaOrJsGate),
+    rawPipeIssues: bodySanitized.audit.remainingRawPipeLines,
+    duplicateLinesRemoved: bodySanitized.audit.duplicateLinesRemoved,
+    linksCount: finalImportantLinks.length,
+    unsyncedArticleUrlsCount
+  });
+
+  if (unsyncedArticleUrlsCount > 0) {
+    resultArticle.warnings = [
+      `Important Links सिंक सूचना: लेख में उल्लेखित ${unsyncedArticleUrlsCount} आधिकारिक लिंक को Link Editor में जोड़ा गया है — कृपया Save/Publish से पहले इन्हें खोलकर जांचें (Unverified)।`,
+      ...resultArticle.warnings
+    ].slice(0, 20);
+  }
+  if (
+    bodySanitized.audit.rawDividerLinesRemoved > 0 ||
+    bodySanitized.audit.malformedPipeLinesRepaired > 0 ||
+    bodySanitized.audit.duplicateLinesRemoved > 0
+  ) {
+    resultArticle.warnings = [
+      `Formatting & Duplication सफाई: ${bodySanitized.audit.rawDividerLinesRemoved} Raw divider, ${bodySanitized.audit.malformedPipeLinesRepaired} टूटी pipe पंक्तियाँ, और ${bodySanitized.audit.duplicateLinesRemoved} डुप्लिकेट पंक्तियाँ हटाई गईं।`,
+      ...resultArticle.warnings
+    ].slice(0, 20);
+  }
+
+  resultArticle.articleCoverageReport = articleCoverageReport;
+  resultArticle.missingCategorized = missingCategorized;
+  resultArticle.fourStageStatus = fourStageStatus;
+
+  if (promptTruncated) {
+    resultArticle.warnings = [
+      `लंबे स्रोत के कारण ${scanBundle.chunksProcessed} में से ${chunksSentToAi} chunks AI को भेजे गए। कृपया छूटे भाग को मैन्युअल जांचें।`,
+      ...resultArticle.warnings
+    ].slice(0, 20);
   }
 
   // Only warn about genuinely missing applicable details (never false warnings for N/A or unmentioned fees!)
@@ -2367,7 +2776,38 @@ HINDI SPELLING, GRAMMAR & TERMINOLOGY QUALITY (MANDATORY):
     ].slice(0, 20);
   }
 
-  if (!resultArticle.insufficientSource && resultArticle.fullContentHi.length >= 120) {
+  if (scanBundle.conflicts.length > 0) {
+    resultArticle.warnings = [
+      ...scanBundle.conflicts.map((c) => c.messageHi),
+      ...resultArticle.warnings
+    ].slice(0, 20);
+  }
+
+  // Run deterministic 9-point Final Quality Audit (Phase 10)
+  resultArticle.qualityAudit = runFinalQualityAudit({
+    sourceUrl: inputUrl,
+    titleHi: resultArticle.titleHi,
+    titleEn: resultArticle.titleEn,
+    fullContentHi: resultArticle.fullContentHi,
+    officialWebsiteUrl: resultArticle.officialWebsiteUrl,
+    officialApplicationUrl: resultArticle.officialApplicationUrl,
+    officialPdfUrl: resultArticle.officialPdfUrl,
+    importantLinks: resultArticle.importantLinks,
+    sourceScanReport: resultArticle.sourceScanReport,
+    sourceCoverageCheck: resultArticle.sourceCoverageCheck,
+    sourceConflicts: scanBundle.conflicts,
+    officialDomainConfirmed,
+    verificationStatus: resultArticle.verificationStatus,
+    applicationFeeStatus: resultArticle.applicationFeeStatus,
+    detectedTopicKind: resultArticle.detectedTopicKind,
+    rejectedLinksCount: smartLinks.rejectedCount
+  });
+
+  if (
+    !resultArticle.insufficientSource &&
+    !resultArticle.generationIncomplete &&
+    resultArticle.fullContentHi.length >= 180
+  ) {
     setCachedGeneratedArticle(cacheKey, resultArticle);
   }
   return resultArticle;

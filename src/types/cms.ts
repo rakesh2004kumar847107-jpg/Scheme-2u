@@ -43,6 +43,18 @@ export interface PostEditHistoryItem {
   summary: string;
 }
 
+export type CmsImportantLinkOrigin = 'ai' | 'manual';
+
+export interface CmsImportantLinkEntry {
+  id: string;
+  label: string;
+  type: string;
+  url: string;
+  origin: CmsImportantLinkOrigin;
+  isDirectPdf?: boolean;
+  order: number;
+}
+
 export interface CmsPost {
   id: string;
   slug: string;
@@ -229,6 +241,185 @@ export function formatFirestoreDate(val: unknown): string {
     return (val as { toDate: () => Date }).toDate().toISOString().split('T')[0];
   }
   return '';
+}
+
+export function generateSafeLinkId(prefix = 'lnk'): string {
+  const safePrefix = prefix.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 12) || 'lnk';
+  const ts = Date.now().toString(36);
+  const rand = Math.random().toString(36).slice(2, 9);
+  return `${safePrefix}_${ts}_${rand}`.slice(0, 100);
+}
+
+export function isPdfLinkEntry(entry: { type?: string; url?: string; isDirectPdf?: boolean }): boolean {
+  if (entry.isDirectPdf) return true;
+  const url = (entry.url || '').trim().toLowerCase();
+  const type = (entry.type || '').trim().toLowerCase();
+  if (/\.pdf(?:$|[?#])/i.test(url)) return true;
+  if (/\bpdf\b|notification|guidelines|brochure|syllabus|undertaking|declaration|form\s*pdf|merit\s*list|exam\s*pattern|required\s*documents/i.test(type)) {
+    return /\.pdf/i.test(url) || /\bpdf\b/i.test(type);
+  }
+  return false;
+}
+
+export function deriveLegacyLinkFields(entries: CmsImportantLinkEntry[]): {
+  officialWebsiteUrl: string;
+  officialApplicationUrl: string;
+  officialPdfUrl: string;
+} {
+  const sorted = [...entries].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+  let officialWebsiteUrl = '';
+  let officialApplicationUrl = '';
+  let officialPdfUrl = '';
+
+  for (const item of sorted) {
+    const cleanUrl = (item.url || '').trim();
+    if (!isSafeHttpUrl(cleanUrl)) continue;
+    const t = (item.type || '').toLowerCase();
+    const isPdf = isPdfLinkEntry(item);
+    if (!officialPdfUrl && isPdf) {
+      officialPdfUrl = cleanUrl;
+      continue;
+    }
+    if (!officialWebsiteUrl && (/official\s*website|website|मुख्य\s*पोर्टल|वेबसाइट/.test(t) || t === 'official')) {
+      officialWebsiteUrl = cleanUrl;
+      continue;
+    }
+    if (!officialApplicationUrl && (/apply|registration|आवेदन|admit\s*card|result|answer\s*key|correction/.test(t) || t === 'primary')) {
+      officialApplicationUrl = cleanUrl;
+    }
+  }
+
+  return { officialWebsiteUrl, officialApplicationUrl, officialPdfUrl };
+}
+
+export function buildInitialLinkEntriesFromPost(post?: {
+  officialWebsiteUrl?: string;
+  officialApplicationUrl?: string;
+  officialPdfUrl?: string;
+} | null): CmsImportantLinkEntry[] {
+  if (!post) return [];
+  const entries: CmsImportantLinkEntry[] = [];
+  const pushIfValid = (
+    rawUrl: string | undefined,
+    id: string,
+    label: string,
+    type: string,
+    isDirectPdf: boolean
+  ) => {
+    const url = (rawUrl || '').trim();
+    if (!isSafeHttpUrl(url)) return;
+    entries.push({
+      id,
+      label,
+      type,
+      url,
+      origin: 'ai',
+      isDirectPdf,
+      order: entries.length
+    });
+  };
+
+  pushIfValid(
+    post.officialWebsiteUrl,
+    'legacy_official_website',
+    'आधिकारिक वेबसाइट (Official Website)',
+    'Official Website',
+    false
+  );
+  pushIfValid(
+    post.officialApplicationUrl,
+    'legacy_apply_online',
+    'डायरेक्ट ऑनलाइन आवेदन (Apply Online)',
+    'Direct Apply Online',
+    false
+  );
+  pushIfValid(
+    post.officialPdfUrl,
+    'legacy_notification_pdf',
+    'नोटिफिकेशन / गाइडलाइन्स PDF',
+    'Notification PDF',
+    true
+  );
+
+  return entries;
+}
+
+/**
+ * Merges incoming AI-generated link entries with existing links WITHOUT ever
+ * deleting or overwriting Admin manual links (`origin === 'manual'`).
+ */
+export function mergeAiAndManualLinks(
+  existingEntries: CmsImportantLinkEntry[],
+  incomingAiEntries: Array<{
+    id?: string;
+    label: string;
+    type?: string;
+    url: string;
+    isDirectPdf?: boolean;
+  }>
+): CmsImportantLinkEntry[] {
+  const manualEntries = existingEntries.filter((e) => e.origin === 'manual');
+  const normKey = (raw: string): string => {
+    try {
+      const u = new URL(raw.trim());
+      return `${u.hostname.toLowerCase().replace(/^www\./, '')}${u.pathname.replace(/\/+$/, '')}${u.search}`;
+    } catch {
+      return raw.trim().toLowerCase();
+    }
+  };
+  const manualUrlKeys = new Set(manualEntries.map((e) => normKey(e.url)));
+  const seenAiKeys = new Set<string>();
+
+  const merged: CmsImportantLinkEntry[] = [];
+  for (const aiItem of incomingAiEntries) {
+    const url = (aiItem.url || '').trim();
+    if (!isSafeHttpUrl(url)) continue;
+    const key = normKey(url);
+    if (!key || manualUrlKeys.has(key) || seenAiKeys.has(key)) continue;
+    seenAiKeys.add(key);
+    const rawType = (aiItem.type || '').trim();
+    const isPdf = Boolean(aiItem.isDirectPdf || /\.pdf(?:$|[?#])/i.test(url));
+    const displayType =
+      rawType === 'official'
+        ? 'Official Website'
+        : rawType === 'apply'
+        ? 'Direct Apply Online'
+        : rawType === 'pdf'
+        ? 'Notification PDF'
+        : rawType === 'guideline'
+        ? 'Guidelines PDF'
+        : rawType === 'admit_card'
+        ? 'Admit Card'
+        : rawType === 'result'
+        ? 'Result'
+        : rawType === 'answer_key'
+        ? 'Answer Key'
+        : rawType === 'model_paper'
+        ? 'Model Paper'
+        : rawType === 'portal'
+        ? 'Official Portal'
+        : rawType || (isPdf ? 'PDF Document' : 'Important Link');
+
+    merged.push({
+      id: aiItem.id && /^[a-zA-Z0-9._-]+$/.test(aiItem.id) ? aiItem.id.slice(0, 100) : generateSafeLinkId('ai'),
+      label: (aiItem.label || displayType).trim().slice(0, 240) || displayType,
+      type: displayType.slice(0, 120),
+      url: url.slice(0, 1000),
+      origin: 'ai',
+      isDirectPdf: isPdf,
+      order: merged.length
+    });
+  }
+
+  for (const m of manualEntries) {
+    merged.push({
+      ...m,
+      origin: 'manual',
+      order: merged.length
+    });
+  }
+
+  return merged;
 }
 
 export function isPostDateExpired(lastDate?: string): boolean {

@@ -21,6 +21,7 @@ import {
 import { db, auth, handleFirestoreError, OperationType, BOOTSTRAP_ADMIN_EMAIL, BOOTSTRAP_ADMIN_UID } from '../firebase';
 import {
   CmsPost,
+  CmsImportantLinkEntry,
   PublicationStatus,
   SiteSettings,
   ActivityLog,
@@ -28,6 +29,8 @@ import {
   PostFaqItem,
   PostEditHistoryItem,
   isSafeHttpUrl,
+  isPdfLinkEntry,
+  generateSafeLinkId,
   slugify,
   formatFirestoreDate,
   isPostDateExpired
@@ -1260,6 +1263,182 @@ export async function deleteCmsPost(id: string, title: string): Promise<void> {
     await logAdminActivity('DELETE_POST', 'post', `Deleted "${title}"`, id);
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, `posts/${id}`);
+  }
+}
+
+/**
+ * Fetches all unlimited link entries stored under /posts/{postId}/links/{linkId},
+ * ordered by `order` ascending. Safely returns [] when a legacy post has no subcollection docs.
+ */
+export async function fetchPostLinks(postId: string): Promise<CmsImportantLinkEntry[]> {
+  const cleanPostId = (postId || '').trim();
+  if (!cleanPostId || !/^[a-zA-Z0-9._-]+$/.test(cleanPostId)) return [];
+  try {
+    const linksCol = collection(db, 'posts', cleanPostId, 'links');
+    const snap = await getDocs(query(linksCol, orderBy('order', 'asc')));
+    const items: CmsImportantLinkEntry[] = [];
+    snap.forEach((docSnap) => {
+      const d = docSnap.data() as Record<string, unknown>;
+      const url = typeof d.url === 'string' ? d.url.trim() : '';
+      if (!isSafeHttpUrl(url)) return;
+      const origin = d.origin === 'manual' ? 'manual' : 'ai';
+      const label = typeof d.label === 'string' && d.label.trim() ? d.label.trim() : 'Important Link';
+      const type = typeof d.type === 'string' && d.type.trim() ? d.type.trim() : 'Important Link';
+      const orderNum = typeof d.order === 'number' && Number.isFinite(d.order) ? Math.max(0, Math.floor(d.order)) : items.length;
+      items.push({
+        id: docSnap.id,
+        label,
+        type,
+        url,
+        origin,
+        isDirectPdf: Boolean(d.isDirectPdf ?? isPdfLinkEntry({ type, url })),
+        order: orderNum
+      });
+    });
+    return items.sort((a, b) => a.order - b.order);
+  } catch (err) {
+    // Public viewers on legacy or restricted posts should degrade gracefully to scalar fields
+    console.warn(`[fetchPostLinks] skipped for posts/${cleanPostId}:`, err instanceof Error ? err.message : err);
+    return [];
+  }
+}
+
+/**
+ * Synchronizes /posts/{postId}/links/{linkId} for any number of links (1, 15, 50, 500+).
+ * - Chunks Firestore writeBatch operations (max 400 per batch).
+ * - Creates only new docs, updates only changed docs (preserving immutable createdBy & createdAt).
+ * - Deletes only removed link IDs; untouched entries are never overwritten.
+ */
+export async function syncPostLinksSubcollection(
+  postId: string,
+  entries: CmsImportantLinkEntry[]
+): Promise<void> {
+  const cleanPostId = (postId || '').trim();
+  if (!cleanPostId || !/^[a-zA-Z0-9._-]+$/.test(cleanPostId)) {
+    throw new Error('अमान्य पोस्ट ID — लिंक सेव नहीं किए जा सके।');
+  }
+  if (typeof auth.authStateReady === 'function') {
+    await auth.authStateReady();
+  }
+  const user = auth.currentUser;
+  if (!user) {
+    throw new Error('लिंक सेव करने के लिए Master Admin लॉगिन आवश्यक है।');
+  }
+
+  const linksCol = collection(db, 'posts', cleanPostId, 'links');
+  let existingMap = new Map<string, Record<string, unknown>>();
+  try {
+    const existingSnap = await getDocs(linksCol);
+    existingSnap.forEach((docSnap) => {
+      existingMap.set(docSnap.id, docSnap.data() as Record<string, unknown>);
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, `posts/${cleanPostId}/links`);
+  }
+
+  // Normalize entries & ensure unique valid Firestore doc IDs
+  const seenIds = new Set<string>();
+  const normalized: CmsImportantLinkEntry[] = [];
+  for (let i = 0; i < entries.length; i++) {
+    const item = entries[i];
+    const cleanUrl = (item?.url || '').trim().slice(0, 1000);
+    if (!isSafeHttpUrl(cleanUrl) || /\s/.test(cleanUrl)) continue;
+    let docId = (item?.id || '').trim().replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 120);
+    if (!docId || seenIds.has(docId)) {
+      docId = generateSafeLinkId(item?.origin === 'manual' ? 'man' : 'ai');
+    }
+    seenIds.add(docId);
+    const cleanType = (item?.type || '').trim().slice(0, 120) || 'Important Link';
+    const cleanLabel = (item?.label || '').trim().slice(0, 240) || cleanType;
+    normalized.push({
+      id: docId,
+      label: cleanLabel,
+      type: cleanType,
+      url: cleanUrl,
+      origin: item?.origin === 'manual' ? 'manual' : 'ai',
+      isDirectPdf: Boolean(item?.isDirectPdf ?? isPdfLinkEntry({ type: cleanType, url: cleanUrl })),
+      order: normalized.length
+    });
+  }
+
+  type PendingOp =
+    | { kind: 'set'; id: string; data: Record<string, unknown> }
+    | { kind: 'update'; id: string; data: Record<string, unknown> }
+    | { kind: 'delete'; id: string };
+
+  const ops: PendingOp[] = [];
+  const nextIds = new Set<string>();
+
+  for (const item of normalized) {
+    nextIds.add(item.id);
+    const existing = existingMap.get(item.id);
+    if (!existing) {
+      ops.push({
+        kind: 'set',
+        id: item.id,
+        data: {
+          id: item.id,
+          label: item.label,
+          type: item.type,
+          url: item.url,
+          origin: item.origin,
+          isDirectPdf: Boolean(item.isDirectPdf),
+          order: item.order,
+          createdBy: user.uid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp()
+        }
+      });
+    } else {
+      const changed =
+        existing.label !== item.label ||
+        existing.type !== item.type ||
+        existing.url !== item.url ||
+        existing.origin !== item.origin ||
+        Boolean(existing.isDirectPdf) !== Boolean(item.isDirectPdf) ||
+        existing.order !== item.order;
+      if (changed) {
+        ops.push({
+          kind: 'update',
+          id: item.id,
+          data: {
+            id: item.id,
+            label: item.label,
+            type: item.type,
+            url: item.url,
+            origin: item.origin,
+            isDirectPdf: Boolean(item.isDirectPdf),
+            order: item.order,
+            updatedAt: serverTimestamp()
+          }
+        });
+      }
+    }
+  }
+
+  for (const oldId of existingMap.keys()) {
+    if (!nextIds.has(oldId)) {
+      ops.push({ kind: 'delete', id: oldId });
+    }
+  }
+
+  if (ops.length === 0) return;
+
+  const CHUNK_SIZE = 400;
+  try {
+    for (let i = 0; i < ops.length; i += CHUNK_SIZE) {
+      const slice = ops.slice(i, i + CHUNK_SIZE);
+      const batch = writeBatch(db);
+      for (const op of slice) {
+        const ref = doc(db, 'posts', cleanPostId, 'links', op.id);
+        if (op.kind === 'set') batch.set(ref, op.data);
+        else if (op.kind === 'update') batch.update(ref, op.data);
+        else batch.delete(ref);
+      }
+      await batch.commit();
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `posts/${cleanPostId}/links`);
   }
 }
 

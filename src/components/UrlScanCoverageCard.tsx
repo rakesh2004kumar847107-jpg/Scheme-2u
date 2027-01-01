@@ -18,12 +18,21 @@ import {
 import type {
   AutoSourceScanReport,
   AutoSourceCoverageItem,
-  AutoExtractionStatus
+  AutoExtractionStatus,
+  AutoFourStagePipelineStatus,
+  AutoArticleCoverageReport,
+  AutoMissingInfoCategorized
 } from '../services/autoPublishService';
 
 interface UrlScanCoverageCardProps {
   scanReport?: AutoSourceScanReport;
   coverageItems?: AutoSourceCoverageItem[];
+  fourStageStatus?: AutoFourStagePipelineStatus;
+  articleCoverageReport?: AutoArticleCoverageReport;
+  missingCategorized?: AutoMissingInfoCategorized;
+  chunksProcessed?: number;
+  chunksSentToAi?: number;
+  promptTruncated?: boolean;
   onRescan?: () => void;
   isRescanning?: boolean;
   defaultShowAll?: boolean;
@@ -93,13 +102,20 @@ function getStatusHindiExplain(status: AutoExtractionStatus): string {
 export const UrlScanCoverageCard: React.FC<UrlScanCoverageCardProps> = ({
   scanReport,
   coverageItems = [],
+  fourStageStatus,
+  articleCoverageReport,
+  missingCategorized,
+  chunksProcessed,
+  chunksSentToAi,
+  promptTruncated,
   onRescan,
   isRescanning = false,
   defaultShowAll = false
 }) => {
   const [showAllChecked, setShowAllChecked] = useState(defaultShowAll);
+  const [showFactLedger, setShowFactLedger] = useState(false);
 
-  if (!scanReport && coverageItems.length === 0) return null;
+  if (!scanReport && coverageItems.length === 0 && !fourStageStatus) return null;
 
   const scanStatus = scanReport?.scanStatus || 'PARTIAL';
   const sectionsTotal =
@@ -265,6 +281,133 @@ export const UrlScanCoverageCard: React.FC<UrlScanCoverageCardProps> = ({
         )}
       </div>
 
+      {/* 5 SEPARATE HONEST PIPELINE STATUSES (No misleading single blended percentage) */}
+      {fourStageStatus && (
+        <div
+          className={`grid grid-cols-1 sm:grid-cols-2 ${fourStageStatus.finalQualityStatus ? 'lg:grid-cols-5' : 'lg:grid-cols-4'} gap-2`}
+          data-testid="five-stage-status-grid"
+        >
+          {/* 1. Page Fetch Coverage */}
+          <div className={`p-2.5 rounded-lg border bg-white space-y-1 ${
+            fourStageStatus.pageFetchStatus.status === 'OPENED'
+              ? 'border-emerald-300'
+              : fourStageStatus.pageFetchStatus.status === 'BLOCKED'
+              ? 'border-amber-300'
+              : 'border-red-300'
+          }`}>
+            <div className="flex items-center justify-between gap-1">
+              <span className="text-[10px] font-extrabold text-slate-500 uppercase">1. Page Fetch</span>
+              <span className={`px-1.5 py-0.5 rounded text-[9px] font-extrabold ${
+                fourStageStatus.pageFetchStatus.status === 'OPENED'
+                  ? 'bg-emerald-100 text-emerald-900'
+                  : fourStageStatus.pageFetchStatus.status === 'BLOCKED'
+                  ? 'bg-amber-100 text-amber-900'
+                  : 'bg-red-100 text-red-900'
+              }`}>
+                {fourStageStatus.pageFetchStatus.status}
+              </span>
+            </div>
+            <p className="font-extrabold text-slate-900 text-xs">{fourStageStatus.pageFetchStatus.labelHi}</p>
+            <p className="text-[10px] text-slate-600 leading-snug">{fourStageStatus.pageFetchStatus.detailHi}</p>
+          </div>
+
+          {/* 2. Content Extraction Coverage */}
+          <div className={`p-2.5 rounded-lg border bg-white space-y-1 ${
+            fourStageStatus.contentExtractionStatus.status === 'COMPLETE'
+              ? 'border-emerald-300'
+              : fourStageStatus.contentExtractionStatus.status === 'PARTIAL'
+              ? 'border-amber-300'
+              : 'border-red-300'
+          }`}>
+            <div className="flex items-center justify-between gap-1">
+              <span className="text-[10px] font-extrabold text-slate-500 uppercase">2. Source Extract</span>
+              <span className="font-extrabold text-xs text-slate-900">
+                {fourStageStatus.contentExtractionStatus.percent}%
+              </span>
+            </div>
+            <p className="font-extrabold text-slate-900 text-xs">{fourStageStatus.contentExtractionStatus.labelHi}</p>
+            <p className="text-[10px] text-slate-600 leading-snug">
+              {fourStageStatus.contentExtractionStatus.detailHi}
+            </p>
+            {promptTruncated && (
+              <p className="text-[10px] font-bold text-red-700">
+                चेतावनी: कुछ chunks AI आकार सीमा के कारण छोड़े गए।
+              </p>
+            )}
+          </div>
+
+          {/* 3. Important Facts Extraction */}
+          <div className={`p-2.5 rounded-lg border bg-white space-y-1 ${
+            fourStageStatus.factExtractionStatus.status === 'COMPLETE'
+              ? 'border-emerald-300'
+              : fourStageStatus.factExtractionStatus.status === 'NONE'
+              ? 'border-slate-300'
+              : 'border-amber-300'
+          }`}>
+            <div className="flex items-center justify-between gap-1">
+              <span className="text-[10px] font-extrabold text-slate-500 uppercase">3. Facts Found</span>
+              <span className="font-extrabold text-xs text-slate-900">
+                {fourStageStatus.factExtractionStatus.totalFacts} facts
+              </span>
+            </div>
+            <p className="font-extrabold text-slate-900 text-xs">{fourStageStatus.factExtractionStatus.labelHi}</p>
+            <p className="text-[10px] text-slate-600 leading-snug">{fourStageStatus.factExtractionStatus.detailHi}</p>
+          </div>
+
+          {/* 4. Article Content Coverage */}
+          <div className={`p-2.5 rounded-lg border bg-white space-y-1 ${
+            fourStageStatus.articleCoverageStatus.status === 'COMPLETE'
+              ? 'border-emerald-300'
+              : fourStageStatus.articleCoverageStatus.status === 'PARTIAL'
+              ? 'border-amber-300'
+              : 'border-red-300'
+          }`}>
+            <div className="flex items-center justify-between gap-1">
+              <span className="text-[10px] font-extrabold text-slate-500 uppercase">4. Article Cover</span>
+              <span className="font-extrabold text-xs text-slate-900">
+                {fourStageStatus.articleCoverageStatus.percent}%
+              </span>
+            </div>
+            <p className="font-extrabold text-slate-900 text-xs">{fourStageStatus.articleCoverageStatus.labelHi}</p>
+            <p className="text-[10px] text-slate-600 leading-snug">{fourStageStatus.articleCoverageStatus.detailHi}</p>
+          </div>
+
+          {/* 5. Final Quality Status */}
+          {fourStageStatus.finalQualityStatus && (
+            <div className={`p-2.5 rounded-lg border bg-white space-y-1 ${
+              fourStageStatus.finalQualityStatus.status === 'READY_FOR_REVIEW'
+                ? 'border-emerald-300'
+                : fourStageStatus.finalQualityStatus.status === 'NEEDS_REVIEW'
+                ? 'border-amber-300'
+                : 'border-red-300'
+            }`}>
+              <div className="flex items-center justify-between gap-1">
+                <span className="text-[10px] font-extrabold text-slate-500 uppercase">5. Final Quality</span>
+                <span className={`px-1.5 py-0.5 rounded text-[9px] font-extrabold ${
+                  fourStageStatus.finalQualityStatus.status === 'READY_FOR_REVIEW'
+                    ? 'bg-emerald-100 text-emerald-900'
+                    : fourStageStatus.finalQualityStatus.status === 'NEEDS_REVIEW'
+                    ? 'bg-amber-100 text-amber-900'
+                    : 'bg-red-100 text-red-900'
+                }`}>
+                  {fourStageStatus.finalQualityStatus.status === 'READY_FOR_REVIEW'
+                    ? 'READY'
+                    : fourStageStatus.finalQualityStatus.status === 'NEEDS_REVIEW'
+                    ? 'REVIEW'
+                    : 'FIX'}
+                </span>
+              </div>
+              <p className="font-extrabold text-slate-900 text-xs">
+                {fourStageStatus.finalQualityStatus.labelHi}
+              </p>
+              <p className="text-[10px] text-slate-600 leading-snug">
+                {fourStageStatus.finalQualityStatus.detailHi}
+              </p>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Real Progress Bar */}
       <div className="space-y-1">
         <div className="w-full h-2.5 rounded-full bg-white/90 border border-slate-200 overflow-hidden">
@@ -282,6 +425,14 @@ export const UrlScanCoverageCard: React.FC<UrlScanCoverageCardProps> = ({
           <span>
             Page Opened: <strong>{scanReport?.pageOpened ? 'YES' : 'NO'}</strong> · Chars Read:{' '}
             <strong>{(scanReport?.extractedChars || 0).toLocaleString('en-IN')}</strong>
+            {typeof chunksProcessed === 'number' && chunksProcessed > 0 && (
+              <>
+                {' '}· Chunks Sent to AI:{' '}
+                <strong>
+                  {typeof chunksSentToAi === 'number' ? chunksSentToAi : chunksProcessed}/{chunksProcessed}
+                </strong>
+              </>
+            )}
           </span>
           {enrichedItems.length > 0 && (
             <span>
@@ -426,8 +577,126 @@ export const UrlScanCoverageCard: React.FC<UrlScanCoverageCardProps> = ({
         </div>
       )}
 
+      {/* A / B / C Categorized Missing Information Report */}
+      {missingCategorized &&
+        (missingCategorized.missingInArticle.length > 0 ||
+          missingCategorized.scannerUnread.length > 0 ||
+          missingCategorized.notInSource.length > 0) && (
+          <div className="p-3 rounded-lg bg-white border border-slate-300 space-y-2.5" data-testid="missing-abc-report">
+            <h5 className="font-extrabold text-xs text-slate-900 uppercase tracking-wide flex items-center gap-1.5">
+              <Info className="w-4 h-4 text-[#0B235B] shrink-0" />
+              Missing Information Report (A / B / C वर्गीकरण)
+            </h5>
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-2">
+              {/* Bucket A: Source में मौजूद, Article में छूट गई */}
+              <div className="p-2.5 rounded-lg border border-red-200 bg-red-50/60 space-y-1.5">
+                <p className="text-[11px] font-extrabold text-red-900">
+                  A. Article में छूटी ({missingCategorized.missingInArticle.length})
+                </p>
+                <p className="text-[10px] text-red-800">Source में मौजूद थी लेकिन लेख में छूट गई</p>
+                {missingCategorized.missingInArticle.length === 0 ? (
+                  <p className="text-[10px] text-emerald-800 font-bold">कोई मुख्य जानकारी छूटी नहीं।</p>
+                ) : (
+                  <ul className="space-y-1 text-[10px] text-red-950 list-disc pl-3.5">
+                    {missingCategorized.missingInArticle.slice(0, 10).map((it, i) => (
+                      <li key={i}>
+                        <strong>{it.labelHi}</strong> — {it.reasonHi}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+
+              {/* Bucket B: Source में थी, Scanner पढ़ नहीं पाया */}
+              <div className="p-2.5 rounded-lg border border-amber-200 bg-amber-50/60 space-y-1.5">
+                <p className="text-[11px] font-extrabold text-amber-900">
+                  B. Scanner नहीं पढ़ पाया ({missingCategorized.scannerUnread.length})
+                </p>
+                <p className="text-[10px] text-amber-800">तकनीकी सीमा, PDF/JS गेट या अधूरा स्कैन</p>
+                {missingCategorized.scannerUnread.length === 0 ? (
+                  <p className="text-[10px] text-emerald-800 font-bold">Scanner ने पूरा पेज सफलतापूर्वक पढ़ा।</p>
+                ) : (
+                  <ul className="space-y-1 text-[10px] text-amber-950 list-disc pl-3.5">
+                    {missingCategorized.scannerUnread.slice(0, 10).map((it, i) => (
+                      <li key={i}>
+                        <strong>{it.labelHi}</strong> — {it.reasonHi}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+
+              {/* Bucket C: Source में उपलब्ध ही नहीं */}
+              <div className="p-2.5 rounded-lg border border-slate-200 bg-slate-50 space-y-1.5">
+                <p className="text-[11px] font-extrabold text-slate-800">
+                  C. Source में उपलब्ध नहीं ({missingCategorized.notInSource.length})
+                </p>
+                <p className="text-[10px] text-slate-600">AI ने अनुमान से नहीं जोड़ा</p>
+                {missingCategorized.notInSource.length === 0 ? (
+                  <p className="text-[10px] text-slate-600 font-semibold">सभी प्रासंगिक सेक्शन Source में मिले।</p>
+                ) : (
+                  <ul className="space-y-1 text-[10px] text-slate-800 list-disc pl-3.5">
+                    {missingCategorized.notInSource.slice(0, 10).map((it, i) => (
+                      <li key={i}>
+                        <strong>{it.labelHi}</strong>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+      {/* Fact-by-Fact Verification Ledger */}
+      {articleCoverageReport && articleCoverageReport.entries.length > 0 && (
+        <div className="space-y-1.5">
+          <button
+            type="button"
+            onClick={() => setShowFactLedger((prev) => !prev)}
+            className="inline-flex items-center gap-1.5 text-[11px] font-extrabold text-[#0B235B] hover:underline cursor-pointer"
+          >
+            {showFactLedger ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+            {showFactLedger
+              ? 'Fact-by-Fact सत्यापन सूची छिपाएँ'
+              : `Fact-by-Fact सत्यापन देखें (शामिल: ${articleCoverageReport.includedFacts}/${articleCoverageReport.totalFacts}, आंशिक: ${articleCoverageReport.partiallyIncludedFacts}, छूटे: ${articleCoverageReport.missingFacts})`}
+          </button>
+          {showFactLedger && (
+            <div className="rounded-lg border border-slate-200 bg-white divide-y divide-slate-100 max-h-64 overflow-y-auto">
+              {articleCoverageReport.entries.map((fe, idx) => (
+                <div key={idx} className="p-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                  <div className="min-w-0 flex-1">
+                    <span className="font-bold text-slate-900">{fe.labelHi}:</span>{' '}
+                    <span className="text-slate-700 break-words">{fe.value}</span>
+                  </div>
+                  <span
+                    className={`px-1.5 py-0.5 rounded text-[10px] font-extrabold whitespace-nowrap border ${
+                      fe.status === 'included'
+                        ? 'bg-emerald-100 text-emerald-900 border-emerald-300'
+                        : fe.status === 'partial'
+                        ? 'bg-amber-100 text-amber-900 border-amber-300'
+                        : fe.status === 'missing'
+                        ? 'bg-red-100 text-red-900 border-red-300'
+                        : 'bg-slate-100 text-slate-700 border-slate-300'
+                    }`}
+                  >
+                    {fe.status === 'included'
+                      ? 'Included'
+                      : fe.status === 'partial'
+                      ? 'Partial'
+                      : fe.status === 'missing'
+                      ? 'Missing'
+                      : 'Unverified'}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* MISSING / NOT EXTRACTED INFORMATION Report */}
-      {attentionItems.length > 0 && (
+      {!missingCategorized && attentionItems.length > 0 && (
         <div className="p-3 rounded-lg bg-white border border-red-200 space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h5 className="font-extrabold text-xs text-red-900 uppercase tracking-wide flex items-center gap-1.5">

@@ -134,6 +134,24 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["action", "entityType", "summary", "actorUid", "createdAt"]
+    },
+    "PostLink": {
+      "title": "PostLink",
+      "description": "An individual Important Link entry stored in /posts/{postId}/links/{linkId} supporting unlimited PDF, Apply, Official Website, and custom links per post.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Unique link document ID" },
+        "label": { "type": "string", "description": "Free-text link display name", "maxLength": 240 },
+        "type": { "type": "string", "description": "Free-text custom or standard link type", "maxLength": 120 },
+        "url": { "type": "string", "description": "Valid http/https destination URL", "maxLength": 1000 },
+        "origin": { "type": "string", "enum": ["ai", "manual"] },
+        "isDirectPdf": { "type": "boolean" },
+        "order": { "type": "integer" },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "label", "type", "url", "origin", "order", "createdBy", "createdAt", "updatedAt"]
     }
   },
   "auth": {
@@ -155,6 +173,10 @@
     "/activityLogs/{logId}": {
       "schema": { "$ref": "#/entities/ActivityLog" },
       "description": "Immutable admin activity audit logs."
+    },
+    "/posts/{postId}/links/{linkId}": {
+      "schema": { "$ref": "#/entities/PostLink" },
+      "description": "Unlimited independent Important Link entries for a post (multiple PDFs, Apply Online, Official Websites, and custom types). Public reads only if parent post is verified and published; Master Admin has full CRUD."
     },
     "/test/{docId}": {
       "schema": { "type": "object" },

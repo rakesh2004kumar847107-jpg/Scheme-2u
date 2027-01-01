@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   Save,
   Eye,
@@ -24,10 +24,13 @@ import {
 } from 'lucide-react';
 import {
   CmsPost,
+  CmsImportantLinkEntry,
   CmsVerificationStatus,
   PublicationStatus,
   StateScope,
   PostFaqItem,
+  buildInitialLinkEntriesFromPost,
+  deriveLegacyLinkFields,
   isSafeHttpUrl,
   normalizeYouTubeUrl,
   getSafeYouTubeEmbedUrl,
@@ -39,6 +42,8 @@ import {
   createCmsPost,
   updateCmsPost,
   deleteCmsPost,
+  fetchPostLinks,
+  syncPostLinksSubcollection,
   getSafeFirestoreErrorMessage
 } from '../services/firestoreService';
 import { FreeImageManager } from './FreeImageManager';
@@ -200,10 +205,30 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
   const [officialApplicationUrl, setOfficialApplicationUrl] = useState(existingPost?.officialApplicationUrl || '');
   const [officialWebsiteUrl, setOfficialWebsiteUrl] = useState(existingPost?.officialWebsiteUrl || '');
   const [officialPdfUrl, setOfficialPdfUrl] = useState(existingPost?.officialPdfUrl || '');
+  const [linkEntries, setLinkEntries] = useState<CmsImportantLinkEntry[]>(() =>
+    buildInitialLinkEntriesFromPost(existingPost)
+  );
   const [linksManuallyEdited, setLinksManuallyEdited] = useState(false);
   const [linkTypes, setLinkTypes] = useState<ImportantLinksTypes>({});
   const [officialSourceName, setOfficialSourceName] = useState(existingPost?.officialSourceName || '');
   const [officialSourceUrl, setOfficialSourceUrl] = useState(existingPost?.officialSourceUrl || '');
+
+  useEffect(() => {
+    let active = true;
+    const postId = existingPost?.id;
+    if (!postId) return;
+    fetchPostLinks(postId).then((loaded) => {
+      if (!active) return;
+      if (loaded.length > 0) {
+        setLinkEntries(loaded);
+      } else {
+        setLinkEntries(buildInitialLinkEntriesFromPost(existingPost));
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [existingPost?.id]);
   const [lastVerifiedDate, setLastVerifiedDate] = useState(existingPost?.lastVerifiedDate || today);
   const [verificationStatus, setVerificationStatus] = useState<CmsVerificationStatus>(
     existingPost?.verificationStatus || 'unverified'
@@ -511,10 +536,14 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
 
     setIsSaving(true);
     try {
+      let savedPostId = existingPost?.id || '';
       if (existingPost?.id) {
         await updateCmsPost(existingPost.id, payload, existingPost);
       } else {
-        await createCmsPost(payload);
+        savedPostId = await createCmsPost(payload);
+      }
+      if (savedPostId) {
+        await syncPostLinksSubcollection(savedPostId, linkEntries);
       }
       onSaved(targetStatus);
     } catch (err) {
@@ -1355,6 +1384,15 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
           </div>
           <div className="md:col-span-2">
             <ImportantLinksEditor
+              entries={linkEntries}
+              onChangeEntries={(nextEntries) => {
+                setLinksManuallyEdited(true);
+                setLinkEntries(nextEntries);
+                const derived = deriveLegacyLinkFields(nextEntries);
+                setOfficialWebsiteUrl(derived.officialWebsiteUrl);
+                setOfficialApplicationUrl(derived.officialApplicationUrl);
+                setOfficialPdfUrl(derived.officialPdfUrl);
+              }}
               values={{
                 officialWebsiteUrl,
                 officialApplicationUrl,
@@ -1376,7 +1414,7 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
                 setOfficialPdfUrl(nextValues.officialPdfUrl);
               }}
               compact
-              headingHi="Important Links (Edit / Delete / Add)"
+              headingHi="Unlimited Important Links (Add / Edit / Delete)"
             />
           </div>
           <div className="md:col-span-2">
@@ -1809,9 +1847,9 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
                     officialApplicationLabel: profile.fields.officialApplicationUrl.labelHi || profile.fields.officialApplicationUrl.labelEn,
                     officialPdfUrl,
                     officialPdfLabel: profile.fields.officialPdfUrl.labelHi || profile.fields.officialPdfUrl.labelEn,
+                    customLinks: linkEntries.length > 0 ? linkEntries : undefined,
                     topicTitle: titleHi || titleEn,
-                    isHindi: true,
-                    maxLinks: 3
+                    isHindi: true
                   });
                   if (previewLinks.links.length === 0) return null;
                   return (
@@ -1822,7 +1860,14 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
                       <div className="divide-y divide-[#E2E8F0]">
                         {previewLinks.links.map((lnk) => (
                           <div key={lnk.key} className="p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
-                            <span className="font-bold text-black break-words">{lnk.label}</span>
+                            <span className="font-bold text-black flex flex-wrap items-center gap-2 break-words">
+                              <span>{lnk.label}</span>
+                              {lnk.linkType && (
+                                <span className={`px-1.5 py-0.5 rounded text-[10px] font-extrabold shrink-0 ${lnk.isPdf ? 'bg-red-100 text-red-800' : 'bg-blue-50 text-[#0B235B] border border-blue-200'}`}>
+                                  {lnk.linkType}
+                                </span>
+                              )}
+                            </span>
                             <a
                               href={lnk.url}
                               target="_blank"

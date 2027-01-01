@@ -26,7 +26,13 @@ import {
   Download
 } from 'lucide-react';
 import type { CategoryType } from '../types';
-import type { CmsPost } from '../types/cms';
+import {
+  type CmsPost,
+  type CmsImportantLinkEntry,
+  buildInitialLinkEntriesFromPost,
+  deriveLegacyLinkFields,
+  mergeAiAndManualLinks
+} from '../types/cms';
 import {
   RichMarkdownArticle,
   buildCleanImportantLinks,
@@ -37,11 +43,16 @@ import {
   stripMissingConfirmationLines
 } from '../utils/postStructure';
 import {
+  sanitizeArticleMarkdown,
+  extractOfficialUrlsFromText
+} from '../utils/articleSanitizer';
+import {
   compositeScheme2uBanner,
   ORIGINAL_PRESENTER_PHOTO_URL,
   type BannerCompositeOutput
 } from '../utils/bannerCompositor';
 import {
+  requestUrlSourceScan,
   requestAutoArticleFromUrl,
   checkDuplicateInFirestore,
   normalizeUrlForDuplicate,
@@ -50,6 +61,7 @@ import {
   publishAutoDraftNow,
   makeUniqueArticleId,
   type AutoPublishGeneratedArticle,
+  type AutoUrlSourceScanSummary,
   type DuplicateCheckResult,
   type UploadedBannerResult,
   type PublishNowResult
@@ -62,6 +74,9 @@ import {
   type ImportantLinksTypes
 } from './ImportantLinksEditor';
 import { UrlScanCoverageCard } from './UrlScanCoverageCard';
+import { PreGenScanPreviewCard } from './PreGenScanPreviewCard';
+import { FinalQualityAuditCard } from './FinalQualityAuditCard';
+import { ResearchEditorReportCard } from './ResearchEditorReportCard';
 import {
   Scheme2uPresenterBanner,
   SCHEME2U_DESIGN
@@ -147,6 +162,8 @@ export const OneClickAutoPublish: React.FC<OneClickAutoPublishProps> = ({
   const [aiHealth, setAiHealth] = useState<AiEngineHealth | null>(null);
   const [checkingHealth, setCheckingHealth] = useState(true);
 
+  const [isScanningUrl, setIsScanningUrl] = useState(false);
+  const [scanSummary, setScanSummary] = useState<AutoUrlSourceScanSummary | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
   const [isRegeneratingBanner, setIsRegeneratingBanner] = useState(false);
   const [isSavingDraft, setIsSavingDraft] = useState(false);
@@ -175,11 +192,13 @@ export const OneClickAutoPublish: React.FC<OneClickAutoPublishProps> = ({
   // Cost & inline review controls
   const [forceRefresh, setForceRefresh] = useState(false);
   const [showInlineEditor, setShowInlineEditor] = useState(false);
+  const [linkEntries, setLinkEntries] = useState<CmsImportantLinkEntry[]>([]);
   const [linkLabels, setLinkLabels] = useState<ImportantLinksLabels>({});
   const [linkTypes, setLinkTypes] = useState<ImportantLinksTypes>({});
   const [linksManuallyEdited, setLinksManuallyEdited] = useState(false);
   const [isSavingLinks, setIsSavingLinks] = useState(false);
   const [showLinksEditorInPreview, setShowLinksEditorInPreview] = useState(true);
+  const [showArticleEditorInPreview, setShowArticleEditorInPreview] = useState(false);
 
   // Resumable sequential Batch URL Queue (200–500 post ready)
   const [batchOpen, setBatchOpen] = useState(false);
@@ -234,11 +253,38 @@ export const OneClickAutoPublish: React.FC<OneClickAutoPublishProps> = ({
     setStatusNotice(null);
     setSteps(INITIAL_STEPS);
     setPreviewTab('article');
+    setLinkEntries([]);
     setLinkLabels({});
     setLinkTypes({});
     setLinksManuallyEdited(false);
     setIsSavingLinks(false);
     setShowLinksEditorInPreview(true);
+    setScanSummary(null);
+  };
+
+  const handleScanUrlOnly = async () => {
+    const trimmedUrl = articleUrl.trim();
+    if (!trimmedUrl || !/^https?:\/\/[^\s]+$/i.test(trimmedUrl)) {
+      setErrorMsg('कृपया एक मान्य URL दर्ज करें जो https:// या http:// से शुरू हो।');
+      return;
+    }
+    setErrorMsg(null);
+    setStatusNotice(null);
+    setScanSummary(null);
+    setIsScanningUrl(true);
+    try {
+      const summary = await requestUrlSourceScan(trimmedUrl);
+      setScanSummary(summary);
+      setStatusNotice(
+        `URL स्कैन पूरा (${summary.scanReport.coveragePercent ?? 0}%) — ${summary.chunksProcessed} Chunks, ${summary.pdfsReadCount}/${summary.pdfsFoundCount} PDF पढ़े गए। अब जाँचकर "Generate Scheme 2U Post" दबाएँ।`
+      );
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'URL स्कैन विफल हुआ। कृपया URL जाँचकर पुनः प्रयास करें।'
+      );
+    } finally {
+      setIsScanningUrl(false);
+    }
   };
 
   const runGenerateArticle = async (forceRefreshOverride?: boolean) => {
@@ -248,23 +294,43 @@ export const OneClickAutoPublish: React.FC<OneClickAutoPublishProps> = ({
       return;
     }
 
+    // Capture active Step 1 Scan ID BEFORE resetWorkflow clears scanSummary so Generate
+    // reuses the exact scanned source bundle instead of re-fetching different/incomplete data!
+    const activeScanId =
+      !(forceRefreshOverride ?? forceRefresh) && scanSummary?.scanId
+        ? scanSummary.scanId
+        : undefined;
+
+    // Preserve Admin manual links only when re-scanning the SAME URL; start clean for a brand-new URL
+    const prevManualEntries = forceRefreshOverride
+      ? linkEntries.filter((item) => item.origin === 'manual')
+      : [];
+    const prevArticleId = forceRefreshOverride ? articleId : '';
     resetWorkflow();
+    if (prevManualEntries.length > 0) {
+      setLinkEntries(prevManualEntries);
+      setLinksManuallyEdited(true);
+    }
+    if (prevArticleId) {
+      setArticleId(prevArticleId);
+    }
     setIsGenerating(true);
 
     try {
       // Steps 1–6 run securely on the server (SSRF-protected fetch + extraction + category detection + official cross-check + Gemini Hindi article + SEO/FAQs)
-      setStepState('analyze', 'active', 'URL पढ़ा जा रहा है...');
+      setStepState('analyze', 'active', activeScanId ? 'स्कैन किया गया डेटा पुनः उपयोग हो रहा है...' : 'URL पढ़ा जा रहा है...');
       setStepState('extract', 'active', 'पूरा उपलब्ध कंटेंट व लिंक निकाले जा रहे हैं...');
-      setStepState('category', 'active', 'विषय व मुख्य तथ्य पहचाने जा रहे हैं...');
-      setStepState('verify', 'active', 'आधिकारिक लिंक जाँचे जा रहे हैं...');
+      setStepState('category', 'active', 'AI Researcher विषय व 3-State तथ्य जाँच रहा है...');
+      setStepState('verify', 'active', 'आधिकारिक लिंक व PDF जाँचे जा रहे हैं...');
       setStepState('article', 'active', 'मूल हिंदी लेख तैयार हो रहा है...');
-      setStepState('seo', 'active', 'SEO और FAQs बनाए जा रहे हैं...');
+      setStepState('seo', 'active', 'Professional Editor, SEO और FAQs जाँचे जा रहे हैं...');
 
       const generated = await requestAutoArticleFromUrl({
         articleUrl: trimmedUrl,
         preferredCategory: preferredCategory || undefined,
         extraNotes: extraNotes.trim() || undefined,
-        forceRefresh: forceRefreshOverride ?? forceRefresh
+        forceRefresh: forceRefreshOverride ?? forceRefresh,
+        scanId: activeScanId
       });
 
       const primaryCheck = generated.sourceChecks.find((c) => c.kind === 'primary_input');
@@ -312,11 +378,28 @@ export const OneClickAutoPublish: React.FC<OneClickAutoPublishProps> = ({
       );
 
       setArticle(generated);
+      // Merge newly discovered AI links with any existing Admin manual links (never overwrite/delete manual links!)
+      const incomingAiLinks =
+        Array.isArray(generated.importantLinks) && generated.importantLinks.length > 0
+          ? generated.importantLinks.map((l) => ({
+              label: l.label,
+              type: l.type,
+              url: l.url,
+              isDirectPdf: l.isDirectPdf
+            }))
+          : buildInitialLinkEntriesFromPost(generated).map((l) => ({
+              label: l.label,
+              type: l.type,
+              url: l.url,
+              isDirectPdf: l.isDirectPdf
+            }));
+      const mergedLinks = mergeAiAndManualLinks(prevManualEntries, incomingAiLinks);
+      setLinkEntries(mergedLinks);
       setBannerHeadlineEdit(generated.bannerHeadlineHi);
       setBannerSublineEdit(generated.bannerSublineHi);
       setBannerBadgeEdit(generated.bannerBadgeHi);
 
-      const newId = makeUniqueArticleId(generated.slug);
+      const newId = prevArticleId || makeUniqueArticleId(generated.slug);
       setArticleId(newId);
 
       // Step 4: Pixel-exact 1280×720 banner compositing using untouched original presenter photo
@@ -377,7 +460,8 @@ export const OneClickAutoPublish: React.FC<OneClickAutoPublishProps> = ({
       const savedPost = await saveAutoGeneratedDraft({
         articleId: newId,
         article: generated,
-        uploadedBanner: uploaded
+        uploadedBanner: uploaded,
+        linkEntries: mergedLinks
       });
       setDraftSaved(true);
       setStepState('draft', 'done', `Saved in Post Library (ID: ${newId})`);
@@ -469,7 +553,8 @@ export const OneClickAutoPublish: React.FC<OneClickAutoPublishProps> = ({
         const saved = await saveAutoGeneratedDraft({
           articleId,
           article,
-          uploadedBanner: resolved
+          uploadedBanner: resolved,
+          linkEntries
         });
         await onPostSavedOrPublished(saved);
       }
@@ -499,15 +584,18 @@ export const OneClickAutoPublish: React.FC<OneClickAutoPublishProps> = ({
     setStatusNotice(null);
     setIsSavingDraft(true);
     try {
+      const cleanBodyForSave = sanitizeArticleMarkdown(article.fullContentHi).cleaned;
       const saved = await saveAutoGeneratedDraft({
         articleId,
         article: {
           ...article,
+          fullContentHi: cleanBodyForSave,
           bannerHeadlineHi: bannerHeadlineEdit.trim() || article.bannerHeadlineHi,
           bannerSublineHi: bannerSublineEdit.trim() || article.bannerSublineHi,
           bannerBadgeHi: bannerBadgeEdit.trim() || article.bannerBadgeHi
         },
-        uploadedBanner
+        uploadedBanner,
+        linkEntries
       });
       setDraftSaved(true);
       setStatusNotice(`ड्राफ्ट Firestore में सुरक्षित रूप से सेव हो गया (ID: ${articleId})।`);
@@ -544,6 +632,7 @@ export const OneClickAutoPublish: React.FC<OneClickAutoPublishProps> = ({
 
     const workingArticle: AutoPublishGeneratedArticle = {
       ...article,
+      fullContentHi: sanitizeArticleMarkdown(article.fullContentHi).cleaned,
       bannerHeadlineHi: bannerHeadlineEdit.trim() || article.bannerHeadlineHi,
       bannerSublineHi: bannerSublineEdit.trim() || article.bannerSublineHi,
       bannerBadgeHi: bannerBadgeEdit.trim() || article.bannerBadgeHi
@@ -602,7 +691,8 @@ export const OneClickAutoPublish: React.FC<OneClickAutoPublishProps> = ({
         await saveAutoGeneratedDraft({
           articleId,
           article: workingArticle,
-          uploadedBanner
+          uploadedBanner,
+          linkEntries
         });
         setDraftSaved(true);
       }
@@ -610,7 +700,8 @@ export const OneClickAutoPublish: React.FC<OneClickAutoPublishProps> = ({
       const result = await publishAutoDraftNow({
         articleId,
         article: workingArticle,
-        uploadedBanner
+        uploadedBanner,
+        linkEntries
       });
       setPublishResult(result);
       setStatusNotice(
@@ -662,6 +753,22 @@ export const OneClickAutoPublish: React.FC<OneClickAutoPublishProps> = ({
     });
   };
 
+  const handleLinkEntriesChange = (nextEntries: CmsImportantLinkEntry[]) => {
+    setLinksManuallyEdited(true);
+    setLinkEntries(nextEntries);
+    const derived = deriveLegacyLinkFields(nextEntries);
+    setArticle((prev) =>
+      prev
+        ? {
+            ...prev,
+            officialWebsiteUrl: derived.officialWebsiteUrl,
+            officialApplicationUrl: derived.officialApplicationUrl,
+            officialPdfUrl: derived.officialPdfUrl
+          }
+        : prev
+    );
+  };
+
   const handleLinksChange = (
     nextValues: ImportantLinksValues,
     nextLabels?: ImportantLinksLabels,
@@ -676,9 +783,7 @@ export const OneClickAutoPublish: React.FC<OneClickAutoPublishProps> = ({
             ...prev,
             officialWebsiteUrl: nextValues.officialWebsiteUrl,
             officialApplicationUrl: nextValues.officialApplicationUrl,
-            officialPdfUrl: nextValues.officialPdfUrl,
-            // Keep preview/saved draft strictly tied to the Admin's 3 edited slots (never resurrect AI-scraped links)
-            importantLinks: undefined
+            officialPdfUrl: nextValues.officialPdfUrl
           }
         : prev
     );
@@ -687,10 +792,13 @@ export const OneClickAutoPublish: React.FC<OneClickAutoPublishProps> = ({
   const handleSaveLinksChanges = async (
     nextValues: ImportantLinksValues,
     nextLabels?: ImportantLinksLabels,
-    nextTypes?: ImportantLinksTypes
+    nextTypes?: ImportantLinksTypes,
+    nextEntries?: CmsImportantLinkEntry[]
   ) => {
     if (!article) return;
+    const entriesToSave = Array.isArray(nextEntries) ? nextEntries : linkEntries;
     setLinksManuallyEdited(true);
+    setLinkEntries(entriesToSave);
     if (nextLabels) setLinkLabels(nextLabels);
     if (nextTypes) setLinkTypes(nextTypes);
     const updatedArticle: AutoPublishGeneratedArticle = {
@@ -698,7 +806,6 @@ export const OneClickAutoPublish: React.FC<OneClickAutoPublishProps> = ({
       officialWebsiteUrl: nextValues.officialWebsiteUrl,
       officialApplicationUrl: nextValues.officialApplicationUrl,
       officialPdfUrl: nextValues.officialPdfUrl,
-      importantLinks: undefined,
       bannerHeadlineHi: bannerHeadlineEdit.trim() || article.bannerHeadlineHi,
       bannerSublineHi: bannerSublineEdit.trim() || article.bannerSublineHi,
       bannerBadgeHi: bannerBadgeEdit.trim() || article.bannerBadgeHi
@@ -711,11 +818,12 @@ export const OneClickAutoPublish: React.FC<OneClickAutoPublishProps> = ({
         const saved = await saveAutoGeneratedDraft({
           articleId,
           article: updatedArticle,
-          uploadedBanner
+          uploadedBanner,
+          linkEntries: entriesToSave
         });
         setDraftSaved(true);
         await onPostSavedOrPublished(saved);
-        setStatusNotice('Important Links सफलतापूर्वक ड्राफ्ट में सेव हो गए हैं।');
+        setStatusNotice(`सभी ${entriesToSave.length} Important Links सफलतापूर्वक ड्राफ्ट में सेव हो गए हैं।`);
       } finally {
         setIsSavingLinks(false);
       }
@@ -980,21 +1088,39 @@ export const OneClickAutoPublish: React.FC<OneClickAutoPublishProps> = ({
             <Globe className="w-4 h-4 text-[#0B235B]" />
             <span>Article or Official Notification URL</span>
           </label>
-          <div className="flex flex-col sm:flex-row gap-3">
+          <div className="flex flex-col sm:flex-row gap-2.5">
             <input
               id="auto-publish-url"
               type="url"
               required
-              disabled={isGenerating || isPublishing}
+              disabled={isGenerating || isPublishing || isScanningUrl}
               value={articleUrl}
               onChange={(e) => setArticleUrl(e.target.value)}
               placeholder="Paste Article URL Here (https://...)"
-              className="flex-1 px-4 py-3 rounded-xl bg-slate-50 border border-slate-300 focus:border-[#0B235B] focus:outline-none text-sm text-slate-900"
+              className="flex-1 px-4 py-3 rounded-xl bg-slate-50 border border-slate-300 focus:border-[#0B235B] focus:outline-none text-sm text-slate-900 min-w-0"
             />
             <button
+              type="button"
+              onClick={handleScanUrlOnly}
+              disabled={isScanningUrl || isGenerating || isPublishing}
+              className="inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-white hover:bg-slate-50 border-2 border-[#0B235B] text-[#0B235B] text-xs sm:text-sm font-extrabold cursor-pointer disabled:opacity-60 shrink-0"
+            >
+              {isScanningUrl ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>SCANNING...</span>
+                </>
+              ) : (
+                <>
+                  <RefreshCw className="w-4 h-4" />
+                  <span>1. SCAN URL</span>
+                </>
+              )}
+            </button>
+            <button
               type="submit"
-              disabled={isGenerating || isPublishing}
-              className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-[#0B235B] hover:bg-blue-800 text-white text-sm font-extrabold cursor-pointer disabled:opacity-60 shrink-0 shadow-xs"
+              disabled={isGenerating || isPublishing || isScanningUrl}
+              className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-[#0B235B] hover:bg-blue-800 text-white text-xs sm:text-sm font-extrabold cursor-pointer disabled:opacity-60 shrink-0 shadow-xs"
             >
               {isGenerating ? (
                 <>
@@ -1004,7 +1130,7 @@ export const OneClickAutoPublish: React.FC<OneClickAutoPublishProps> = ({
               ) : (
                 <>
                   <Zap className="w-4 h-4 text-yellow-300" />
-                  <span>GENERATE ARTICLE</span>
+                  <span>2. GENERATE POST</span>
                 </>
               )}
             </button>
@@ -1066,6 +1192,17 @@ export const OneClickAutoPublish: React.FC<OneClickAutoPublishProps> = ({
           </label>
         </div>
       </form>
+
+      {/* Step 1 Pre-Generation Source Scan Report (0 AI tokens) */}
+      {scanSummary && !article && (
+        <PreGenScanPreviewCard
+          scan={scanSummary}
+          isGenerating={isGenerating}
+          onGenerateFromScan={() => void runGenerateArticle(false)}
+          onRescan={() => void handleScanUrlOnly()}
+          onClose={() => setScanSummary(null)}
+        />
+      )}
 
       {/* Collapsible Batch URL Queue (Ready for 200–500 posts) */}
       <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs">
@@ -1641,8 +1778,30 @@ export const OneClickAutoPublish: React.FC<OneClickAutoPublishProps> = ({
                 <UrlScanCoverageCard
                   scanReport={scanReport}
                   coverageItems={coverageItems}
+                  fourStageStatus={article.fourStageStatus}
+                  articleCoverageReport={article.articleCoverageReport}
+                  missingCategorized={article.missingCategorized}
+                  chunksProcessed={article.chunksProcessed}
+                  chunksSentToAi={article.chunksSentToAi}
+                  promptTruncated={article.promptTruncated}
                   onRescan={handleRescanUrl}
                   isRescanning={isGenerating}
+                />
+
+                {/* AI Researcher + 3-State Fact Checker + Professional Editor Report */}
+                <ResearchEditorReportCard
+                  researchBrief={article.researchBrief}
+                  verifiedFactLedger={article.verifiedFactLedger}
+                  editorReport={article.editorReport}
+                  reusedScannedSession={article.reusedScannedSession}
+                />
+
+                {/* Phase 10: 9-Point Final Quality Check */}
+                <FinalQualityAuditCard
+                  audit={article.qualityAudit}
+                  brandingReport={article.brandingReport}
+                  conflicts={article.sourceConflicts}
+                  chunksProcessed={article.chunksProcessed}
                 />
 
                 {/* Hindi Proofreading & Grammar Report */}
@@ -1996,9 +2155,9 @@ export const OneClickAutoPublish: React.FC<OneClickAutoPublishProps> = ({
                     officialApplicationLabel: linkLabels.officialApplicationUrl,
                     officialPdfUrl: article.officialPdfUrl,
                     officialPdfLabel: linkLabels.officialPdfUrl,
+                    customLinks: linkEntries.length > 0 ? linkEntries : undefined,
                     topicTitle: article.titleHi || article.titleEn,
-                    isHindi: true,
-                    maxLinks: 3
+                    isHindi: true
                   });
                   const previewFaqs = (article.faqs || []).filter(
                     (f) => f.q?.trim() && f.a?.trim() && !isMissingConfirmationText(f.a)
@@ -2103,36 +2262,198 @@ export const OneClickAutoPublish: React.FC<OneClickAutoPublishProps> = ({
                         </div>
                       </div>
 
-                      {/* 5. Complete Detailed Article */}
-                      {cleanPreviewBody.trim() && (
-                        <div className="max-w-none text-black bg-white">
-                          <RichMarkdownArticle content={cleanPreviewBody} />
+                      {/* 5. Complete Detailed Article + Inline Live Editor */}
+                      <div className="space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2 pb-1 border-b border-slate-200">
+                          <span className="text-xs font-extrabold text-[#0B235B]">
+                            लेख सामग्री पूर्वावलोकन (Live Article Preview)
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setShowArticleEditorInPreview((v) => !v)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#0B235B] hover:bg-[#13327A] text-[#FACC15] text-[11px] font-bold cursor-pointer"
+                          >
+                            <Pencil className="w-3 h-3" />
+                            <span>
+                              {showArticleEditorInPreview
+                                ? 'Inline Editor बंद करें'
+                                : 'शीर्षक / लेख / टेबल / FAQ यहीं Edit करें'}
+                            </span>
+                          </button>
                         </div>
-                      )}
+
+                        {showArticleEditorInPreview && (
+                          <div className="p-3.5 rounded-xl bg-slate-50 border border-blue-200 space-y-3 text-xs">
+                            <div className="grid grid-cols-1 gap-2.5">
+                              <div>
+                                <label className="block font-extrabold text-[#0B235B] mb-1">
+                                  पोस्ट शीर्षक (Title Hindi)
+                                </label>
+                                <input
+                                  type="text"
+                                  value={article.titleHi}
+                                  onChange={(e) => updateArticleField('titleHi', e.target.value)}
+                                  className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-semibold"
+                                />
+                              </div>
+                              <div>
+                                <label className="block font-extrabold text-[#0B235B] mb-1">
+                                  संक्षिप्त परिचय (Short Summary Hindi)
+                                </label>
+                                <textarea
+                                  rows={2}
+                                  value={article.shortSummaryHi}
+                                  onChange={(e) => updateArticleField('shortSummaryHi', e.target.value)}
+                                  className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white"
+                                />
+                              </div>
+                              <div>
+                                <label className="block font-extrabold text-[#0B235B] mb-1">
+                                  पूरा लेख, Headings व Tables (Markdown — बदलाव नीचे तुरंत दिखेंगे)
+                                </label>
+                                <textarea
+                                  rows={12}
+                                  value={article.fullContentHi}
+                                  onChange={(e) => updateArticleField('fullContentHi', e.target.value)}
+                                  className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-mono text-[11px] leading-relaxed"
+                                />
+                              </div>
+                            </div>
+
+                            {/* Inline FAQ Editor */}
+                            <div className="space-y-2 pt-2 border-t border-slate-200">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="font-extrabold text-[#0B235B]">
+                                  FAQ संपादक ({(article.faqs || []).length})
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    updateArticleField('faqs', [
+                                      ...(article.faqs || []),
+                                      { q: '', a: '' }
+                                    ])
+                                  }
+                                  className="px-2.5 py-1 rounded bg-emerald-700 text-white text-[11px] font-bold cursor-pointer"
+                                >
+                                  + FAQ जोड़ें
+                                </button>
+                              </div>
+                              {(article.faqs || []).map((fq, fIdx) => (
+                                <div key={fIdx} className="p-2.5 rounded-lg bg-white border border-slate-200 space-y-1.5">
+                                  <div className="flex items-center gap-2">
+                                    <input
+                                      type="text"
+                                      placeholder={`प्रश्न ${fIdx + 1}`}
+                                      value={fq.q}
+                                      onChange={(e) => {
+                                        const next = [...(article.faqs || [])];
+                                        next[fIdx] = { ...next[fIdx], q: e.target.value };
+                                        updateArticleField('faqs', next);
+                                      }}
+                                      className="flex-1 px-2.5 py-1.5 rounded border border-slate-300 font-semibold"
+                                    />
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        const next = (article.faqs || []).filter((_, i) => i !== fIdx);
+                                        updateArticleField('faqs', next);
+                                      }}
+                                      className="px-2 py-1 rounded bg-red-100 text-red-800 font-bold text-[10px] cursor-pointer"
+                                    >
+                                      हटाएँ
+                                    </button>
+                                  </div>
+                                  <textarea
+                                    rows={2}
+                                    placeholder={`उत्तर ${fIdx + 1}`}
+                                    value={fq.a}
+                                    onChange={(e) => {
+                                      const next = [...(article.faqs || [])];
+                                      next[fIdx] = { ...next[fIdx], a: e.target.value };
+                                      updateArticleField('faqs', next);
+                                    }}
+                                    className="w-full px-2.5 py-1.5 rounded border border-slate-300"
+                                  />
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+
+                        {cleanPreviewBody.trim() && (
+                          <div className="max-w-none text-black bg-white">
+                            <RichMarkdownArticle content={cleanPreviewBody} />
+                          </div>
+                        )}
+                      </div>
 
                       {/* 6. Important Links (single deduplicated section: 1. Official Website, 2. Direct Apply Online, 3. Single PDF — ALWAYS immediately above FAQs) */}
                       <div className="space-y-3">
                         <div className={SCHEME2U_DESIGN.card}>
-                          <div className={`${SCHEME2U_DESIGN.navyHeaderBar} flex items-center justify-between gap-2`}>
+                          <div className={`${SCHEME2U_DESIGN.navyHeaderBar} flex flex-wrap items-center justify-between gap-2`}>
                             <span>महत्वपूर्ण लिंक (Important Links)</span>
-                            <button
-                              type="button"
-                              onClick={() => setShowLinksEditorInPreview((v) => !v)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-[#FACC15] text-[11px] font-bold cursor-pointer"
-                            >
-                              <Pencil className="w-3 h-3" />
-                              <span>{showLinksEditorInPreview ? 'Hide Link Editor' : 'Edit / Add / Delete Links'}</span>
-                            </button>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const found = extractOfficialUrlsFromText(
+                                    [
+                                      article.fullContentHi,
+                                      article.howToApply || '',
+                                      article.officialWebsiteUrl || '',
+                                      article.officialApplicationUrl || '',
+                                      article.officialPdfUrl || ''
+                                    ].join('\n'),
+                                    { includeThirdPartyPdfs: false }
+                                  );
+                                  if (found.length === 0) {
+                                    setStatusNotice('लेख में कोई अतिरिक्त आधिकारिक URL नहीं मिला।');
+                                    return;
+                                  }
+                                  const beforeCount = linkEntries.length;
+                                  const merged = mergeAiAndManualLinks(
+                                    linkEntries,
+                                    found.map((f) => ({
+                                      label: f.label,
+                                      type: f.type,
+                                      url: f.url,
+                                      isDirectPdf: f.isDirectPdf
+                                    }))
+                                  );
+                                  handleLinkEntriesChange(merged);
+                                  const addedCount = Math.max(0, merged.length - beforeCount);
+                                  setShowLinksEditorInPreview(true);
+                                  setStatusNotice(
+                                    addedCount > 0
+                                      ? `लेख से ${addedCount} नए आधिकारिक लिंक सिंक किए गए (कृपया इन्हें खोलकर जांचें; सभी Manual लिंक सुरक्षित हैं)।`
+                                      : 'लेख के सभी आधिकारिक लिंक पहले से Link Editor में मौजूद हैं।'
+                                  );
+                                }}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600/90 hover:bg-emerald-600 text-white text-[11px] font-bold cursor-pointer"
+                              >
+                                <ExternalLink className="w-3 h-3" />
+                                <span>लेख से लिंक सिंक करें</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setShowLinksEditorInPreview((v) => !v)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-[#FACC15] text-[11px] font-bold cursor-pointer"
+                              >
+                                <Pencil className="w-3 h-3" />
+                                <span>{showLinksEditorInPreview ? 'Hide Link Editor' : 'Edit / Add / Delete Links'}</span>
+                              </button>
+                            </div>
                           </div>
                           {previewLinksResult.links.length > 0 ? (
                             <div className="divide-y divide-[#E2E8F0] text-xs sm:text-sm bg-white">
                               {previewLinksResult.links.map((lnk) => (
                                 <div key={lnk.key} className="p-3.5 bg-white flex flex-wrap items-center justify-between gap-2">
-                                  <span className="font-semibold text-black flex items-center gap-2 min-w-0">
-                                    <span className="truncate">{lnk.label}</span>
-                                    {lnk.isPdf && (
-                                      <span className="px-1.5 py-0.5 rounded bg-red-100 text-red-800 text-[10px] font-extrabold shrink-0">
-                                        PDF
+                                  <span className="font-semibold text-black flex flex-wrap items-center gap-2 min-w-0">
+                                    <span className="break-words">{lnk.label}</span>
+                                    {lnk.linkType && (
+                                      <span className={`px-1.5 py-0.5 rounded text-[10px] font-extrabold shrink-0 ${lnk.isPdf ? 'bg-red-100 text-red-800' : 'bg-blue-50 text-[#0B235B] border border-blue-200'}`}>
+                                        {lnk.linkType}
                                       </span>
                                     )}
                                   </span>
@@ -2162,6 +2483,8 @@ export const OneClickAutoPublish: React.FC<OneClickAutoPublishProps> = ({
 
                         {showLinksEditorInPreview && (
                           <ImportantLinksEditor
+                            entries={linkEntries}
+                            onChangeEntries={handleLinkEntriesChange}
                             values={{
                               officialWebsiteUrl: article.officialWebsiteUrl || '',
                               officialApplicationUrl: article.officialApplicationUrl || '',
@@ -2175,7 +2498,7 @@ export const OneClickAutoPublish: React.FC<OneClickAutoPublishProps> = ({
                             onChange={handleLinksChange}
                             onSaveChanges={handleSaveLinksChanges}
                             compact
-                            headingHi="Important Links Edit / Delete / Add करें (Preview से सीधे बदलें)"
+                            headingHi="Unlimited Important Links (Preview से सीधे Add / Edit / Delete करें)"
                           />
                         )}
                       </div>
@@ -2460,6 +2783,12 @@ export const OneClickAutoPublish: React.FC<OneClickAutoPublishProps> = ({
                 <UrlScanCoverageCard
                   scanReport={article.sourceScanReport}
                   coverageItems={article.sourceCoverageCheck || []}
+                  fourStageStatus={article.fourStageStatus}
+                  articleCoverageReport={article.articleCoverageReport}
+                  missingCategorized={article.missingCategorized}
+                  chunksProcessed={article.chunksProcessed}
+                  chunksSentToAi={article.chunksSentToAi}
+                  promptTruncated={article.promptTruncated}
                   onRescan={handleRescanUrl}
                   isRescanning={isGenerating}
                   defaultShowAll

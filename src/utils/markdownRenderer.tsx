@@ -2,6 +2,11 @@ import React, { useState } from 'react';
 import { ExternalLink, ImageOff, Info } from 'lucide-react';
 import { isSafeHttpUrl } from '../types/cms';
 import { stripMissingConfirmationLines } from './postStructure';
+import {
+  sanitizeArticleMarkdown,
+  isTableDividerLineStrict,
+  isRecognizedOfficialPortalUrl
+} from './articleSanitizer';
 
 export interface TocItem {
   id: string;
@@ -61,30 +66,7 @@ export function stripRawMarkdownSymbols(raw?: string | null): string {
  */
 export function normalizeLegacyMarkdown(raw?: string | null): string {
   if (!raw) return '';
-  let text = raw.replace(/\r\n/g, '\n');
-
-  // Remove stray HTML tags safely (never render raw HTML)
-  text = text.replace(/<\/?(?:p|br|div|span|strong|b|em|i|h[1-6]|ul|ol|li)\b[^>]*>/gi, (tag) => {
-    if (/^<br\s*\/?>$/i.test(tag) || /^<\/(?:p|div|li|h[1-6])>$/i.test(tag)) return '\n';
-    return '';
-  });
-
-  // Break inline " ## Heading" or " ### Heading" glued onto the end of a sentence or colon
-  text = text.replace(/([।.!?:])\s+(#{1,4}\s*[^\n#]+)/g, '$1\n\n$2');
-  // Ensure space after leading markdown heading markers ("##शीर्षक" -> "## शीर्षक")
-  text = text.replace(/^(#{1,6})([^\s#])/gm, '$1 $2');
-  // Break inline "Step 1:" / "Step 2:" / "चरण 1:" glued onto the same line
-  text = text.replace(/([।.!?:])\s+((?:Step|चरण)\s*\d+\s*[:.)-])/gi, '$1\n$2');
-  // Break inline numbered chains like "1. ...। 2. ...।" inside a single paragraph
-  text = text.replace(/([।.!?])\s+(\d+[.)]\s+)/g, '$1\n$2');
-  // Break inline " • " bullet chains into vertical "- " bullet lines
-  text = text.replace(/\s*•\s+/g, '\n- ');
-  // Convert lone "• " bullets to "- " for consistent rendering
-  text = text.replace(/^(\s*)•\s+/gm, '$1- ');
-  // Normalize excessive blank lines
-  text = text.replace(/\n{3,}/g, '\n\n');
-
-  return text.trim();
+  return sanitizeArticleMarkdown(raw).cleaned;
 }
 
 export function slugifyHeading(text: string, index: number): string {
@@ -298,10 +280,19 @@ export function deduplicateArticleContent(
       continue;
     }
 
-    // Deduplicate identical consecutive or repeated headings within the same article body
+    // Deduplicate identical OR near-duplicate sections within the same article body
+    // (catches repeated content even when AI reworded the heading slightly!)
     if (
-      h &&
-      kept.some((k) => k.heading.toLowerCase() === h.toLowerCase() && computeOverlapRatio(k.body, b) >= 0.6)
+      b.length >= 60 &&
+      kept.some((k) => {
+        const sameHeading = h && k.heading.toLowerCase() === h.toLowerCase();
+        const overlap = computeOverlapRatio(k.body, b);
+        if (sameHeading && overlap >= 0.55) return true;
+        // Cross-heading duplicate check: similar length & very high token overlap
+        const lenRatio = Math.min(k.body.length, b.length) / Math.max(k.body.length, b.length, 1);
+        if (lenRatio >= 0.5 && overlap >= 0.78) return true;
+        return false;
+      })
     ) {
       continue;
     }
@@ -325,6 +316,7 @@ const NOISE_LABEL_RE = /(?:home\s*page|मुख्य\s*पृष्ठ|about\s
 
 export function isOfficialDomainUrl(url?: string | null): boolean {
   if (!isSafeHttpUrl(url)) return false;
+  if (isRecognizedOfficialPortalUrl(url)) return true;
   try {
     const parsed = new URL((url || '').trim());
     const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
@@ -389,8 +381,11 @@ export interface CleanImportantLinkCandidate {
 
 export interface CleanImportantLinkItem {
   key: string;
+  id?: string;
   url: string;
   label: string;
+  linkType?: string;
+  origin?: 'ai' | 'manual';
   actionLabel: string;
   kind: 'official' | 'primary' | 'pdf' | 'extra';
   isPdf: boolean;
@@ -417,6 +412,15 @@ export interface BuildCleanImportantLinksInput {
   officialApplicationLabel?: string;
   officialPdfUrl?: string | null;
   officialPdfLabel?: string;
+  customLinks?: Array<{
+    id?: string;
+    label: string;
+    type?: string;
+    url: string;
+    origin?: 'ai' | 'manual';
+    isDirectPdf?: boolean;
+    order?: number;
+  }>;
   extraLinks?: CleanImportantLinkCandidate[];
   topicTitle?: string;
   isHindi?: boolean;
@@ -498,19 +502,107 @@ function sanitizeLinkLabel(rawLabel: string, isOfficial: boolean, isPdf: boolean
 }
 
 /**
- * Builds a single strictly deduplicated Important Links list (max 3 links)
- * following permanent priority order:
- *   1. Official Website
- *   2. Direct Apply Online (only if available & valid)
- *   3. Notification / Guidelines PDF (strictly ONE PDF only)
- * Respects Admin deletions (never resurrects empty officialWebsiteUrl from officialSourceUrl)
- * and never falls back to unrelated reference blogs.
+ * Builds the Important Links display list with NO fixed maximum count when `customLinks`
+ * are supplied (supports unlimited PDFs, multiple Official Websites, multiple Apply links,
+ * and arbitrary custom Link Types).
+ * Falls back cleanly to legacy scalar fields for older posts without subcollection links.
  */
 export function buildCleanImportantLinks(
   input: BuildCleanImportantLinksInput
 ): CleanImportantLinksResult {
   const isHindi = input.isHindi !== false;
-  const maxLinks = Math.max(1, Math.min(3, input.maxLinks ?? 3));
+  const maxLinks =
+    typeof input.maxLinks === 'number' && Number.isFinite(input.maxLinks) && input.maxLinks > 0
+      ? Math.floor(input.maxLinks)
+      : Number.POSITIVE_INFINITY;
+
+  // Unlimited custom links path (Firestore /posts/{postId}/links or Editor state)
+  if (Array.isArray(input.customLinks) && input.customLinks.length > 0) {
+    const sorted = [...input.customLinks].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+    const links: CleanImportantLinkItem[] = [];
+    let officialWebsite: OfficialWebsitePlainDisplay | null = null;
+
+    for (let i = 0; i < sorted.length; i++) {
+      if (links.length >= maxLinks) break;
+      const entry = sorted[i];
+      const url = (entry?.url || '').trim();
+      if (!isSafeHttpUrl(url)) continue;
+      const rawType = (entry?.type || '').trim();
+      const lowerType = rawType.toLowerCase();
+      const isPdf = Boolean(
+        entry?.isDirectPdf ||
+          /\.pdf(?:$|[?#])/i.test(url) ||
+          /\bpdf\b/i.test(rawType)
+      );
+      const isOfficialType = /official\s*website|website|मुख्य\s*पोर्टल|वेबसाइट|^official$/i.test(lowerType);
+      const isApplyType = /apply|registration|आवेदन|^primary$/i.test(lowerType);
+      const kind: 'official' | 'primary' | 'pdf' | 'extra' = isPdf
+        ? 'pdf'
+        : isOfficialType
+        ? 'official'
+        : isApplyType
+        ? 'primary'
+        : 'extra';
+      const isOfficial = isOfficialDomainUrl(url);
+
+      if (!officialWebsite && kind === 'official' && isOfficial) {
+        let host = '';
+        try {
+          host = new URL(url).hostname.replace(/^www\./i, '');
+        } catch {
+          host = url;
+        }
+        officialWebsite = {
+          name: (input.officialSourceName || '').trim() || host,
+          url,
+          displayUrl: formatPlainDisplayUrl(url)
+        };
+      }
+
+      const label =
+        stripRawMarkdownSymbols(entry?.label || '').replace(/\s+/g, ' ').trim() ||
+        rawType ||
+        (isPdf
+          ? isHindi
+            ? 'PDF डाउनलोड'
+            : 'Download PDF'
+          : isHindi
+          ? 'लिंक खोलें'
+          : 'Open Link');
+
+      const actionLabel =
+        kind === 'official'
+          ? isHindi
+            ? 'वेबसाइट खोलें'
+            : 'Visit Site'
+          : isPdf
+          ? isHindi
+            ? 'PDF डाउनलोड'
+            : 'Download PDF'
+          : kind === 'primary'
+          ? isHindi
+            ? 'आवेदन करें'
+            : 'Apply Online'
+          : isHindi
+          ? 'यहाँ क्लिक करें'
+          : 'Open Link';
+
+      links.push({
+        key: entry?.id || `${normalizeLinkKey(url)}_${i}`,
+        id: entry?.id,
+        url,
+        label,
+        linkType: rawType || (isPdf ? 'PDF Document' : kind === 'official' ? 'Official Website' : kind === 'primary' ? 'Direct Apply Online' : 'Important Link'),
+        origin: entry?.origin,
+        actionLabel,
+        kind,
+        isPdf,
+        isOfficial
+      });
+    }
+
+    return { officialWebsite, links };
+  }
 
   // Respect explicit Admin deletion: only fallback to officialSourceUrl when officialWebsiteUrl is undefined (legacy records)
   const websiteExplicitlyCleared = typeof input.officialWebsiteUrl === 'string' && input.officialWebsiteUrl.trim() === '';
@@ -826,10 +918,14 @@ export function renderInlineFormatted(text: string): React.ReactNode {
       );
     }
 
-    // Clean any unmatched leftover "**" or "###" tokens so raw markdown symbols never show
+    // Clean any unmatched leftover "**", "###", "||", or raw table divider tokens so readers never see raw markup
     return (
       <React.Fragment key={i}>
-        {part.replace(/\*\*/g, '').replace(/(^|\s)#{2,4}\s*/g, '$1')}
+        {part
+          .replace(/\*\*/g, '')
+          .replace(/(^|\s)#{2,4}\s*/g, '$1')
+          .replace(/\|{2,}/g, ' ')
+          .replace(/\|\s*-{2,}\s*\|/g, ' ')}
       </React.Fragment>
     );
   });
@@ -837,13 +933,12 @@ export function renderInlineFormatted(text: string): React.ReactNode {
 
 const isTableRowLine = (line: string) => {
   const t = line.trim();
-  return t.startsWith('|') && t.includes('|', 1);
+  if (!t) return false;
+  if (isTableDividerLineStrict(t)) return true;
+  return (t.startsWith('|') && t.includes('|', 1)) || (t.match(/\|/g) || []).length >= 2;
 };
 
-const isTableDividerLine = (line: string) => {
-  const t = line.trim();
-  return /^\|?[\s:-]+(\|[\s:-]+)+\|?$/.test(t);
-};
+const isTableDividerLine = (line: string) => isTableDividerLineStrict(line);
 
 const parseTableCells = (line: string): string[] =>
   line
@@ -970,45 +1065,47 @@ export const RichMarkdownArticle: React.FC<{
       continue;
     }
 
-    // Markdown Table
+    // Markdown Table (hardened against missing dividers, lone separators, uneven columns & || clutter)
     if (isTableRowLine(trimmed)) {
       const tableLines: string[] = [];
       while (i < lines.length && isTableRowLine(lines[i])) {
         tableLines.push(lines[i].trim());
         i += 1;
       }
-      if (tableLines.length >= 2) {
-        const hasDivider = isTableDividerLine(tableLines[1]);
-        const headerCells = hasDivider ? parseTableCells(tableLines[0]) : [];
-        const bodyRows = (hasDivider ? tableLines.slice(2) : tableLines)
-          .filter((r) => !isTableDividerLine(r))
-          .map(parseTableCells);
+      const nonDividerLines = tableLines.filter((r) => !isTableDividerLine(r));
+      const parsedRows = nonDividerLines
+        .map(parseTableCells)
+        .filter((cells) => cells.some((c) => c.length > 0));
+
+      if (parsedRows.length >= 2) {
+        const colCount = Math.max(...parsedRows.map((r) => r.length));
+        const padRow = (cells: string[]) => {
+          const out = [...cells];
+          while (out.length < colCount) out.push('—');
+          return out.slice(0, colCount);
+        };
+        const headerCells = padRow(parsedRows[0]);
+        const bodyRows = parsedRows.slice(1).map(padRow);
         nodes.push(
           <div
             key={`tbl-${i}`}
             className="my-4 w-full overflow-x-auto rounded-xl border border-[#CBD5E1] bg-white"
           >
-            <table className="w-full min-w-[380px] text-left text-xs sm:text-sm border-collapse tabular-nums bg-white">
-              {headerCells.length > 0 && (
-                <thead>
-                  <tr className="bg-[#0B235B] text-white border-b border-[#071535]">
-                    {headerCells.map((cell, ci) => (
-                      <th key={ci} className="px-3.5 py-2.5 font-extrabold whitespace-nowrap">
-                        {renderInlineFormatted(cell)}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-              )}
+            <table className="w-full min-w-[360px] text-left text-xs sm:text-sm border-collapse tabular-nums bg-white">
+              <thead>
+                <tr className="bg-[#0B235B] text-white border-b border-[#071535]">
+                  {headerCells.map((cell, ci) => (
+                    <th key={ci} className="px-3.5 py-2.5 font-extrabold whitespace-nowrap">
+                      {renderInlineFormatted(cell)}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
               <tbody className="divide-y divide-[#E2E8F0]">
                 {bodyRows.map((row, ri) => (
                   <tr
                     key={ri}
-                    className={
-                      ri % 2 === 1
-                        ? 'bg-[#F8FAFC]'
-                        : 'bg-white'
-                    }
+                    className={ri % 2 === 1 ? 'bg-[#F8FAFC]' : 'bg-white'}
                   >
                     {row.map((cell, ci) => (
                       <td
@@ -1026,6 +1123,30 @@ export const RichMarkdownArticle: React.FC<{
         );
         continue;
       }
+      // Graceful fallback for a lone malformed row: clean list item (NEVER dump raw | --- |!)
+      if (parsedRows.length === 1) {
+        const cleanCells = parsedRows[0].filter(Boolean);
+        if (cleanCells.length > 0) {
+          nodes.push(
+            <ul
+              key={`tbl-fb-${i}`}
+              className="list-disc pl-5 sm:pl-6 space-y-1.5 text-[15px] sm:text-base text-black leading-[1.75] break-words marker:text-[#0B235B]"
+            >
+              <li>
+                {cleanCells.length >= 2 ? (
+                  <>
+                    <strong>{stripRawMarkdownSymbols(cleanCells[0])}:</strong>{' '}
+                    {renderInlineFormatted(cleanCells.slice(1).join(' — '))}
+                  </>
+                ) : (
+                  renderInlineFormatted(cleanCells[0])
+                )}
+              </li>
+            </ul>
+          );
+        }
+      }
+      continue;
     }
 
     // Callout / Info Box (> lines — clean all-around border, zero thick left stripe)
