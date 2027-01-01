@@ -2,16 +2,6 @@ import React, { useState } from 'react';
 import { ExternalLink, ImageOff, Info } from 'lucide-react';
 import { isSafeHttpUrl } from '../types/cms';
 import { stripMissingConfirmationLines } from './postStructure';
-import {
-  detectLinkTopicKind,
-  getTopicLinkLabels,
-  isLabelMismatchedForTopic,
-  isLinkRelevantToTopic,
-  isThirdPartyNewsOrBlogUrl,
-  scoreLinkForTopic,
-  type LinkPostIdentityContext,
-  type LinkTopicKind
-} from './linkRelevance';
 
 export interface TocItem {
   id: string;
@@ -394,9 +384,7 @@ export function isLikelyPdfUrl(url?: string | null, explicitPdfFlag?: boolean): 
 export interface CleanImportantLinkCandidate {
   label: string;
   url: string;
-  type?: string;
   isDirectPdf?: boolean;
-  isManualProtected?: boolean;
 }
 
 export interface CleanImportantLinkItem {
@@ -404,7 +392,7 @@ export interface CleanImportantLinkItem {
   url: string;
   label: string;
   actionLabel: string;
-  kind: 'primary' | 'pdf' | 'extra';
+  kind: 'official' | 'primary' | 'pdf' | 'extra';
   isPdf: boolean;
   isOfficial: boolean;
 }
@@ -422,6 +410,7 @@ export interface CleanImportantLinksResult {
 
 export interface BuildCleanImportantLinksInput {
   officialWebsiteUrl?: string | null;
+  officialWebsiteLabel?: string;
   officialSourceUrl?: string | null;
   officialSourceName?: string | null;
   officialApplicationUrl?: string | null;
@@ -429,17 +418,55 @@ export interface BuildCleanImportantLinksInput {
   officialPdfUrl?: string | null;
   officialPdfLabel?: string;
   extraLinks?: CleanImportantLinkCandidate[];
-  category?: string | null;
-  subcategory?: string | null;
-  title?: string | null;
-  slug?: string | null;
-  tags?: string[] | null;
-  advertisementNumber?: string | null;
-  organization?: string | null;
-  topicKind?: LinkTopicKind | null;
+  topicTitle?: string;
   isHindi?: boolean;
   maxLinks?: number;
-  manualLinksLocked?: boolean;
+}
+
+function getPdfBasenameKey(rawUrl?: string | null): string {
+  if (!rawUrl || typeof rawUrl !== 'string') return '';
+  try {
+    const parsed = new URL(rawUrl.trim());
+    const segs = parsed.pathname.split('/').filter(Boolean);
+    const last = decodeURIComponent(segs[segs.length - 1] || '').toLowerCase().trim();
+    if (!last || !last.endsWith('.pdf')) return '';
+    if (/^(?:notice|notification|guideline|guidelines|document|doc|file|pdf|circular|advt|download|index|latest|new|order|letter|list)\.pdf$/i.test(last)) {
+      return '';
+    }
+    return last.replace(/[\s_]+/g, '-');
+  } catch {
+    return '';
+  }
+}
+
+export function detectLinkTopicMismatch(url: string, label: string, topicTitle?: string): string | null {
+  const topic = (topicTitle || '').trim().toLowerCase();
+  if (!topic) return null;
+  const linkBlob = `${(label || '').toLowerCase()} ${decodeURIComponent((url || '').toLowerCase())}`;
+  const isScholarshipTopic = /scholarship|छात्रवृत्ति|स्कॉलरशिप|yashasvi|nsp/i.test(topic);
+  if (isScholarshipTopic && !/\bcss\b|central\s*sector/i.test(topic) && /\b(?:nsp[-_\s]?)?css\b|central[-_\s]?sector/i.test(linkBlob)) {
+    return 'CSS Scholarship';
+  }
+  const rules: Array<{ label: string; regex: RegExp }> = [
+    { label: 'PM Yashasvi', regex: /\b(?:pm\s*)?yash?asvi\b|\byet\.nta\b|यशस्वी/i },
+    { label: 'Kanya Utthan', regex: /\bkanya\s*utthan\b|कन्या\s*उत्थान/i },
+    { label: 'Bihar Post Matric (PMS)', regex: /\bpmsonline\b|\bpost[-_\s]?matric[-_\s]?scholarship\b/i },
+    { label: 'NMMS Scholarship', regex: /\bnmms\b/i },
+    { label: 'CTET', regex: /\bctet\b/i },
+    { label: 'STET', regex: /\bstet\b/i },
+    { label: 'NEET', regex: /\bneet\b/i },
+    { label: 'JEE', regex: /\bjee\s*(?:main|advanced)?\b/i },
+    { label: 'BPSC', regex: /\bbpsc\b/i },
+    { label: 'BSSC', regex: /\bbssc\b/i },
+    { label: 'PM-Kisan', regex: /\bpm[-_\s]?kisan\b|\bpmkisan\.gov\b/i },
+    { label: 'Ayushman Bharat', regex: /\bayushman\b|\bpmjay\b/i }
+  ];
+  for (const r of rules) {
+    if (r.regex.test(linkBlob) && !r.regex.test(topic)) {
+      return r.label;
+    }
+  }
+  return null;
 }
 
 function formatPlainDisplayUrl(rawUrl: string): string {
@@ -471,76 +498,53 @@ function sanitizeLinkLabel(rawLabel: string, isOfficial: boolean, isPdf: boolean
 }
 
 /**
- * Builds a single deduplicated, category/topic-verified Important Links list (1–3 links max)
- * and extracts Official Website as plain text so it is never repeated in two places.
+ * Builds a single strictly deduplicated Important Links list (max 3 links)
+ * following permanent priority order:
+ *   1. Official Website
+ *   2. Direct Apply Online (only if available & valid)
+ *   3. Notification / Guidelines PDF (strictly ONE PDF only)
+ * Respects Admin deletions (never resurrects empty officialWebsiteUrl from officialSourceUrl)
+ * and never falls back to unrelated reference blogs.
  */
 export function buildCleanImportantLinks(
   input: BuildCleanImportantLinksInput
 ): CleanImportantLinksResult {
   const isHindi = input.isHindi !== false;
-  const maxAllowed = input.manualLinksLocked ? 5 : 3;
-  const maxLinks = Math.max(1, Math.min(maxAllowed, input.maxLinks ?? 3));
+  const maxLinks = Math.max(1, Math.min(3, input.maxLinks ?? 3));
 
-  const topicKind =
-    input.topicKind ||
-    detectLinkTopicKind({
-      title: input.title,
-      slug: input.slug,
-      category: input.category,
-      subcategory: input.subcategory,
-      tags: input.tags,
-      url: input.officialSourceUrl || input.officialWebsiteUrl
-    });
-  const topicLabels = getTopicLinkLabels(topicKind);
+  // Respect explicit Admin deletion: only fallback to officialSourceUrl when officialWebsiteUrl is undefined (legacy records)
+  const websiteExplicitlyCleared = typeof input.officialWebsiteUrl === 'string' && input.officialWebsiteUrl.trim() === '';
+  const safeWebsiteUrl = isSafeHttpUrl(input.officialWebsiteUrl)
+    ? input.officialWebsiteUrl!.trim()
+    : !websiteExplicitlyCleared && isOfficialDomainUrl(input.officialSourceUrl)
+    ? input.officialSourceUrl!.trim()
+    : '';
 
-  const postIdentity: LinkPostIdentityContext = {
-    title: input.title,
-    slug: input.slug,
-    category: input.category,
-    subcategory: input.subcategory,
-    tags: input.tags,
-    advertisementNumber: input.advertisementNumber,
-    organization: input.organization
-  };
-
-  // 1. Official Website plain text display (ONLY verified official non-PDF portals; never auto-fallback to source URL)
   let officialWebsite: OfficialWebsitePlainDisplay | null = null;
-  const websiteCandidate =
-    isOfficialDomainUrl(input.officialWebsiteUrl) &&
-    !isLikelyPdfUrl(input.officialWebsiteUrl) &&
-    !isThirdPartyNewsOrBlogUrl(input.officialWebsiteUrl)
-      ? input.officialWebsiteUrl!.trim()
-      : null;
-
-  if (
-    websiteCandidate &&
-    isLinkRelevantToTopic(topicKind, { url: websiteCandidate, isOfficial: true }, postIdentity)
-  ) {
+  if (safeWebsiteUrl && isOfficialDomainUrl(safeWebsiteUrl)) {
     let fallbackHost = '';
     try {
-      fallbackHost = new URL(websiteCandidate).hostname.replace(/^www\./i, '');
+      fallbackHost = new URL(safeWebsiteUrl).hostname.replace(/^www\./i, '');
     } catch {
-      fallbackHost = websiteCandidate;
+      fallbackHost = safeWebsiteUrl;
     }
     const rawName = (input.officialSourceName || '').trim();
     const safeName =
-      rawName &&
-      !/^(government portal|official portal|website)$/i.test(rawName) &&
-      !isLabelMismatchedForTopic(topicKind, rawName)
+      rawName && !/^(government portal|official portal|website|official source)$/i.test(rawName)
         ? rawName
         : fallbackHost;
     officialWebsite = {
       name: safeName,
-      url: websiteCandidate,
-      displayUrl: formatPlainDisplayUrl(websiteCandidate)
+      url: safeWebsiteUrl,
+      displayUrl: formatPlainDisplayUrl(safeWebsiteUrl)
     };
   }
 
   const seenKeys = new Set<string>();
-  const excludedWebsiteKey = officialWebsite ? normalizeLinkKey(officialWebsite.url) : '';
-  if (excludedWebsiteKey) {
-    seenKeys.add(excludedWebsiteKey);
-  }
+  const seenPdfBasenames = new Set<string>();
+  let pdfAdded = false;
+
+  const links: CleanImportantLinkItem[] = [];
 
   const isUsefulCandidate = (url: string, label: string, allowHomepage = false): boolean => {
     if (!isSafeHttpUrl(url)) return false;
@@ -557,181 +561,119 @@ export function buildCleanImportantLinks(
     return true;
   };
 
-  interface ScoredCandidate extends CleanImportantLinkItem {
-    score: number;
-    order: number;
-  }
-
-  const candidates: ScoredCandidate[] = [];
-  const candidateKeys = new Set<string>();
-
-  const considerCandidate = (
+  const pushLink = (
     rawUrl: string | null | undefined,
     rawLabel: string,
-    kind: 'primary' | 'pdf' | 'extra',
-    opts?: {
-      explicitPdfFlag?: boolean;
-      explicitType?: string;
-      allowHomepage?: boolean;
-      manualProtected?: boolean;
-      order?: number;
-    }
+    kind: 'official' | 'primary' | 'pdf' | 'extra',
+    explicitPdfFlag?: boolean,
+    allowHomepage = false
   ) => {
+    if (links.length >= maxLinks) return;
     if (!isSafeHttpUrl(rawUrl)) return;
     const url = rawUrl!.trim();
     const key = normalizeLinkKey(url);
-    if (!key || seenKeys.has(key) || candidateKeys.has(key)) return;
+    if (!key || seenKeys.has(key)) return;
+    const isPdf = kind === 'pdf' || isLikelyPdfUrl(url, explicitPdfFlag);
 
-    const isPdf = isLikelyPdfUrl(url, opts?.explicitPdfFlag);
+    // Strictly enforce at most ONE Notification / Guidelines PDF link
+    if (isPdf && pdfAdded) return;
+    const pdfBaseKey = isPdf ? getPdfBasenameKey(url) : '';
+    if (pdfBaseKey && seenPdfBasenames.has(pdfBaseKey)) return;
+
     const isOfficial = isOfficialDomainUrl(url);
-    const allowHomepage = Boolean(opts?.allowHomepage) && !excludedWebsiteKey;
     if (!isUsefulCandidate(url, rawLabel, allowHomepage)) return;
 
-    // Block third-party news/blog sites on non-manual candidates
-    if (!opts?.manualProtected && isThirdPartyNewsOrBlogUrl(url)) {
-      return;
-    }
-
-    // Validate topic relevance + exact recruitment/advertisement identity strictly against URL destination + link type + label
-    // Admin-saved manual links remain respected as long as URL is safe http(s)
-    if (
-      !opts?.manualProtected &&
-      !isLinkRelevantToTopic(
-        topicKind,
-        {
-          url,
-          label: rawLabel,
-          type: opts?.explicitType || (kind === 'pdf' ? 'pdf' : undefined),
-          isDirectPdf: isPdf,
-          isOfficial
-        },
-        postIdentity
-      )
-    ) {
-      return;
-    }
-
-    // Never display mismatched cross-topic labels on auto-extracted links; preserve explicit admin manual labels
-    const labelBase =
-      rawLabel && (opts?.manualProtected || !isLabelMismatchedForTopic(topicKind, rawLabel))
-        ? rawLabel
+    const defaultLabel =
+      kind === 'official'
+        ? isHindi
+          ? 'आधिकारिक वेबसाइट (Official Website)'
+          : 'Official Website'
         : isPdf
         ? isHindi
-          ? topicLabels.pdfHi
-          : topicLabels.pdfEn
+          ? 'नोटिफिकेशन / गाइडलाइन्स PDF'
+          : 'Notification / Guidelines PDF'
         : kind === 'primary'
         ? isHindi
-          ? topicLabels.primaryHi
-          : topicLabels.primaryEn
+          ? 'डायरेक्ट ऑनलाइन आवेदन (Apply Online)'
+          : 'Direct Apply Online'
         : isHindi
-        ? topicLabels.guidelineHi
-        : topicLabels.guidelineEn;
+        ? 'संबंधित लिंक'
+        : 'Related Link';
 
-    const cleanedLabel =
-      sanitizeLinkLabel(labelBase, isOfficial, isPdf) ||
-      (isPdf
+    const cleanedLabel = sanitizeLinkLabel(rawLabel, isOfficial, isPdf) || defaultLabel;
+
+    const actionLabel =
+      kind === 'official'
         ? isHindi
-          ? topicLabels.pdfHi
-          : topicLabels.pdfEn
+          ? 'वेबसाइट खोलें'
+          : 'Visit Site'
+        : isPdf
+        ? isHindi
+          ? 'PDF डाउनलोड'
+          : 'Download PDF'
+        : kind === 'primary'
+        ? isHindi
+          ? 'आवेदन करें'
+          : 'Apply Online'
         : isHindi
-        ? topicLabels.primaryHi
-        : topicLabels.primaryEn);
+        ? 'यहाँ क्लिक करें'
+        : 'Open Link';
 
-    const actionLabel = isPdf
-      ? isHindi
-        ? isOfficial
-          ? topicLabels.downloadActionHi
-          : 'PDF देखें'
-        : isOfficial
-        ? topicLabels.downloadActionEn
-        : 'View PDF'
-      : isHindi
-      ? 'यहाँ क्लिक करें'
-      : 'Open Link';
+    seenKeys.add(key);
+    if (isPdf) {
+      pdfAdded = true;
+      if (pdfBaseKey) seenPdfBasenames.add(pdfBaseKey);
+    }
 
-    const score = opts?.manualProtected
-      ? 200 - (opts.order ?? 0)
-      : scoreLinkForTopic(
-          topicKind,
-          {
-            url,
-            label: cleanedLabel,
-            type: opts?.explicitType || (kind === 'pdf' ? 'pdf' : undefined),
-            isDirectPdf: isPdf,
-            isOfficial
-          },
-          postIdentity
-        );
-    if (score < 0) return;
-
-    candidateKeys.add(key);
-    candidates.push({
+    links.push({
       key,
       url,
       label: cleanedLabel,
       actionLabel,
-      kind: isPdf ? 'pdf' : kind,
+      kind,
       isPdf,
-      isOfficial,
-      score,
-      order: opts?.order ?? candidates.length
+      isOfficial
     });
   };
 
-  // Direct PDF candidate
+  // Priority 1: Official Website (always first when available)
+  if (safeWebsiteUrl) {
+    const websiteLabel =
+      input.officialWebsiteLabel?.trim() ||
+      (isHindi ? 'आधिकारिक वेबसाइट (Official Website)' : 'Official Website');
+    pushLink(safeWebsiteUrl, websiteLabel, 'official', false, true);
+  }
+
+  // Priority 2: Direct Apply Online (only if available, safe, non-duplicate)
+  if (isSafeHttpUrl(input.officialApplicationUrl)) {
+    const defaultApplyLabel =
+      input.officialApplicationLabel?.trim() ||
+      (isHindi ? 'डायरेक्ट ऑनलाइन आवेदन (Apply Online)' : 'Direct Apply Online');
+    pushLink(input.officialApplicationUrl, defaultApplyLabel, 'primary', false, false);
+  }
+
+  // Priority 3: Notification / Guidelines PDF (strictly ONE PDF only)
   if (isSafeHttpUrl(input.officialPdfUrl)) {
     const pdfFlag = isLikelyPdfUrl(input.officialPdfUrl, true);
-    const defaultPdfLabel = input.officialPdfLabel
-      ? input.officialPdfLabel
-      : isHindi
-      ? topicLabels.pdfHi
-      : topicLabels.pdfEn;
+    const defaultPdfLabel =
+      input.officialPdfLabel?.trim() ||
+      (isHindi ? 'नोटिफिकेशन / गाइडलाइन्स PDF' : 'Notification / Guidelines PDF');
     if (pdfFlag || !isBareHomepageUrl(input.officialPdfUrl)) {
-      considerCandidate(input.officialPdfUrl, defaultPdfLabel, 'pdf', {
-        explicitPdfFlag: pdfFlag,
-        order: topicKind === 'model_paper' || topicKind === 'result' || topicKind === 'answer_key' ? 0 : 1
-      });
+      pushLink(input.officialPdfUrl, defaultPdfLabel, 'pdf', pdfFlag, false);
     }
   }
 
-  // Primary action link (apply / download / check) — filtered strictly against topicKind
-  if (isSafeHttpUrl(input.officialApplicationUrl)) {
-    const defaultLabel = input.officialApplicationLabel
-      ? input.officialApplicationLabel
-      : isHindi
-      ? topicLabels.primaryHi
-      : topicLabels.primaryEn;
-    considerCandidate(input.officialApplicationUrl, defaultLabel, 'primary', {
-      order: topicKind === 'model_paper' ? 2 : 0
-    });
+  // Optional legacy extraLinks (only if a slot is still empty, strictly NO 2nd PDF & NO cross-post mismatch)
+  if (Array.isArray(input.extraLinks) && links.length < maxLinks) {
+    for (const extra of input.extraLinks) {
+      if (links.length >= maxLinks) break;
+      if (!extra?.url || !extra?.label) continue;
+      const isExtraPdf = isLikelyPdfUrl(extra.url, extra.isDirectPdf);
+      if (isExtraPdf && pdfAdded) continue;
+      if (input.topicTitle && detectLinkTopicMismatch(extra.url, extra.label, input.topicTitle)) continue;
+      pushLink(extra.url, extra.label, isExtraPdf ? 'pdf' : 'extra', isExtraPdf, false);
+    }
   }
-
-  // Topic-relevant extra links (prefer direct PDFs first; preserve manual links accurately)
-  if (Array.isArray(input.extraLinks)) {
-    input.extraLinks.forEach((extra, idx) => {
-      if (!extra?.url || !extra?.label) return;
-      const explicitIsManual = Boolean(extra.isManualProtected);
-      considerCandidate(extra.url, extra.label, extra.isDirectPdf ? 'pdf' : 'extra', {
-        explicitPdfFlag: extra.isDirectPdf,
-        explicitType: extra.type,
-        allowHomepage: explicitIsManual,
-        manualProtected: explicitIsManual,
-        order: 10 + idx
-      });
-    });
-  }
-
-  // NOTE: Never auto-inject officialSourceUrl into Important Links.
-  // Only explicit, verified official website / application / PDF / manual links belong here.
-
-  // Sort by topic relevance score (direct matching PDFs & official topic links first), tie-break by order
-  const links: CleanImportantLinkItem[] = candidates
-    .sort((a, b) => {
-      if (b.score !== a.score) return b.score - a.score;
-      return a.order - b.order;
-    })
-    .slice(0, maxLinks)
-    .map(({ score: _score, order: _order, ...item }) => item);
 
   return { officialWebsite, links };
 }

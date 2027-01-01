@@ -22,14 +22,6 @@ import {
   type WebpageExtract,
   type PdfExtract
 } from './sourceFetcher';
-import {
-  detectLinkTopicKind,
-  isLinkRelevantToTopic
-} from '../src/utils/linkRelevance';
-import {
-  MANUAL_LINK_FIELD_PREFIX,
-  MANUAL_LINKS_LOCK_FLAG
-} from '../src/utils/manualLinks';
 
 export type AutoVerifyClassification = 'verified' | 'hold' | 'incorrect';
 export type AutoVerifyClaimStatus =
@@ -129,8 +121,6 @@ export interface AutoVerifyPostInput {
   seoDescription?: string;
   publicationStatus?: string;
   sourceChangedFlag?: boolean;
-  reviewFlags?: string[];
-  sourceEvidence?: { field?: string }[];
 }
 
 export interface AutoVerifyCorrectedFields {
@@ -1465,75 +1455,15 @@ export async function autoVerifySinglePost(
     copyStr('ageLimit', 1000);
     copyStr('applicationFee', 2000);
 
-    const manualLinksLocked =
-      (Array.isArray(post.reviewFlags) && post.reviewFlags.includes(MANUAL_LINKS_LOCK_FLAG)) ||
-      (Array.isArray(post.sourceEvidence) &&
-        post.sourceEvidence.some((ev) => ev?.field?.startsWith(MANUAL_LINK_FIELD_PREFIX)));
-
-    if (!manualLinksLocked) {
-      const postIdentity = {
-        title: post.titleHi || post.titleEn || '',
-        slug: post.slug || '',
-        category: post.category || '',
-        advertisementNumber: post.advertisementNumber || '',
-        organization: post.organizationHi || post.organizationEn || ''
-      };
-      const topicKind = detectLinkTopicKind({
-        title: postIdentity.title,
-        slug: postIdentity.slug,
-        category: postIdentity.category,
-        url: post.officialSourceUrl || post.officialWebsiteUrl || ''
-      });
-
-      const maybeApply = safePublicHttpUrl(cfRaw.officialApplicationUrl);
-      if (
-        maybeApply &&
-        isOfficialGovDomain(maybeApply) &&
-        isLinkRelevantToTopic(
-          topicKind,
-          {
-            url: maybeApply,
-            type: 'apply',
-            isOfficial: true
-          },
-          postIdentity
-        )
-      ) {
-        correctedFields.officialApplicationUrl = maybeApply;
-      }
-      const pdfDoc = nonHomepageOfficialDocs.find(
-        (d) =>
-          d.kind === 'pdf' &&
-          isLinkRelevantToTopic(
-            topicKind,
-            {
-              url: d.url,
-              label: d.title,
-              type: 'pdf',
-              isDirectPdf: true,
-              isOfficial: true
-            },
-            postIdentity
-          )
-      );
-      if (pdfDoc) {
-        correctedFields.officialPdfUrl = pdfDoc.url;
-      }
-      if (
-        fallbackOfficialUrl &&
-        isOfficialGovDomain(fallbackOfficialUrl) &&
-        isLinkRelevantToTopic(
-          topicKind,
-          {
-            url: fallbackOfficialUrl,
-            isOfficial: true
-          },
-          postIdentity
-        )
-      ) {
-        correctedFields.officialSourceUrl = fallbackOfficialUrl;
-      }
+    const maybeApply = safePublicHttpUrl(cfRaw.officialApplicationUrl);
+    if (maybeApply && isOfficialGovDomain(maybeApply)) {
+      correctedFields.officialApplicationUrl = maybeApply;
     }
+    const pdfDoc = nonHomepageOfficialDocs.find((d) => d.kind === 'pdf');
+    if (pdfDoc) {
+      correctedFields.officialPdfUrl = pdfDoc.url;
+    }
+    correctedFields.officialSourceUrl = fallbackOfficialUrl;
   }
 
   const allWarnings = [

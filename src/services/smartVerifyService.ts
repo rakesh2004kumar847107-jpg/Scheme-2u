@@ -448,8 +448,6 @@ export function upsertChecklistIntoEvidence(
   const retained = Array.isArray(existing)
     ? existing.filter((ev) => !ev?.field?.startsWith(CHECK_FIELD_PREFIX))
     : [];
-  const manualRows = retained.filter((ev) => ev?.field?.startsWith('MANUAL_LINK_'));
-  const regularRows = retained.filter((ev) => !ev?.field?.startsWith('MANUAL_LINK_'));
 
   const checkEntries: SourceEvidenceItem[] = SOURCE_VERIFICATION_CHECKS.map((meta) => {
     const state: SourceCheckState = checklist[meta.key] || 'unconfirmed';
@@ -470,9 +468,9 @@ export function upsertChecklistIntoEvidence(
     };
   });
 
-  // Always reserve space for the 8 checklist records + manual protected links inside the 30-item Firestore limit
-  const maxRegular = Math.max(0, 30 - checkEntries.length - manualRows.length);
-  return [...checkEntries, ...manualRows.slice(0, 10), ...regularRows.slice(0, maxRegular)].slice(0, 30);
+  // Always reserve space for the 8 checklist records inside the 30-item Firestore limit
+  const maxRetained = Math.max(0, 30 - checkEntries.length);
+  return [...checkEntries, ...retained.slice(0, maxRetained)];
 }
 
 export function buildClassificationPatch(

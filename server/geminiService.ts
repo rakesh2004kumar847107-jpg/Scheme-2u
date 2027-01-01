@@ -1,11 +1,6 @@
 import { GoogleGenAI } from '@google/genai';
 import type { WebpageExtract, PdfExtract } from './sourceFetcher';
 import { getTopicBlueprint, type ArticleSectionSpec } from '../src/utils/articleQuality';
-import {
-  buildCategoryLinkPromptRules,
-  detectLinkTopicKind,
-  isLinkRelevantToTopic
-} from '../src/utils/linkRelevance';
 
 export const GEMINI_MODEL = 'gemini-helium';
 
@@ -739,8 +734,7 @@ function sanitizeGeneratedResult(
   raw: Partial<GeneratedDraftResult>,
   fallbackWebsiteUrl: string,
   fallbackPdfUrl: string,
-  extractedAt: string,
-  categoryHint = ''
+  extractedAt: string
 ): GeneratedDraftResult {
   const onlyHttp = (val?: string) => {
     const t = (val || '').trim();
@@ -827,71 +821,9 @@ function sanitizeGeneratedResult(
     selectionProcess: String(raw.selectionProcess || '').slice(0, 3800),
     howToApply: String(raw.howToApply || '').slice(0, 7500),
     importantInstructions: String(raw.importantInstructions || '').slice(0, 5800),
-    officialApplicationUrl: (() => {
-      const candidate = onlyHttp(raw.officialApplicationUrl);
-      if (!candidate || !isOfficialGovDomain(candidate)) return '';
-      const postIdentity = {
-        title: String(raw.titleHi || raw.titleEn || ''),
-        slug: String(raw.slug || ''),
-        category: categoryHint,
-        tags: Array.isArray(raw.tags) ? raw.tags.map(String) : [],
-        advertisementNumber: String(raw.advertisementNumber || ''),
-        organization: String(raw.organizationHi || raw.organizationEn || '')
-      };
-      const topic = detectLinkTopicKind(postIdentity);
-      return isLinkRelevantToTopic(
-        topic,
-        {
-          url: candidate,
-          isDirectPdf: /\.pdf(?:$|[?#])/i.test(candidate),
-          isOfficial: true
-        },
-        postIdentity
-      )
-        ? candidate
-        : '';
-    })(),
-    officialWebsiteUrl: (() => {
-      const candidate = onlyHttp(raw.officialWebsiteUrl) || fallbackWebsiteUrl;
-      if (!candidate || !isOfficialGovDomain(candidate)) return '';
-      const postIdentity = {
-        title: String(raw.titleHi || raw.titleEn || ''),
-        slug: String(raw.slug || ''),
-        category: categoryHint,
-        tags: Array.isArray(raw.tags) ? raw.tags.map(String) : [],
-        advertisementNumber: String(raw.advertisementNumber || ''),
-        organization: String(raw.organizationHi || raw.organizationEn || '')
-      };
-      const topic = detectLinkTopicKind(postIdentity);
-      return isLinkRelevantToTopic(topic, { url: candidate, type: 'official', isOfficial: true }, postIdentity)
-        ? candidate
-        : '';
-    })(),
-    officialPdfUrl: (() => {
-      const candidate = onlyHttp(raw.officialPdfUrl) || fallbackPdfUrl;
-      if (!candidate || !isOfficialGovDomain(candidate)) return '';
-      const postIdentity = {
-        title: String(raw.titleHi || raw.titleEn || ''),
-        slug: String(raw.slug || ''),
-        category: categoryHint,
-        tags: Array.isArray(raw.tags) ? raw.tags.map(String) : [],
-        advertisementNumber: String(raw.advertisementNumber || ''),
-        organization: String(raw.organizationHi || raw.organizationEn || '')
-      };
-      const topic = detectLinkTopicKind(postIdentity);
-      return isLinkRelevantToTopic(
-        topic,
-        {
-          url: candidate,
-          type: 'pdf',
-          isDirectPdf: true,
-          isOfficial: true
-        },
-        postIdentity
-      )
-        ? candidate
-        : '';
-    })(),
+    officialApplicationUrl: onlyHttp(raw.officialApplicationUrl),
+    officialWebsiteUrl: onlyHttp(raw.officialWebsiteUrl) || fallbackWebsiteUrl,
+    officialPdfUrl: onlyHttp(raw.officialPdfUrl) || fallbackPdfUrl,
     officialSourceName: String(raw.officialSourceName || '').slice(0, 200),
     stateScope:
       raw.stateScope === 'Central' ||
@@ -926,20 +858,11 @@ export async function generateHindiArticleFromSources(params: {
 
   const blueprintGuidance = buildLongFormSystemGuidance(params.category, 'complete');
   const bp = getTopicBlueprint(params.category);
-  const linkTopicKind = detectLinkTopicKind({
-    category: params.category,
-    url: safeWebsiteUrl || safePdfUrl,
-    title: params.websiteExtract?.title || '',
-    sourceText: `${params.websiteExtract?.textContent || ''} ${params.pdfExtract?.textContent || ''}`.slice(0, 1200)
-  });
-  const categoryLinkRule = buildCategoryLinkPromptRules(linkTopicKind);
 
   const systemInstruction = `You are the Senior Hindi Content Editor and Government Information Researcher for Scheme 2U (Bihar First, All India Second).
 Your job is to prepare a comprehensive, ultra-detailed, crystal-clear, original, non-repetitive Hindi **Complete Guide** strictly from the provided official source webpage and/or official notification PDF so a common user understands EVERYTHING without visiting another site.
 
 ${blueprintGuidance}
-
-${categoryLinkRule}
 
 NON-NEGOTIABLE ACCURACY & ZERO-DUPLICATION RULES:
 1. NEVER invent, guess, or estimate ANY notification number, vacancy count, date, fee, age limit, eligibility rule, selection step, salary, benefit amount, portal button, or URL.
@@ -1028,7 +951,7 @@ NON-NEGOTIABLE ACCURACY & ZERO-DUPLICATION RULES:
     'generating the Hindi draft article'
   );
 
-  return sanitizeGeneratedResult(parsed, safeWebsiteUrl, safePdfUrl, extractedAt, params.category);
+  return sanitizeGeneratedResult(parsed, safeWebsiteUrl, safePdfUrl, extractedAt);
 }
 
 export type EditorAiAction =
@@ -1635,7 +1558,8 @@ Generate the complete structured JSON long-form draft article + fact-verificatio
 
   sanitizedDraft.officialApplicationUrl = filterToRetrievedUrl(sanitizedDraft.officialApplicationUrl);
   sanitizedDraft.officialPdfUrl = filterToRetrievedUrl(sanitizedDraft.officialPdfUrl);
-  sanitizedDraft.officialWebsiteUrl = filterToRetrievedUrl(sanitizedDraft.officialWebsiteUrl);
+  sanitizedDraft.officialWebsiteUrl =
+    filterToRetrievedUrl(sanitizedDraft.officialWebsiteUrl) || primaryOfficialUrl;
 
   if (searchSkippedForFreeTier) {
     // Deterministic unverified placeholders — zero fabricated notification dates/fees/links in no-search mode

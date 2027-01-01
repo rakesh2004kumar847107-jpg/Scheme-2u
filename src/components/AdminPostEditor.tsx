@@ -20,11 +20,7 @@ import {
   History,
   CheckCircle2,
   Ban,
-  Youtube,
-  Pencil,
-  Lock,
-  Unlock,
-  Link2
+  Youtube
 } from 'lucide-react';
 import {
   CmsPost,
@@ -46,6 +42,7 @@ import {
   getSafeFirestoreErrorMessage
 } from '../services/firestoreService';
 import { FreeImageManager } from './FreeImageManager';
+import { ImportantLinksEditor } from './ImportantLinksEditor';
 import { Scheme2uPresenterBanner } from './Scheme2uArticleTemplate';
 import { doesBannerMatchTopic, isPresenterAssetUrl, toFirestoreSafeImageUrl } from '../utils/localAssets';
 import {
@@ -79,24 +76,6 @@ import {
   deduplicateArticleContent,
   renderInlineFormatted
 } from '../utils/markdownRenderer';
-import {
-  MANUAL_LINK_TYPE_OPTIONS,
-  extractManagedLinksFromPost,
-  getManualLinkTypeLabel,
-  mapManualLinkTypeToClassifierType,
-  normalizeUrlKeyForDedup,
-  syncManagedLinksToPostFields,
-  validateImportantLinkInput,
-  type LinkValidationResult,
-  type ManagedImportantLink,
-  type ManualLinkType
-} from '../utils/manualLinks';
-import {
-  discoverPostOfficialLinks,
-  inspectOfficialLinkDestination,
-  type OfficialLinkSlot,
-  type VerifiedLinkSlotResult
-} from '../services/officialLinkService';
 
 interface AdminPostEditorProps {
   existingPost?: CmsPost | null;
@@ -215,26 +194,10 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
   const [howToApply, setHowToApply] = useState(existingPost?.howToApply || '');
   const [importantInstructions, setImportantInstructions] = useState(existingPost?.importantInstructions || '');
 
-  const initialManaged = extractManagedLinksFromPost(existingPost);
-  const [managedLinks, setManagedLinks] = useState<ManagedImportantLink[]>(initialManaged.links);
-  const [manualLinksLocked, setManualLinksLocked] = useState<boolean>(initialManaged.isLocked);
-  const [editingLinkId, setEditingLinkId] = useState<string | 'new' | null>(null);
-  const [linkDraftLabel, setLinkDraftLabel] = useState('');
-  const [linkDraftUrl, setLinkDraftUrl] = useState('');
-  const [linkDraftType, setLinkDraftType] = useState<ManualLinkType>('official_website');
-  const [linkDraftError, setLinkDraftError] = useState<string | null>(null);
-  const [linkDraftCheck, setLinkDraftCheck] = useState<LinkValidationResult | null>(null);
-  const [linkDraftInspection, setLinkDraftInspection] = useState<VerifiedLinkSlotResult | null>(null);
-  const [linkDraftInspecting, setLinkDraftInspecting] = useState(false);
-  const [linksFeedback, setLinksFeedback] = useState<string | null>(null);
-  const [slotInspecting, setSlotInspecting] = useState<Partial<Record<OfficialLinkSlot, boolean>>>({});
-  const [slotResults, setSlotResults] = useState<Partial<Record<OfficialLinkSlot, VerifiedLinkSlotResult>>>({});
-  const [discoveringLinks, setDiscoveringLinks] = useState(false);
-  const [discoveryLimitations, setDiscoveryLimitations] = useState<string[]>([]);
-
   const [officialApplicationUrl, setOfficialApplicationUrl] = useState(existingPost?.officialApplicationUrl || '');
   const [officialWebsiteUrl, setOfficialWebsiteUrl] = useState(existingPost?.officialWebsiteUrl || '');
   const [officialPdfUrl, setOfficialPdfUrl] = useState(existingPost?.officialPdfUrl || '');
+  const [linksManuallyEdited, setLinksManuallyEdited] = useState(false);
   const [officialSourceName, setOfficialSourceName] = useState(existingPost?.officialSourceName || '');
   const [officialSourceUrl, setOfficialSourceUrl] = useState(existingPost?.officialSourceUrl || '');
   const [lastVerifiedDate, setLastVerifiedDate] = useState(existingPost?.lastVerifiedDate || today);
@@ -244,383 +207,6 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
   const [adminConfirmedFacts, setAdminConfirmedFacts] = useState(
     existingPost?.verificationStatus === 'verified'
   );
-
-  const syncLegacyUrlStatesFromManaged = (nextLinks: ManagedImportantLink[]) => {
-    const webUrl = nextLinks.find((l) => l.linkType === 'official_website')?.url || '';
-    const pdfUrl = nextLinks.find((l) => l.linkType === 'direct_pdf')?.url || '';
-    const appUrl =
-      nextLinks.find((l) => l.linkType === 'application_portal')?.url ||
-      nextLinks.find((l) => l.linkType === 'notification' && l.url !== webUrl && l.url !== pdfUrl)?.url ||
-      '';
-    setOfficialWebsiteUrl(webUrl);
-    setOfficialPdfUrl(pdfUrl);
-    setOfficialApplicationUrl(appUrl);
-  };
-
-  const openEditLink = (lnk: ManagedImportantLink) => {
-    setEditingLinkId(lnk.id);
-    setLinkDraftLabel(lnk.label);
-    setLinkDraftUrl(lnk.url);
-    setLinkDraftType(lnk.linkType);
-    setLinkDraftError(null);
-    setLinkDraftCheck(null);
-    setLinkDraftInspection(null);
-    setLinksFeedback(null);
-  };
-
-  const openAddLink = () => {
-    setEditingLinkId('new');
-    setLinkDraftLabel('');
-    setLinkDraftUrl('');
-    setLinkDraftType('direct_pdf');
-    setLinkDraftError(null);
-    setLinkDraftCheck(null);
-    setLinkDraftInspection(null);
-    setLinksFeedback(null);
-  };
-
-  const cancelLinkDraft = () => {
-    setEditingLinkId(null);
-    setLinkDraftError(null);
-    setLinkDraftCheck(null);
-    setLinkDraftInspection(null);
-  };
-
-  const handleCheckLinkDraft = () => {
-    setLinkDraftError(null);
-    const check = validateImportantLinkInput(
-      { label: linkDraftLabel, url: linkDraftUrl, linkType: linkDraftType },
-      {
-        category,
-        subcategory,
-        title: titleHi || titleEn,
-        slug,
-        tags: tagsInput.split(',').map((t) => t.trim()).filter(Boolean),
-        advertisementNumber,
-        organization: organizationHi || organizationEn
-      }
-    );
-    setLinkDraftCheck(check);
-    if (!check.valid) {
-      setLinkDraftError(check.errors.join(' '));
-    } else if (!check.isTopicRelevant && check.rejectionReason) {
-      setLinkDraftError(check.rejectionReason);
-    }
-  };
-
-  const handleSaveLinkDraft = () => {
-    setLinkDraftError(null);
-    const cleanUrl = linkDraftUrl.trim();
-    const check = validateImportantLinkInput(
-      { label: linkDraftLabel, url: cleanUrl, linkType: linkDraftType },
-      {
-        category,
-        subcategory,
-        title: titleHi || titleEn,
-        slug,
-        tags: tagsInput.split(',').map((t) => t.trim()).filter(Boolean),
-        advertisementNumber,
-        organization: organizationHi || organizationEn
-      }
-    );
-    setLinkDraftCheck(check);
-    if (!check.valid) {
-      setLinkDraftError(check.errors.join(' '));
-      return;
-    }
-
-    if (
-      check.validationCode === 'THIRD_PARTY_NEWS' ||
-      check.validationCode === 'RECRUITMENT_MISMATCH' ||
-      check.validationCode === 'ADVT_NUMBER_MISMATCH' ||
-      check.validationCode === 'TOPIC_MISMATCH'
-    ) {
-      setLinkDraftError(
-        check.rejectionReason || 'यह लिंक इस पोस्ट के विषय या भर्ती से मेल नहीं खाता, इसलिए जोड़ा नहीं जा सकता।'
-      );
-      return;
-    }
-
-    const dedupKey = normalizeUrlKeyForDedup(cleanUrl);
-    const duplicate = managedLinks.some(
-      (l) => l.id !== editingLinkId && normalizeUrlKeyForDedup(l.url) === dedupKey
-    );
-    if (duplicate) {
-      setLinkDraftError('यह URL पहले से Important Links सूची में मौजूद है।');
-      return;
-    }
-
-    const finalLabel = linkDraftLabel.trim() || getManualLinkTypeLabel(linkDraftType, true);
-    let nextLinks: ManagedImportantLink[];
-    if (editingLinkId === 'new') {
-      nextLinks = [
-        ...managedLinks,
-        {
-          id: `ml-${Date.now()}`,
-          label: finalLabel,
-          url: cleanUrl,
-          linkType: linkDraftType,
-          isManual: true,
-          protected: true
-        }
-      ];
-      setLinksFeedback('नया लिंक जोड़ा गया और Manual Protection चालू है। पोस्ट Save करने पर Firestore में सुरक्षित होगा।');
-    } else {
-      nextLinks = managedLinks.map((l) =>
-        l.id === editingLinkId
-          ? {
-              ...l,
-              label: finalLabel,
-              url: cleanUrl,
-              linkType: linkDraftType,
-              isManual: true,
-              protected: true
-            }
-          : l
-      );
-      setLinksFeedback('लिंक अपडेट किया गया और Manual Protection चालू है। पोस्ट Save करने पर Firestore में सुरक्षित होगा।');
-    }
-
-    setManagedLinks(nextLinks);
-    setManualLinksLocked(true);
-    syncLegacyUrlStatesFromManaged(nextLinks);
-    setEditingLinkId(null);
-    setLinkDraftCheck(null);
-  };
-
-  const handleDeleteManagedLink = (id: string) => {
-    const nextLinks = managedLinks.filter((l) => l.id !== id);
-    setManagedLinks(nextLinks);
-    setManualLinksLocked(true);
-    syncLegacyUrlStatesFromManaged(nextLinks);
-    if (editingLinkId === id) {
-      cancelLinkDraft();
-    }
-    setLinksFeedback('लिंक हटा दिया गया है। पोस्ट Save करने पर यह परिवर्तन लागू होगा (AI इसे दोबारा नहीं जोड़ेगा)।');
-  };
-
-  const setPrimarySlotUrl = (slot: OfficialLinkSlot, nextUrl: string, preserveResult = false) => {
-    const clean = nextUrl;
-    const trimmed = clean.trim();
-    const defaultLabel =
-      slot === 'official_website'
-        ? 'Official Website'
-        : slot === 'application_portal'
-        ? 'Apply Online Portal'
-        : 'Official Notification PDF';
-
-    // Update top-level input state immediately
-    if (slot === 'official_website') setOfficialWebsiteUrl(clean);
-    if (slot === 'application_portal') setOfficialApplicationUrl(clean);
-    if (slot === 'direct_pdf') setOfficialPdfUrl(clean);
-
-    // Clear stale verification result when URL is edited manually
-    if (!preserveResult) {
-      setSlotResults((prev) => {
-        const copy = { ...prev };
-        delete copy[slot];
-        return copy;
-      });
-    }
-
-    setManagedLinks((prev) => {
-      const existingIdx = prev.findIndex((l) => l.linkType === slot);
-      if (!trimmed) {
-        if (existingIdx === -1) return prev;
-        return prev.filter((_, i) => i !== existingIdx);
-      }
-      if (existingIdx >= 0) {
-        return prev.map((item, i) =>
-          i === existingIdx
-            ? { ...item, url: trimmed, isManual: true, protected: true }
-            : item
-        );
-      }
-      return [
-        ...prev,
-        {
-          id: `slot-${slot}-${Date.now()}`,
-          label: defaultLabel,
-          url: trimmed,
-          linkType: slot,
-          isManual: true,
-          protected: true
-        }
-      ];
-    });
-    setManualLinksLocked(true);
-  };
-
-  const handleTestPrimarySlot = async (slot: OfficialLinkSlot) => {
-    const targetUrl =
-      slot === 'official_website'
-        ? officialWebsiteUrl.trim()
-        : slot === 'application_portal'
-        ? officialApplicationUrl.trim()
-        : officialPdfUrl.trim();
-
-    if (!targetUrl) {
-      setSlotResults((prev) => ({
-        ...prev,
-        [slot]: {
-          slot,
-          url: '',
-          finalUrl: '',
-          destinationTitle: '',
-          domain: '',
-          isOfficialDomain: false,
-          isDirectPdf: false,
-          status: 'admin_verification_required',
-          verified: false,
-          reason: 'Admin verification required — URL खाली है।',
-          matchedSignals: [],
-          checkedAt: new Date().toISOString()
-        }
-      }));
-      return;
-    }
-
-    setSlotInspecting((prev) => ({ ...prev, [slot]: true }));
-    setLinksFeedback(null);
-    try {
-      const res = await inspectOfficialLinkDestination({
-        url: targetUrl,
-        slot,
-        title: titleHi || titleEn,
-        slug,
-        category,
-        subcategory,
-        tags: tagsInput.split(',').map((t) => t.trim()).filter(Boolean),
-        organization: organizationHi || organizationEn,
-        postName: postNameHi || postNameEn,
-        advertisementNumber,
-        sourceArticleUrl: officialSourceUrl
-      });
-      setSlotResults((prev) => ({ ...prev, [slot]: res }));
-    } catch (err) {
-      setSlotResults((prev) => ({
-        ...prev,
-        [slot]: {
-          slot,
-          url: targetUrl,
-          finalUrl: targetUrl,
-          destinationTitle: '',
-          domain: '',
-          isOfficialDomain: false,
-          isDirectPdf: slot === 'direct_pdf',
-          status: 'unreachable',
-          verified: false,
-          reason: `Admin verification required — ${err instanceof Error ? err.message : 'Test failed'}`,
-          matchedSignals: [],
-          checkedAt: new Date().toISOString()
-        }
-      }));
-    } finally {
-      setSlotInspecting((prev) => ({ ...prev, [slot]: false }));
-    }
-  };
-
-  const handleTestDraftLink = async () => {
-    const targetUrl = linkDraftUrl.trim();
-    if (!targetUrl) {
-      setLinkDraftError('कृपया जाँच करने से पहले URL दर्ज करें।');
-      return;
-    }
-    const mappedSlot: OfficialLinkSlot =
-      linkDraftType === 'direct_pdf'
-        ? 'direct_pdf'
-        : linkDraftType === 'application_portal'
-        ? 'application_portal'
-        : 'official_website';
-    setLinkDraftInspecting(true);
-    setLinkDraftError(null);
-    try {
-      const res = await inspectOfficialLinkDestination({
-        url: targetUrl,
-        slot: mappedSlot,
-        title: titleHi || titleEn,
-        slug,
-        category,
-        subcategory,
-        tags: tagsInput.split(',').map((t) => t.trim()).filter(Boolean),
-        organization: organizationHi || organizationEn,
-        postName: postNameHi || postNameEn,
-        advertisementNumber,
-        sourceArticleUrl: officialSourceUrl
-      });
-      setLinkDraftInspection(res);
-      if (!res.verified && (res.status === 'mismatch' || res.status === 'blocked_third_party')) {
-        setLinkDraftError(res.reason);
-      }
-    } catch (err) {
-      setLinkDraftError(err instanceof Error ? err.message : 'Link inspection failed.');
-    } finally {
-      setLinkDraftInspecting(false);
-    }
-  };
-
-  const handleDiscoverOfficialLinks = async () => {
-    if (!titleHi.trim() && !titleEn.trim() && !organizationHi.trim() && !organizationEn.trim()) {
-      setErrorMsg('कृपया पहले Article Title या Department/Organization दर्ज करें।');
-      return;
-    }
-    setDiscoveringLinks(true);
-    setLinksFeedback(null);
-    setDiscoveryLimitations([]);
-    try {
-      const result = await discoverPostOfficialLinks({
-        title: titleHi || titleEn,
-        slug,
-        category,
-        subcategory,
-        tags: tagsInput.split(',').map((t) => t.trim()).filter(Boolean),
-        organization: organizationHi || organizationEn,
-        postName: postNameHi || postNameEn,
-        advertisementNumber,
-        sourceArticleUrl: officialSourceUrl,
-        existingOfficialWebsiteUrl: officialWebsiteUrl,
-        existingApplyUrl: officialApplicationUrl,
-        existingPdfUrl: officialPdfUrl
-      });
-      setDiscoveryLimitations(result.limitations || []);
-      const nextSlotResults: Partial<Record<OfficialLinkSlot, VerifiedLinkSlotResult>> = { ...slotResults };
-      let filledCount = 0;
-
-      // Never overwrite an already filled manual link when locked; fill empty slots ONLY with verified URLs!
-      const applySlotIfAllowed = (
-        slot: OfficialLinkSlot,
-        currentVal: string,
-        discovered: VerifiedLinkSlotResult
-      ) => {
-        const hasExistingManual = Boolean(currentVal.trim()) && manualLinksLocked;
-        if (hasExistingManual) return;
-        nextSlotResults[slot] = discovered;
-        if (discovered.verified && discovered.finalUrl) {
-          setPrimarySlotUrl(slot, discovered.finalUrl, true);
-          filledCount += 1;
-        }
-      };
-
-      applySlotIfAllowed('official_website', officialWebsiteUrl, result.officialWebsite);
-      applySlotIfAllowed('application_portal', officialApplicationUrl, result.applyOnline);
-      applySlotIfAllowed('direct_pdf', officialPdfUrl, result.notificationPdf);
-
-      setSlotResults(nextSlotResults);
-      if (filledCount > 0) {
-        setLinksFeedback(
-          `${filledCount} आधिकारिक लिंक वास्तविक गंतव्य निरीक्षण के बाद सत्यापित होकर भरे गए। जिन फ़ील्ड का सत्यापन नहीं हुआ वे खाली हैं ("Admin verification required")।`
-        );
-      } else {
-        setLinksFeedback(
-          'कोई नया स्वचालित रूप से सत्यापित लिंक नहीं मिला — अमान्य या असत्यापित लिंक नहीं जोड़ा गया। जिन फ़ील्ड की पुष्टि नहीं हुई उन्हें खाली रखा गया है ("Admin verification required")।'
-        );
-      }
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Official link discovery failed.');
-    } finally {
-      setDiscoveringLinks(false);
-    }
-  };
 
   const [seoTitle, setSeoTitle] = useState(existingPost?.seoTitle || '');
   const [seoDescription, setSeoDescription] = useState(existingPost?.seoDescription || '');
@@ -820,13 +406,6 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
       .map((t) => t.slice(0, 40))
       .slice(0, 20);
 
-    const syncedLinks = syncManagedLinksToPostFields({
-      links: managedLinks,
-      lockManual: manualLinksLocked,
-      existingEvidence: existingPost?.sourceEvidence || [],
-      existingReviewFlags: existingPost?.reviewFlags || []
-    });
-
     return {
       slug: slugify(slug || titleEn || titleHi),
       titleEn: (titleEn || titleHi).trim(),
@@ -862,9 +441,9 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
       requiredDocuments: requiredDocuments.trim(),
       selectionProcess: selectionProcess.trim(),
       howToApply: howToApply.trim(),
-      officialApplicationUrl: syncedLinks.officialApplicationUrl,
-      officialWebsiteUrl: syncedLinks.officialWebsiteUrl,
-      officialPdfUrl: syncedLinks.officialPdfUrl,
+      officialApplicationUrl: officialApplicationUrl.trim(),
+      officialWebsiteUrl: officialWebsiteUrl.trim(),
+      officialPdfUrl: officialPdfUrl.trim(),
       importantInstructions: importantInstructions.trim(),
       officialSourceName: officialSourceName.trim(),
       officialSourceUrl: officialSourceUrl.trim(),
@@ -874,8 +453,7 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
       focusKeywords: focusKeywords.trim(),
       tags: mergedTags,
       faqs: faqs.filter((f) => f.q.trim() && f.a.trim()),
-      sourceEvidence: syncedLinks.sourceEvidence,
-      reviewFlags: syncedLinks.reviewFlags,
+      sourceEvidence: existingPost?.sourceEvidence || [],
       aiWarnings: existingPost?.aiWarnings || [],
       aiGenerated: existingPost?.aiGenerated || false,
       lastSourceCheckAt: recheckResult?.checkedAt || existingPost?.lastSourceCheckAt || '',
@@ -895,18 +473,6 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
     if (youtubeVideoUrl.trim() && !getSafeYouTubeEmbedUrl(youtubeVideoUrl)) {
       setErrorMsg('कृपया मान्य YouTube वीडियो URL दर्ज करें (उदा. https://www.youtube.com/watch?v=VIDEO_ID) या इस फ़ील्ड को खाली छोड़ दें।');
       return;
-    }
-
-    if (editingLinkId !== null) {
-      setErrorMsg('कृपया पहले खुली हुई लिंक एडिट फ़ॉर्म को Save Link करें या Cancel करें।');
-      return;
-    }
-
-    for (const lnk of managedLinks) {
-      if (!isSafeHttpUrl(lnk.url)) {
-        setErrorMsg(`अमान्य या खाली लिंक URL पाया गया (${lnk.label || 'Important Link'})। कृपया Edit करके सही https:// URL डालें या Delete करें।`);
-        return;
-      }
     }
 
     const payload = buildPayload(targetStatus);
@@ -931,38 +497,6 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
       if (!isSafeHttpUrl(officialSourceUrl)) {
         setErrorMsg('A valid Official Source URL (https://...) is required before publishing.');
         return;
-      }
-      // Never auto-publish mismatched, third-party, or failed/unreachable links
-      const postTags = tagsInput.split(',').map((t) => t.trim()).filter(Boolean);
-      for (const lnk of managedLinks) {
-        const vCheck = validateImportantLinkInput(
-          { label: lnk.label, url: lnk.url, linkType: lnk.linkType },
-          {
-            category,
-            subcategory,
-            title: titleHi || titleEn,
-            slug,
-            tags: postTags,
-            advertisementNumber,
-            organization: organizationHi || organizationEn
-          }
-        );
-        if (
-          vCheck.validationCode === 'THIRD_PARTY_NEWS' ||
-          vCheck.validationCode === 'RECRUITMENT_MISMATCH' ||
-          vCheck.validationCode === 'ADVT_NUMBER_MISMATCH' ||
-          vCheck.validationCode === 'TOPIC_MISMATCH'
-        ) {
-          setErrorMsg(`पब्लिश रोका गया — गलत/असंबंधित लिंक (${lnk.label}): ${vCheck.rejectionReason}`);
-          return;
-        }
-      }
-      for (const slotKey of ['official_website', 'application_portal', 'direct_pdf'] as OfficialLinkSlot[]) {
-        const sRes = slotResults[slotKey];
-        if (sRes && !sRes.verified && sRes.url && (sRes.status === 'mismatch' || sRes.status === 'blocked_third_party')) {
-          setErrorMsg(`पब्लिश रोका गया — ${slotKey.replace(/_/g, ' ')} सत्यापन में विफल है: ${sRes.reason}`);
-          return;
-        }
       }
     }
 
@@ -1091,7 +625,6 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
         hasStructuredSelection: Boolean(selectionProcess.trim()) && !isMissingConfirmationText(selectionProcess),
         hasStructuredHowToApply: previewSteps.length > 0,
         hasStructuredOfficialLinks:
-          managedLinks.some((l) => isSafeHttpUrl(l.url)) ||
           isSafeHttpUrl(officialApplicationUrl) ||
           isSafeHttpUrl(officialPdfUrl) ||
           isSafeHttpUrl(officialWebsiteUrl),
@@ -1816,412 +1349,29 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
               className={inputCls}
             />
           </div>
-          <div className="md:col-span-2 rounded-xl border border-blue-200 bg-blue-50/40 p-3.5 sm:p-4 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="space-y-0.5">
-                <h4 className="text-xs sm:text-sm font-extrabold text-[#0B235B] flex items-center gap-1.5">
-                  <Link2 className="w-4 h-4" />
-                  <span>Important Links Manager (महत्वपूर्ण आधिकारिक लिंक)</span>
-                </h4>
-                <p className="text-[11px] text-slate-600">
-                  हर लिंक को मैनुअली Edit / Delete करें या नया लिंक जोड़ें। Manual Edit किए गए लिंक को AI overwrite नहीं करेगा।
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setManualLinksLocked((prev) => !prev)}
-                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold border cursor-pointer ${
-                    manualLinksLocked
-                      ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
-                      : 'bg-white border-slate-300 text-slate-700'
-                  }`}
-                  title="Toggle AI overwrite protection for Important Links"
-                >
-                  {manualLinksLocked ? <Lock className="w-3 h-3" /> : <Unlock className="w-3 h-3" />}
-                  <span>{manualLinksLocked ? 'Protected (AI Locked)' : 'Auto Mode'}</span>
-                </button>
-                <button
-                  type="button"
-                  disabled={discoveringLinks}
-                  onClick={handleDiscoverOfficialLinks}
-                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold cursor-pointer disabled:opacity-60"
-                >
-                  {discoveringLinks ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ShieldCheck className="w-3.5 h-3.5" />}
-                  <span>{discoveringLinks ? 'Checking Portals...' : 'Discover & Verify Links'}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={openAddLink}
-                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#0B235B] hover:bg-[#071535] text-white text-xs font-bold cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Add New Link</span>
-                </button>
-              </div>
-            </div>
-
-            {discoveryLimitations.length > 0 && (
-              <div className="px-3 py-2 rounded-lg bg-amber-50 border border-amber-200 text-[11px] text-amber-950 space-y-1">
-                {discoveryLimitations.map((lim, i) => (
-                  <p key={i}>• {lim}</p>
-                ))}
-              </div>
-            )}
-
-            {/* 3 Dedicated Editable Official Link Fields (Independent per post) */}
-            <div className="grid grid-cols-1 gap-3">
-              {(
-                [
-                  {
-                    slot: 'official_website' as OfficialLinkSlot,
-                    label: 'Official Website URL (आधिकारिक वेबसाइट)',
-                    value: officialWebsiteUrl,
-                    placeholder: 'https://bpssc.bihar.gov.in/'
-                  },
-                  {
-                    slot: 'application_portal' as OfficialLinkSlot,
-                    label: 'Apply Online URL (ऑनलाइन आवेदन पोर्टल)',
-                    value: officialApplicationUrl,
-                    placeholder: 'https://...'
-                  },
-                  {
-                    slot: 'direct_pdf' as OfficialLinkSlot,
-                    label: 'Notification PDF URL (अधिसूचना / विज्ञापन PDF)',
-                    value: officialPdfUrl,
-                    placeholder: 'https://.../notification.pdf'
-                  }
-                ] as const
-              ).map((field) => {
-                const res = slotResults[field.slot];
-                const isBusy = Boolean(slotInspecting[field.slot]);
-                const hasUrl = Boolean(field.value.trim());
-                return (
-                  <div
-                    key={field.slot}
-                    className={`p-3 rounded-xl border bg-white space-y-2 ${
-                      res?.verified
-                        ? 'border-emerald-300'
-                        : res && (res.status === 'mismatch' || res.status === 'blocked_third_party')
-                        ? 'border-red-300 bg-red-50/20'
-                        : 'border-slate-200'
-                    }`}
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <label className="text-xs font-extrabold text-slate-800">{field.label}</label>
-                      {res?.verified ? (
-                        <span className="px-2 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-[10px] font-bold text-emerald-800">
-                          Verified
-                        </span>
-                      ) : res?.status === 'blocked_third_party' ? (
-                        <span className="px-2 py-0.5 rounded bg-red-50 border border-red-200 text-[10px] font-bold text-red-700">
-                          Blocked (Third-Party)
-                        </span>
-                      ) : res?.status === 'mismatch' ? (
-                        <span className="px-2 py-0.5 rounded bg-red-50 border border-red-200 text-[10px] font-bold text-red-700">
-                          Mismatch
-                        </span>
-                      ) : res?.status === 'unreachable' ? (
-                        <span className="px-2 py-0.5 rounded bg-amber-50 border border-amber-300 text-[10px] font-bold text-amber-900">
-                          Unreachable · Admin verification required
-                        </span>
-                      ) : (
-                        <span className="px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-[10px] font-bold text-slate-600">
-                          Admin verification required
-                        </span>
-                      )}
-                    </div>
-                    <div className="flex flex-col sm:flex-row gap-2">
-                      <input
-                        type="url"
-                        value={field.value}
-                        onChange={(e) => setPrimarySlotUrl(field.slot, e.target.value)}
-                        placeholder={field.placeholder}
-                        className={inputCls}
-                      />
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <button
-                          type="button"
-                          disabled={isBusy || !hasUrl}
-                          onClick={() => handleTestPrimarySlot(field.slot)}
-                          className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 border border-blue-200 text-xs font-bold text-[#0B235B] cursor-pointer disabled:opacity-50"
-                        >
-                          {isBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ExternalLink className="w-3.5 h-3.5" />}
-                          <span>Test Link</span>
-                        </button>
-                        {hasUrl && (
-                          <button
-                            type="button"
-                            onClick={() => setPrimarySlotUrl(field.slot, '')}
-                            className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-red-50 hover:bg-red-100 border border-red-200 text-xs font-bold text-red-700 cursor-pointer"
-                            title="Clear / Delete URL"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                            <span>Delete</span>
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                    {res && (
-                      <div className="text-[11px] text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-2 space-y-0.5">
-                        {res.destinationTitle && (
-                          <p className="font-bold text-slate-900">
-                            Destination Title: <span className="font-semibold">{res.destinationTitle}</span>
-                          </p>
-                        )}
-                        <p className={res.verified ? 'text-emerald-800 font-semibold' : 'text-amber-900 font-medium'}>
-                          {res.reason}
-                        </p>
-                        {(res.domain || res.httpStatus || res.matchedSignals.length > 0) && (
-                          <p className="text-[10px] text-slate-500">
-                            {[
-                              res.domain ? `Domain: ${res.domain}` : '',
-                              res.httpStatus ? `HTTP ${res.httpStatus}` : '',
-                              res.inspectedContentType && res.inspectedContentType !== 'unknown'
-                                ? `Type: ${res.inspectedContentType.toUpperCase()}`
-                                : '',
-                              ...res.matchedSignals
-                            ]
-                              .filter(Boolean)
-                              .join(' · ')}
-                          </p>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-
-            {linksFeedback && (
-              <div className="px-3 py-2 rounded-lg bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-900">
-                {linksFeedback}
-              </div>
-            )}
-
-            {editingLinkId !== null && (
-              <div className="p-3.5 rounded-xl bg-white border-2 border-[#0B235B] space-y-3">
-                <p className="text-xs font-extrabold text-[#0B235B]">
-                  {editingLinkId === 'new' ? 'Add New Official Link (नया लिंक जोड़ें)' : 'Edit Official Link (लिंक बदलें)'}
-                </p>
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                  <div>
-                    <label className={labelCls}>Link Title / Label</label>
-                    <input
-                      type="text"
-                      value={linkDraftLabel}
-                      onChange={(e) => setLinkDraftLabel(e.target.value)}
-                      placeholder="उदा. BSEB Class 12 Model Paper PDF"
-                      className={inputCls}
-                    />
-                  </div>
-                  <div>
-                    <label className={labelCls}>Link URL (https://...) *</label>
-                    <input
-                      type="url"
-                      value={linkDraftUrl}
-                      onChange={(e) => {
-                        setLinkDraftUrl(e.target.value);
-                        setLinkDraftError(null);
-                      }}
-                      placeholder="https://biharboardonline.bihar.gov.in/..."
-                      className={inputCls}
-                    />
-                  </div>
-                  <div>
-                    <label className={labelCls}>Link Type</label>
-                    <select
-                      value={linkDraftType}
-                      onChange={(e) => setLinkDraftType(e.target.value as ManualLinkType)}
-                      className={inputCls}
-                    >
-                      {MANUAL_LINK_TYPE_OPTIONS.map((opt) => (
-                        <option key={opt.value} value={opt.value}>
-                          {opt.labelEn} ({opt.labelHi})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-
-                {linkDraftError && (
-                  <div className="px-3 py-2 rounded-lg bg-red-50 border border-red-200 text-xs font-bold text-red-700 flex items-start gap-1.5">
-                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                    <span>{linkDraftError}</span>
-                  </div>
-                )}
-
-                {linkDraftCheck && linkDraftCheck.valid && (
-                  <div
-                    className={`px-3 py-2 rounded-lg border text-xs space-y-1 ${
-                      linkDraftCheck.isTopicRelevant && !linkDraftCheck.isLabelMismatched && linkDraftCheck.isOfficialDomain
-                        ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
-                        : 'bg-amber-50 border-amber-300 text-amber-950'
-                    }`}
-                  >
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-bold">
-                      <span>Domain: {linkDraftCheck.domain}</span>
-                      <span>{linkDraftCheck.isOfficialDomain ? 'Official (.gov/.nic/.ac)' : 'Non-Official Domain'}</span>
-                      <span>{linkDraftCheck.isDirectPdf ? 'Direct PDF' : 'Webpage / Portal'}</span>
-                      <span>Topic Check ({linkDraftCheck.topicKind.replace(/_/g, ' ')}): {linkDraftCheck.isTopicRelevant ? 'Match' : 'Mismatch!'}</span>
-                    </div>
-                    {linkDraftCheck.warnings.map((w, wi) => (
-                      <p key={wi} className="text-[11px] font-medium">• {w}</p>
-                    ))}
-                  </div>
-                )}
-
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      onClick={handleCheckLinkDraft}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 border border-blue-200 text-xs font-bold text-[#0B235B] cursor-pointer"
-                    >
-                      <ShieldCheck className="w-3.5 h-3.5" />
-                      <span>Verify Domain &amp; Topic</span>
-                    </button>
-                    <button
-                      type="button"
-                      disabled={linkDraftInspecting || !linkDraftUrl.trim()}
-                      onClick={handleTestDraftLink}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-xs font-bold text-indigo-800 cursor-pointer disabled:opacity-50"
-                    >
-                      {linkDraftInspecting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ExternalLink className="w-3.5 h-3.5" />}
-                      <span>Test Link</span>
-                    </button>
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      onClick={cancelLinkDraft}
-                      className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700 cursor-pointer"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleSaveLinkDraft}
-                      className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
-                    >
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                      <span>Save Link</span>
-                    </button>
-                  </div>
-                </div>
-                {linkDraftInspection && (
-                  <div
-                    className={`px-3 py-2 rounded-lg border text-xs space-y-0.5 ${
-                      linkDraftInspection.verified
-                        ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
-                        : 'bg-amber-50 border-amber-300 text-amber-950'
-                    }`}
-                  >
-                    <p className="font-bold">
-                      Destination Title: {linkDraftInspection.destinationTitle || '—'} ({linkDraftInspection.verified ? 'Verified' : 'Admin verification required'})
-                    </p>
-                    <p className="text-[11px]">{linkDraftInspection.reason}</p>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {managedLinks.length === 0 ? (
-              <p className="text-xs text-slate-500 bg-white border border-dashed border-slate-300 rounded-xl p-3">
-                अभी कोई Official Link जुड़ा नहीं है। नया लिंक जोड़ने के लिए "Add New Link" पर क्लिक करें।
-              </p>
-            ) : (
-              <div className="space-y-2">
-                {managedLinks.map((lnk) => {
-                  const v = validateImportantLinkInput(
-                    { label: lnk.label, url: lnk.url, linkType: lnk.linkType },
-                    {
-                      category,
-                      subcategory,
-                      title: titleHi || titleEn,
-                      slug,
-                      tags: tagsInput.split(',').map((t) => t.trim()).filter(Boolean),
-                      advertisementNumber,
-                      organization: organizationHi || organizationEn
-                    }
-                  );
-                  return (
-                    <div
-                      key={lnk.id}
-                      className={`p-3 rounded-xl bg-white border flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 ${
-                        !v.valid || !v.isTopicRelevant ? 'border-amber-300 bg-amber-50/30' : 'border-slate-200'
-                      }`}
-                    >
-                      <div className="min-w-0 space-y-1">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="text-xs sm:text-sm font-extrabold text-slate-900 break-words">
-                            {lnk.label}
-                          </span>
-                          <span className="px-2 py-0.5 rounded bg-slate-100 text-[10px] font-bold text-slate-700">
-                            {getManualLinkTypeLabel(lnk.linkType)}
-                          </span>
-                          {lnk.protected && (
-                            <span className="px-2 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-[10px] font-bold text-emerald-800 inline-flex items-center gap-0.5">
-                              <Lock className="w-2.5 h-2.5" /> Manual
-                            </span>
-                          )}
-                          {!v.isTopicRelevant && (
-                            <span
-                              title={v.rejectionReason || undefined}
-                              className="px-2 py-0.5 rounded bg-red-50 border border-red-200 text-[10px] font-bold text-red-700 inline-flex items-center gap-0.5"
-                            >
-                              <AlertTriangle className="w-2.5 h-2.5" />{' '}
-                              {v.validationCode === 'RECRUITMENT_MISMATCH'
-                                ? 'Wrong Recruitment'
-                                : v.validationCode === 'ADVT_NUMBER_MISMATCH'
-                                ? 'Wrong Advt No.'
-                                : v.validationCode === 'THIRD_PARTY_NEWS'
-                                ? 'Third-Party Site'
-                                : 'Topic Mismatch'}
-                            </span>
-                          )}
-                          {v.valid && v.isTopicRelevant && !v.isOfficialDomain && (
-                            <span className="px-2 py-0.5 rounded bg-amber-50 border border-amber-200 text-[10px] font-bold text-amber-800">
-                              External Domain
-                            </span>
-                          )}
-                        </div>
-                        <a
-                          href={isSafeHttpUrl(lnk.url) ? lnk.url : undefined}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="text-[11px] text-blue-700 hover:underline break-all inline-flex items-center gap-1"
-                        >
-                          <span>{lnk.url}</span>
-                          {v.domain && <span className="text-slate-500">({v.domain})</span>}
-                        </a>
-                      </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => openEditLink(lnk)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-blue-50 border border-slate-200 hover:border-blue-300 text-xs font-bold text-[#0B235B] cursor-pointer"
-                        >
-                          <Pencil className="w-3.5 h-3.5" />
-                          <span>Edit Link</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteManagedLink(lnk.id)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-red-50 hover:bg-red-100 border border-red-200 text-xs font-bold text-red-700 cursor-pointer"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                          <span>Delete</span>
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-            <p className="text-[11px] text-slate-500">
-              Firebase Starter Tier में सीधे आधिकारिक सरकारी वेबसाइट के PDF का HTTPS URL जोड़ें। Save करने पर ये लिंक Preview और Published Article दोनों में तुरंत अपडेट होंगे।
-            </p>
+          <div className="md:col-span-2">
+            <ImportantLinksEditor
+              values={{
+                officialWebsiteUrl,
+                officialApplicationUrl,
+                officialPdfUrl
+              }}
+              labels={{
+                officialWebsiteUrl: profile.fields.officialWebsiteUrl.labelHi || profile.fields.officialWebsiteUrl.labelEn,
+                officialApplicationUrl: profile.fields.officialApplicationUrl.labelHi || profile.fields.officialApplicationUrl.labelEn,
+                officialPdfUrl: profile.fields.officialPdfUrl.labelHi || profile.fields.officialPdfUrl.labelEn
+              }}
+              topicTitle={titleHi || titleEn}
+              manuallyEdited={linksManuallyEdited}
+              onChange={(nextValues) => {
+                setLinksManuallyEdited(true);
+                setOfficialWebsiteUrl(nextValues.officialWebsiteUrl);
+                setOfficialApplicationUrl(nextValues.officialApplicationUrl);
+                setOfficialPdfUrl(nextValues.officialPdfUrl);
+              }}
+              compact
+              headingHi="Important Links (Edit / Delete / Add)"
+            />
           </div>
           <div className="md:col-span-2">
             <label className={labelCls}>Important Instructions</label>
@@ -2645,92 +1795,46 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
                   </div>
                 )}
                 {(() => {
-                  const manualWebsite = managedLinks.find((l) => l.linkType === 'official_website');
-                  const manualWebsiteIsOfficial = Boolean(
-                    manualWebsite &&
-                      (() => {
-                        try {
-                          const host = new URL(manualWebsite.url).hostname.toLowerCase().replace(/^www\./, '');
-                          return /\.(gov\.in|nic\.in|ac\.in|edu\.in|res\.in|gov)$/i.test(host);
-                        } catch {
-                          return false;
-                        }
-                      })()
-                  );
-                  const previewLinksResult = buildCleanImportantLinks({
-                    officialWebsiteUrl: manualLinksLocked
-                      ? manualWebsiteIsOfficial
-                        ? manualWebsite?.url || ''
-                        : ''
-                      : officialWebsiteUrl,
-                    officialApplicationUrl: manualLinksLocked ? '' : officialApplicationUrl,
-                    officialPdfUrl: manualLinksLocked ? '' : officialPdfUrl,
+                  const previewLinks = buildCleanImportantLinks({
+                    officialWebsiteUrl,
                     officialSourceUrl,
-                    officialSourceName: manualWebsiteIsOfficial ? manualWebsite?.label || officialSourceName : officialSourceName,
-                    extraLinks: manualLinksLocked
-                      ? managedLinks
-                          .filter((l) => !(manualWebsiteIsOfficial && l.id === manualWebsite?.id))
-                          .map((l) => ({
-                            label: l.label,
-                            url: l.url,
-                            type: mapManualLinkTypeToClassifierType(l.linkType),
-                            isDirectPdf: l.linkType === 'direct_pdf',
-                            isManualProtected: true
-                          }))
-                      : managedLinks.map((l) => ({
-                          label: l.label,
-                          url: l.url,
-                          type: mapManualLinkTypeToClassifierType(l.linkType),
-                          isDirectPdf: l.linkType === 'direct_pdf',
-                          isManualProtected: l.protected
-                        })),
-                    category,
-                    subcategory,
-                    title: titleHi || titleEn,
-                    slug,
-                    tags: tagsInput.split(',').map((t) => t.trim()).filter(Boolean),
-                    advertisementNumber,
-                    organization: organizationHi || organizationEn,
+                    officialSourceName,
+                    officialApplicationUrl,
+                    officialApplicationLabel: profile.fields.officialApplicationUrl.labelHi || profile.fields.officialApplicationUrl.labelEn,
+                    officialPdfUrl,
+                    officialPdfLabel: profile.fields.officialPdfUrl.labelHi || profile.fields.officialPdfUrl.labelEn,
+                    topicTitle: titleHi || titleEn,
                     isHindi: true,
-                    maxLinks: Math.max(1, Math.min(manualLinksLocked ? 5 : 3, managedLinks.length || 3)),
-                    manualLinksLocked
+                    maxLinks: 3
                   });
-
-                  if (!previewLinksResult.officialWebsite && previewLinksResult.links.length === 0) {
-                    return null;
-                  }
-
+                  if (previewLinks.links.length === 0) return null;
                   return (
-                    <div className="p-3.5 rounded-xl bg-blue-50/60 border border-blue-200 space-y-2.5">
-                      <p className="text-xs font-extrabold text-[#0B235B]">Important Official Links / आधिकारिक लिंक</p>
-                      {previewLinksResult.officialWebsite && (
-                        <p className="text-xs text-slate-800">
-                          <span className="font-bold">Official Website:</span>{' '}
-                          {previewLinksResult.officialWebsite.name} ({previewLinksResult.officialWebsite.displayUrl})
-                        </p>
-                      )}
-                      {previewLinksResult.links.length > 0 && (
-                        <div className="divide-y divide-slate-200 bg-white rounded-xl border border-slate-200 overflow-hidden">
-                          {previewLinksResult.links.map((lnk) => (
-                            <div key={lnk.key} className="px-3 py-2 flex flex-wrap items-center justify-between gap-2">
-                              <span className="text-xs font-bold text-slate-900 break-words">{lnk.label}</span>
-                              <a
-                                href={lnk.url}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className={`inline-flex items-center gap-1 px-3 py-1 rounded-lg text-[11px] font-extrabold ${
-                                  lnk.isPdf
-                                    ? 'bg-red-600 text-white'
-                                    : 'bg-[#0B235B] text-white'
-                                }`}
-                              >
-                                <span>{lnk.actionLabel}</span>
-                                <ExternalLink className="w-3 h-3" />
-                              </a>
-                            </div>
-                          ))}
-                        </div>
-                      )}
+                    <div className="rounded-xl border border-[#CBD5E1] bg-white overflow-hidden">
+                      <div className="px-3.5 py-2.5 bg-[#0B235B] text-white text-xs font-extrabold">
+                        महत्वपूर्ण लिंक (Important Links)
+                      </div>
+                      <div className="divide-y divide-[#E2E8F0]">
+                        {previewLinks.links.map((lnk) => (
+                          <div key={lnk.key} className="p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                            <span className="font-bold text-black break-words">{lnk.label}</span>
+                            <a
+                              href={lnk.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className={
+                                lnk.isPdf
+                                  ? 'inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-red-600 text-white font-extrabold'
+                                  : lnk.kind === 'official'
+                                  ? 'inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-[#0B235B] bg-white text-[#0B235B] font-extrabold'
+                                  : 'inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#0B235B] text-[#FACC15] font-extrabold'
+                              }
+                            >
+                              <span>{lnk.actionLabel}</span>
+                              {!lnk.isPdf && <ExternalLink className="w-3 h-3" />}
+                            </a>
+                          </div>
+                        ))}
+                      </div>
                     </div>
                   );
                 })()}

@@ -1,9 +1,4 @@
 import { CmsPost } from '../types/cms';
-import {
-  detectLinkTopicKind,
-  getTopicLinkLabels,
-  type LinkTopicDetectionInput
-} from './linkRelevance';
 
 export const MISSING_CONFIRMATION_HI = 'अभी आधिकारिक पुष्टि उपलब्ध नहीं है।';
 export const MISSING_CONFIRMATION_EN = 'Official confirmation not available';
@@ -112,94 +107,8 @@ export function getPostProfileType(category?: string): PostProfileType {
   return 'general';
 }
 
-export function getPostContentProfile(
-  category?: string,
-  context?: Omit<LinkTopicDetectionInput, 'category'>
-): PostContentProfile {
+export function getPostContentProfile(category?: string): PostContentProfile {
   const type = getPostProfileType(category);
-  const detectedTopic = context
-    ? detectLinkTopicKind({ ...context, category })
-    : null;
-  const catLower = (category || '').toLowerCase().trim();
-  const isStrictAdmissionCategory =
-    catLower === 'admission' || catLower === 'deled';
-
-  const applyTopicLinkOverrides = (profile: PostContentProfile): PostContentProfile => {
-    if (
-      detectedTopic &&
-      (detectedTopic === 'model_paper' ||
-        detectedTopic === 'admit_card' ||
-        detectedTopic === 'result' ||
-        detectedTopic === 'answer_key')
-    ) {
-      const lbl = getTopicLinkLabels(detectedTopic);
-      return {
-        ...profile,
-        badgeEn:
-          detectedTopic === 'model_paper'
-            ? 'Model Paper'
-            : detectedTopic === 'admit_card'
-            ? 'Admit Card'
-            : detectedTopic === 'result'
-            ? 'Result'
-            : 'Answer Key',
-        badgeHi:
-          detectedTopic === 'model_paper'
-            ? 'मॉडल पेपर'
-            : detectedTopic === 'admit_card'
-            ? 'एडमिट कार्ड'
-            : detectedTopic === 'result'
-            ? 'रिजल्ट'
-            : 'उत्तर कुंजी',
-        fields: {
-          ...profile.fields,
-          officialApplicationUrl: {
-            ...profile.fields.officialApplicationUrl,
-            labelEn: lbl.primaryEn,
-            labelHi: lbl.primaryHi
-          },
-          officialPdfUrl: {
-            ...profile.fields.officialPdfUrl,
-            labelEn: lbl.pdfEn,
-            labelHi: lbl.pdfHi
-          },
-          officialWebsiteUrl: {
-            ...profile.fields.officialWebsiteUrl,
-            labelEn: lbl.websiteEn,
-            labelHi: lbl.websiteHi
-          }
-        }
-      };
-    }
-
-    // Never force "Admission" labels onto general education / bihar-board / university posts
-    if (profile.type === 'admission' && !isStrictAdmissionCategory && detectedTopic !== 'admission') {
-      const neutral = getTopicLinkLabels('education');
-      return {
-        ...profile,
-        fields: {
-          ...profile.fields,
-          officialApplicationUrl: {
-            ...profile.fields.officialApplicationUrl,
-            labelEn: neutral.primaryEn,
-            labelHi: neutral.primaryHi
-          },
-          officialPdfUrl: {
-            ...profile.fields.officialPdfUrl,
-            labelEn: neutral.pdfEn,
-            labelHi: neutral.pdfHi
-          },
-          officialWebsiteUrl: {
-            ...profile.fields.officialWebsiteUrl,
-            labelEn: neutral.websiteEn,
-            labelHi: neutral.websiteHi
-          }
-        }
-      };
-    }
-
-    return profile;
-  };
 
   switch (type) {
     case 'scholarship':
@@ -319,7 +228,7 @@ export function getPostContentProfile(
       };
 
     case 'admission':
-      return applyTopicLinkOverrides({
+      return {
         type: 'admission',
         badgeEn: 'Admission / Education',
         badgeHi: 'एडमिशन / शिक्षा अपडेट',
@@ -341,21 +250,11 @@ export function getPostContentProfile(
           requiredDocuments: { showByDefault: true, important: true, labelEn: 'Required Documents', labelHi: 'आवश्यक दस्तावेज' },
           selectionProcess: { showByDefault: true, important: false, labelEn: 'Admission / Counselling Process', labelHi: 'प्रवेश / काउंसलिंग प्रक्रिया' },
           howToApply: { showByDefault: true, important: true, labelEn: 'How to Apply (Short Numbered Steps)', labelHi: 'आवेदन कैसे करें (संक्षिप्त क्रमबद्ध चरण)' },
-          officialApplicationUrl: {
-            showByDefault: true,
-            important: true,
-            labelEn: isStrictAdmissionCategory ? 'Official Admission Apply Link' : 'Related Official Link',
-            labelHi: isStrictAdmissionCategory ? 'आधिकारिक एडमिशन लिंक' : 'संबंधित आधिकारिक लिंक'
-          },
-          officialPdfUrl: {
-            showByDefault: true,
-            important: false,
-            labelEn: isStrictAdmissionCategory ? 'Official Prospectus / Notice PDF' : 'Official Notification / PDF',
-            labelHi: isStrictAdmissionCategory ? 'आधिकारिक प्रॉस्पेक्टस / सूचना PDF' : 'आधिकारिक सूचना / PDF दस्तावेज़'
-          },
+          officialApplicationUrl: { showByDefault: true, important: true, labelEn: 'Official Admission Apply Link', labelHi: 'आधिकारिक एडमिशन लिंक' },
+          officialPdfUrl: { showByDefault: true, important: false, labelEn: 'Official Prospectus / Notice PDF', labelHi: 'आधिकारिक प्रॉस्पेक्टस / सूचना PDF' },
           officialWebsiteUrl: { showByDefault: true, important: true, labelEn: 'Official Board / University Portal', labelHi: 'आधिकारिक बोर्ड / विश्वविद्यालय पोर्टल' }
         }
-      });
+      };
 
     case 'service':
       return {
@@ -387,7 +286,7 @@ export function getPostContentProfile(
       };
 
     default:
-      return applyTopicLinkOverrides({
+      return {
         type: 'general',
         badgeEn: 'Government Update',
         badgeHi: 'सरकारी अपडेट',
@@ -413,7 +312,7 @@ export function getPostContentProfile(
           officialPdfUrl: { showByDefault: true, important: false, labelEn: 'Official Notification PDF', labelHi: 'आधिकारिक नोटिफिकेशन PDF' },
           officialWebsiteUrl: { showByDefault: true, important: false, labelEn: 'Official Website Link', labelHi: 'आधिकारिक वेबसाइट' }
         }
-      });
+      };
   }
 }
 

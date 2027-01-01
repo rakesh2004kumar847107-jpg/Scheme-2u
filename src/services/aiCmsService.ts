@@ -616,11 +616,7 @@ export async function autoVerifyPostWithAi(
           seoTitle: post.seoTitle,
           seoDescription: post.seoDescription,
           publicationStatus: post.publicationStatus,
-          sourceChangedFlag: post.sourceChangedFlag,
-          reviewFlags: Array.isArray(post.reviewFlags) ? post.reviewFlags.slice(0, 12) : [],
-          sourceEvidence: Array.isArray(post.sourceEvidence)
-            ? post.sourceEvidence.slice(0, 30).map((ev) => ({ field: ev.field }))
-            : []
+          sourceChangedFlag: post.sourceChangedFlag
         }
       })
     },
