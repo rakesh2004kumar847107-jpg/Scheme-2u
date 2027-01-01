@@ -1,5 +1,6 @@
 import { doesBannerMatchTopic, isPresenterAssetUrl, ORIGINAL_PRESENTER_ASSET_PATH } from './localAssets';
 import { isSafeHttpUrl } from '../types/cms';
+import { auditPublicPostForInternalLabels } from './publicContentCleaner';
 
 export interface ArticleValidationCheck {
   id:
@@ -12,7 +13,8 @@ export interface ArticleValidationCheck {
     | 'scheme2u_branding_intact'
     | 'shared_template_ready'
     | 'source_coverage_complete'
-    | 'hindi_language_quality';
+    | 'hindi_language_quality'
+    | 'clean_public_content';
   labelHi: string;
   labelEn: string;
   severity: 'error' | 'warning';
@@ -342,6 +344,37 @@ export function validateArticleBeforePublish(input: ValidatableArticleInput): Ar
         : 'हिंदी वर्तनी, शब्दावली और सभी तथ्य (तिथि, राशि, रिक्ति, लिंक) पूरी तरह सुरक्षित हैं।'
     });
   }
+
+  // 11. Public Content Cleanliness Check — zero internal verification/fact-checking labels
+  const internalLabelAudit = auditPublicPostForInternalLabels({
+    titleHi: input.titleHi,
+    titleEn: input.titleEn,
+    shortSummaryHi: input.shortSummaryHi,
+    fullContentHi: input.fullContentHi,
+    bannerHeadlineHi: input.bannerHeadlineHi,
+    organizationHi: input.organizationHi,
+    totalVacancies: input.totalVacancies,
+    applicationStartDate: input.applicationStartDate,
+    applicationLastDate: input.applicationLastDate,
+    applicationFee: input.applicationFee,
+    ageLimit: input.ageLimit,
+    salaryPayScale: input.salaryPayScale,
+    faqs: input.faqs
+  });
+  checks.push({
+    id: 'clean_public_content',
+    labelHi: 'Public लेख साफ़ (आंतरिक सत्यापन लेबल रहित)',
+    labelEn: 'Clean Public Content (No Internal Labels)',
+    severity: 'error',
+    passed: !internalLabelAudit.hasLeaks,
+    detailHi: internalLabelAudit.hasLeaks
+      ? `Public लेख में ${internalLabelAudit.totalMatches} आंतरिक लेबल मिले (${Array.from(
+          new Set(internalLabelAudit.matches.map((m) => m.label))
+        )
+          .slice(0, 4)
+          .join(', ')})। कृपया Publish से पहले इन्हें हटाएँ।`
+      : 'Public लेख, तिथियाँ, तालिकाएँ और FAQs पूरी तरह साफ़ और पाठकों के अनुकूल हैं।'
+  });
 
   const errors = checks.filter((c) => c.severity === 'error' && !c.passed);
   const warnings = checks.filter((c) => c.severity === 'warning' && !c.passed);

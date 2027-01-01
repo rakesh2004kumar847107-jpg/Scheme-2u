@@ -13,6 +13,10 @@
 import type { SourceFactRecord, SourceConflictRecord } from './chunkedExtractor';
 import { isRecognizedOfficialPortalUrl } from '../../src/utils/articleSanitizer';
 import { isPromotionalOrSocialUrl } from './brandingScrubber';
+import {
+  detectInternalVerificationLabels,
+  PUBLIC_CONTENT_CLEANLINESS_PROMPT_RULE
+} from '../../src/utils/publicContentCleaner';
 
 export type ResearchCategoryKey =
   | 'recruitment'
@@ -77,7 +81,8 @@ export interface EditorIssueItem {
     | 'EMPTY_HEADING'
     | 'RAW_JSON_OR_METADATA'
     | 'INCOMPLETE_ENDING'
-    | 'UNCONFIRMED_CONFLICT';
+    | 'UNCONFIRMED_CONFLICT'
+    | 'INTERNAL_VERIFICATION_LABEL';
   severity: 'high' | 'medium' | 'info';
   messageHi: string;
 }
@@ -471,10 +476,18 @@ export function formatResearchBriefForPrompt(
     lines.push(
       `- Verified Fact Counts: Source Confirmed=${brief.sourceConfirmedCount}, Unverified=${brief.unverifiedCount}, Conflicting=${brief.conflictingCount}`
     );
-    lines.push(`- Fact Status Ledger (NEVER mark Unverified as officially confirmed):`);
-    for (const vf of verifiedFacts.filter((x) => x.field !== 'official_url').slice(0, 35)) {
+    lines.push(
+      `- INTERNAL Fact Status Ledger (STRICTLY INTERNAL — NEVER copy bracketed tags like [Source Confirmed], [Unverified], [Conflicting Information], "संदर्भ स्रोत अनुसार", or "असत्यापित" into the public article or tables!):`
+    );
+    for (const vf of verifiedFacts.filter((x) => x.field !== 'official_url').slice(0, 100)) {
       lines.push(`  * [${vf.verificationStatus}] ${vf.labelHi}: "${vf.value}"`);
     }
+    lines.push(
+      `- ZERO OMISSION RULE: Include EVERY non-conflicting verified fact above inside its appropriate Hindi section. Do NOT shorten or omit dates, fees, eligibility, documents, selection process, vacancies, or bottom-of-page instructions.`
+    );
+    lines.push(
+      `- PUBLIC DISPLAY RULE: Write confirmed facts cleanly with zero brackets. If a date/fact is Conflicting without official confirmation, do NOT publish the disputed date as confirmed — write plain Hindi ("आधिकारिक अंतिम तिथि की पुष्टि उपलब्ध नहीं है। कृपया आधिकारिक नोटिस देखें।" / "आधिकारिक तिथि की पुष्टि उपलब्ध नहीं है। कृपया आधिकारिक नोटिस देखें।") and record the conflict ONLY inside warnings[] / sourceEvidence[].`
+    );
   }
   return lines.join('\n');
 }
@@ -619,6 +632,17 @@ export function inspectDraftAsProfessionalEditor(params: {
       messageHi: 'लेख में Raw JSON या आंतरिक मेटाडेटा का संकेत मिला।'
     });
   }
+  const leakedInternalLabels = detectInternalVerificationLabels(body);
+  if (leakedInternalLabels.length > 0) {
+    issues.push({
+      code: 'INTERNAL_VERIFICATION_LABEL',
+      severity: 'high',
+      messageHi: `Public लेख में ${leakedInternalLabels.length} आंतरिक सत्यापन/तकनीकी लेबल मिले (${leakedInternalLabels
+        .slice(0, 3)
+        .map((l) => l.label)
+        .join(', ')}) — इन्हें हटाकर साफ पाठक-उपयोगी हिंदी लिखें।`
+    });
+  }
   if (params.duplicateLinesRemoved > 0) {
     issues.push({
       code: 'DUPLICATE_CONTENT',
@@ -668,12 +692,23 @@ export function inspectDraftAsProfessionalEditor(params: {
 export function buildEditorRepairPrompt(params: {
   titleHi: string;
   currentBodyHi: string;
-  missingFacts: Array<{ field: string; labelHi: string; value: string; sourceUrl: string }>;
+  missingFacts: Array<{
+    field: string;
+    labelHi: string;
+    value: string;
+    sourceUrl: string;
+    snippet?: string;
+    sectionHintHi?: string;
+  }>;
   issues: EditorIssueItem[];
 }): string {
   const missingBlock = params.missingFacts
-    .slice(0, 12)
-    .map((m) => `- ${m.labelHi}: "${m.value}" (Source: ${m.sourceUrl})`)
+    .slice(0, 50)
+    .map((m, idx) => {
+      const target = m.sectionHintHi ? ` | Target Section: ${m.sectionHintHi}` : '';
+      const ctx = m.snippet ? ` | Source Context: "${m.snippet.slice(0, 160)}"` : '';
+      return `${idx + 1}. ${m.labelHi}: "${m.value}"${target}${ctx}`;
+    })
     .join('\n');
 
   const issueBlock = params.issues
@@ -682,21 +717,23 @@ export function buildEditorRepairPrompt(params: {
     .join('\n');
 
   return `You are the Senior Hindi Professional Editor & Fact-Checker for **Scheme 2U**.
-Review and revise ONLY the provided Hindi Markdown article below to fix the listed issues.
+Review and revise ONLY the provided Hindi Markdown article below to fix EVERY listed issue and weave in EVERY missing verified source fact.
 
 STRICT RULES:
-1. Insert every missing verified source fact listed below into the MOST APPROPRIATE existing section (or add one short clean section if none fits). Copy dates, amounts, fees, advt numbers, and counts EXACTLY — NEVER change or invent any number, date, URL, or rule.
-2. Remove any raw JSON, internal metadata, stray pipe dividers ("| --- |", "||"), empty headings, or duplicate paragraphs/bullets.
-3. Every Markdown table row MUST be on its own line starting and ending with "|", with a proper "| --- | --- |" divider on line 2 and equal column counts. If tabular data cannot fit cleanly, convert it into a crisp bullet list.
-4. Do NOT embed raw .pdf URLs inside prose paragraphs (keep links only as general references to the Important Links section below).
-5. Preserve ALL accurate existing Hindi content, simple natural Devanagari style, and the disclaimer at the end.
+1. **ZERO OMISSION**: Insert EVERY single missing non-conflicting source fact numbered below into its exact Target Section (create the matching clean Hindi "## " heading if it does not exist yet). Copy dates, amounts, fees, advt numbers, and counts EXACTLY — NEVER change, shorten, drop, or invent any number, date, URL, or rule.
+2. **NO CONFLICTING DATE CONFIRMATION**: Never invent or confirm a disputed/conflicting date. If an issue warns about a conflict, keep the neutral Hindi confirmation message.
+3. Remove any raw JSON, internal metadata, stray pipe dividers ("| --- |", "||"), empty headings, or duplicate paragraphs/bullets.
+4. Every Markdown table row MUST be on its own line starting and ending with "|", with a proper "| --- | --- |" divider on line 2 and equal column counts. If tabular data cannot fit cleanly, convert it into a crisp bullet list.
+5. Do NOT embed raw .pdf URLs inside prose paragraphs (keep links only as general references to the Important Links section below).
+6. Preserve ALL accurate existing Hindi content, simple natural Devanagari style, and the disclaimer at the end. NEVER drop existing dates or tables while inserting new facts.
+7. ${PUBLIC_CONTENT_CLEANLINESS_PROMPT_RULE}
 
 ARTICLE TITLE: ${params.titleHi}
 
 DETECTED EDITOR ISSUES TO FIX:
 ${issueBlock || '- Polish clarity and structure without dropping facts.'}
 
-MISSING SOURCE FACTS TO WEAVE IN EXACTLY:
+MISSING SOURCE FACTS TO WEAVE IN EXACTLY (ALL ${params.missingFacts.length}):
 ${missingBlock || '- None'}
 
 CURRENT ARTICLE MARKDOWN:

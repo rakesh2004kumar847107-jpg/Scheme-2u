@@ -7,7 +7,17 @@
  */
 
 import type { SourceScanReport } from '../sourceFetcher';
-import type { SourceFactRecord, SourceConflictRecord } from './chunkedExtractor';
+import {
+  type SourceFactRecord,
+  type SourceConflictRecord,
+  EN_MONTHS_SHORT,
+  EN_MONTHS_FULL,
+  HI_MONTHS_STD,
+  HI_MONTHS_ALT,
+  parseDateParts,
+  toAsciiDigits,
+  getSectionHintForField
+} from './chunkedExtractor';
 
 export type MissingBucketCode =
   | 'A_MISSING_IN_ARTICLE'
@@ -20,8 +30,10 @@ export interface FactCoverageEntry {
   value: string;
   sourceUrl: string;
   isOfficialSource: boolean;
-  status: 'included' | 'partial' | 'missing' | 'unverified';
+  status: 'included' | 'partial' | 'missing' | 'conflict' | 'not_applicable' | 'unverified';
   noteHi: string;
+  snippet?: string;
+  sectionHintHi?: string;
 }
 
 export interface ArticleCoverageReport {
@@ -29,6 +41,8 @@ export interface ArticleCoverageReport {
   includedFacts: number;
   partiallyIncludedFacts: number;
   missingFacts: number;
+  conflictFacts: number;
+  notApplicableFacts: number;
   unverifiedFacts: number;
   coveragePercent: number;
   entries: FactCoverageEntry[];
@@ -90,6 +104,8 @@ export interface FourStagePipelineStatus {
     includedFacts: number;
     partiallyIncludedFacts: number;
     missingFacts: number;
+    conflictFacts: number;
+    notApplicableFacts: number;
     unverifiedFacts: number;
     labelHi: string;
     detailHi: string;
@@ -106,52 +122,87 @@ export interface FourStagePipelineStatus {
 }
 
 function normalizeForMatch(raw: string): string {
-  return (raw || '')
+  return toAsciiDigits(raw || '')
     .toLowerCase()
     .replace(/,/g, '')
+    .replace(/रुपये|रुपया/gi, '')
     .replace(/rs\.?\s*/gi, '')
     .replace(/inr\s*/gi, '')
     .replace(/₹\s*/g, '')
+    .replace(/\/-/g, '')
     .replace(/[–—]/g, '-')
     .replace(/\s+/g, ' ')
     .trim();
 }
 
-function extractDateVariants(raw: string): string[] {
-  const s = (raw || '').trim();
+function extractSingleDateVariants(raw: string): string[] {
   const variants = new Set<string>();
-  variants.add(normalizeForMatch(s));
+  const norm = normalizeForMatch(raw);
+  if (norm) variants.add(norm);
 
-  const numeric = s.match(/(\d{1,2})[/-](\d{1,2})[/-](20\d{2})/);
-  if (numeric) {
-    const d = String(Number(numeric[1]));
-    const d2 = numeric[1].padStart(2, '0');
-    const mNum = Number(numeric[2]);
-    const m = String(mNum);
-    const m2 = numeric[2].padStart(2, '0');
-    const y = numeric[3];
+  const p = parseDateParts(raw);
+  if (p) {
+    const d = String(p.day);
+    const d2 = d.padStart(2, '0');
+    const m = String(p.month);
+    const m2 = m.padStart(2, '0');
+    const y = String(p.year);
     variants.add(`${d2}/${m2}/${y}`);
     variants.add(`${d2}-${m2}-${y}`);
+    variants.add(`${d2}.${m2}.${y}`);
     variants.add(`${d}/${m}/${y}`);
     variants.add(`${d}-${m}-${y}`);
-    const monthNames = [
-      '',
-      'jan', 'feb', 'mar', 'apr', 'may', 'jun',
-      'jul', 'aug', 'sep', 'oct', 'nov', 'dec'
-    ];
-    const hiMonths = [
-      '',
-      'जनवरी', 'फरवरी', 'मार्च', 'अप्रैल', 'मई', 'जून',
-      'जुलाई', 'अगस्त', 'सितंबर', 'अक्टूबर', 'नवंबर', 'दिसंबर'
-    ];
-    if (monthNames[mNum]) {
-      variants.add(`${d} ${monthNames[mNum]}`);
-      variants.add(`${d2} ${monthNames[mNum]}`);
-      variants.add(`${d} ${hiMonths[mNum]}`);
-      variants.add(`${d2} ${hiMonths[mNum]}`);
+    const enS = EN_MONTHS_SHORT[p.month];
+    const enF = EN_MONTHS_FULL[p.month];
+    const hiS = HI_MONTHS_STD[p.month];
+    const hiAlts = HI_MONTHS_ALT[p.month] || [];
+    for (const mName of [enS, enF, hiS, ...hiAlts].filter(Boolean)) {
+      variants.add(`${d} ${mName} ${y}`);
+      variants.add(`${d2} ${mName} ${y}`);
+      variants.add(`${d} ${mName}`);
+      variants.add(`${d2} ${mName}`);
     }
   }
   return Array.from(variants).filter(Boolean);
+}
+
+function extractDateVariants(raw: string): string[] {
+  const s = toAsciiDigits(raw || '').trim();
+  const variants = new Set<string>(extractSingleDateVariants(s));
+  const rangeParts = s.split(/\s+(?:to|से)\s+|\s+[–—-]\s+/i);
+  if (rangeParts.length === 2) {
+    for (const part of rangeParts) {
+      for (const v of extractSingleDateVariants(part)) {
+        variants.add(v);
+      }
+    }
+  }
+  return Array.from(variants).filter(Boolean);
+}
+
+function isFieldNotApplicableForTopic(field: string, topicKind?: string): boolean {
+  if (!topicKind) return false;
+  const nonFeeTopic =
+    topicKind === 'model_paper' ||
+    topicKind === 'admit_card' ||
+    topicKind === 'result' ||
+    topicKind === 'answer_key';
+  if (nonFeeTopic && ['application_fee', 'fee_last_date', 'correction_date', 'age_limit', 'salary_pay_scale', 'total_vacancies', 'renewal_condition', 'verification_dbt'].includes(field)) {
+    return true;
+  }
+  if (topicKind === 'model_paper' && ['qualification', 'required_documents', 'selection_process'].includes(field)) {
+    return true;
+  }
+  if ((topicKind === 'scholarship' || topicKind === 'scheme') && ['salary_pay_scale', 'total_vacancies', 'advertisement_no'].includes(field)) {
+    return true;
+  }
+  if (topicKind === 'admission' && ['salary_pay_scale', 'age_limit', 'renewal_condition'].includes(field)) {
+    return true;
+  }
+  if (topicKind === 'recruitment' && ['renewal_condition', 'verification_dbt', 'scholarship_amount'].includes(field)) {
+    return true;
+  }
+  return false;
 }
 
 function extractMeaningfulTokens(raw: string): string[] {
@@ -163,15 +214,21 @@ function extractMeaningfulTokens(raw: string): string[] {
 
 /**
  * Compares EVERY extracted source fact against the generated article's full text + structured fields.
+ * Explicitly supports: included, partial, missing, conflict, not_applicable, unverified.
  */
 export function verifyArticleCoverageAgainstFacts(params: {
   sourceFacts: SourceFactRecord[];
+  conflicts?: SourceConflictRecord[];
+  topicKind?: string;
   articleTextBlob: string;
   articleImportantUrls: string[];
   officialDomainConfirmed: boolean;
+  scanStatus?: SourceScanReport['scanStatus'];
 }): ArticleCoverageReport {
   const haystack = normalizeForMatch(params.articleTextBlob);
+  const haystackAlphaNum = haystack.replace(/[^a-z0-9\u0900-\u097f]/g, '');
   const urlHaystack = params.articleImportantUrls.map((u) => (u || '').toLowerCase().replace(/\/+$/, ''));
+  const conflictFieldSet = new Set((params.conflicts || []).map((c) => c.field));
 
   const seenKey = new Set<string>();
   const entries: FactCoverageEntry[] = [];
@@ -182,6 +239,40 @@ export function verifyArticleCoverageAgainstFacts(params: {
     const dedupKey = `${fact.field}|${valNorm}`;
     if (seenKey.has(dedupKey)) continue;
     seenKey.add(dedupKey);
+
+    const sectionHintHi = fact.sectionHintHi || getSectionHintForField(fact.field);
+
+    // Explicitly mark topic-irrelevant facts as Not Applicable
+    if (isFieldNotApplicableForTopic(fact.field, params.topicKind)) {
+      entries.push({
+        field: fact.field,
+        labelHi: fact.labelHi,
+        value: fact.value,
+        sourceUrl: fact.sourceUrl,
+        isOfficialSource: fact.isOfficialSource,
+        status: 'not_applicable',
+        noteHi: `यह तथ्य वर्तमान विषय (${params.topicKind}) पर लागू नहीं होता।`,
+        snippet: fact.snippet,
+        sectionHintHi
+      });
+      continue;
+    }
+
+    // Explicitly mark genuinely conflicting facts as Conflict (never falsely demand confirmation!)
+    if (conflictFieldSet.has(fact.field)) {
+      entries.push({
+        field: fact.field,
+        labelHi: fact.labelHi,
+        value: fact.value,
+        sourceUrl: fact.sourceUrl,
+        isOfficialSource: fact.isOfficialSource,
+        status: 'conflict',
+        noteHi: 'स्रोत के विभिन्न हिस्सों में इस तथ्य के अलग-अलग मान मिले — इसे बिना आधिकारिक पुष्टि के लेख में पक्का नहीं किया गया (Admin समीक्षा आवश्यक)।',
+        snippet: fact.snippet,
+        sectionHintHi
+      });
+      continue;
+    }
 
     let matched = false;
     let partial = false;
@@ -206,14 +297,27 @@ export function verifyArticleCoverageAgainstFacts(params: {
       fact.field === 'admit_card_date' ||
       fact.field === 'result_date'
     ) {
-      const variants = extractDateVariants(fact.value);
-      if (variants.some((v) => v.length >= 5 && haystack.includes(v))) {
-        matched = true;
+      const rangeParts = toAsciiDigits(fact.value).split(/\s+(?:to|से)\s+|\s+[–—-]\s+/i);
+      if (rangeParts.length === 2) {
+        const v1 = extractSingleDateVariants(rangeParts[0]).filter((v) => v.length >= 5);
+        const v2 = extractSingleDateVariants(rangeParts[1]).filter((v) => v.length >= 5);
+        const hit1 = v1.some((v) => haystack.includes(v));
+        const hit2 = v2.some((v) => haystack.includes(v));
+        if (hit1 && hit2) matched = true;
+        else if (hit1 || hit2) partial = true;
       } else {
-        const yearMatch = fact.value.match(/20\d{2}/);
-        const dayMatch = fact.value.match(/\b(\d{1,2})[/-]/);
-        if (yearMatch && dayMatch && haystack.includes(yearMatch[0]) && haystack.includes(dayMatch[1])) {
-          partial = true;
+        const variants = extractDateVariants(fact.value);
+        if (variants.some((v) => v.length >= 5 && haystack.includes(v))) {
+          matched = true;
+        } else {
+          const p = parseDateParts(fact.value);
+          if (p) {
+            const dStr = String(p.day);
+            const yStr = String(p.year);
+            if (haystack.includes(yStr) && haystack.includes(HI_MONTHS_STD[p.month])) {
+              partial = haystack.includes(dStr);
+            }
+          }
         }
       }
     } else if (
@@ -224,18 +328,22 @@ export function verifyArticleCoverageAgainstFacts(params: {
       fact.field === 'salary_pay_scale'
     ) {
       const digitsOnly = valNorm.replace(/[^a-z0-9]/g, '');
-      if (haystack.includes(valNorm) || (digitsOnly.length >= 2 && haystack.replace(/[^a-z0-9]/g, '').includes(digitsOnly))) {
+      if (haystack.includes(valNorm) || (digitsOnly.length >= 2 && haystackAlphaNum.includes(digitsOnly))) {
         matched = true;
+      } else if (fact.field === 'salary_pay_scale') {
+        const nums = valNorm.match(/\d{4,7}/g) || [];
+        if (nums.length > 0 && nums.every((n) => haystack.includes(n))) matched = true;
+        else if (nums.some((n) => haystack.includes(n))) partial = true;
       }
     } else if (fact.field === 'age_limit') {
-      const nums = fact.value.match(/\d{2}/g) || [];
+      const nums = toAsciiDigits(fact.value).match(/\d{2}/g) || [];
       if (nums.length > 0 && nums.every((n) => haystack.includes(n))) {
         matched = true;
       } else if (nums.some((n) => haystack.includes(n))) {
         partial = true;
       }
     } else {
-      // Textual facts: qualification, required_documents, selection_process, renewal_condition, verification_dbt
+      // Textual facts: qualification, required_documents, selection_process, renewal_condition, verification_dbt, subjects_info, important_instructions
       if (haystack.includes(valNorm)) {
         matched = true;
       } else {
@@ -243,8 +351,8 @@ export function verifyArticleCoverageAgainstFacts(params: {
         if (tokens.length > 0) {
           const hitCount = tokens.filter((t) => haystack.includes(t)).length;
           const ratio = hitCount / tokens.length;
-          if (ratio >= 0.65) matched = true;
-          else if (ratio >= 0.35) partial = true;
+          if (ratio >= 0.6) matched = true;
+          else if (ratio >= 0.3) partial = true;
         }
       }
     }
@@ -261,13 +369,13 @@ export function verifyArticleCoverageAgainstFacts(params: {
       }
     } else if (partial) {
       status = 'partial';
-      noteHi = 'स्रोत तथ्य का केवल आंशिक भाग लेख में मिला — कृपया Review/Edit से पूरा करें।';
+      noteHi = `स्रोत तथ्य का केवल आंशिक भाग लेख में मिला — सुझाया सेक्शन: ${sectionHintHi}।`;
     } else if (fact.field === 'official_url' && !fact.isOfficialSource) {
       status = 'unverified';
       noteHi = 'गैर-आधिकारिक URL को स्वतः नहीं जोड़ा गया।';
     } else {
       status = 'missing';
-      noteHi = 'स्रोत में यह तथ्य मौजूद था लेकिन तैयार लेख में नहीं मिला — Review/Edit से जोड़ें।';
+      noteHi = `स्रोत में यह तथ्य मौजूद था लेकिन तैयार लेख में नहीं मिला — सुझाया सेक्शन: ${sectionHintHi}।`;
     }
 
     entries.push({
@@ -277,7 +385,9 @@ export function verifyArticleCoverageAgainstFacts(params: {
       sourceUrl: fact.sourceUrl,
       isOfficialSource: fact.isOfficialSource,
       status,
-      noteHi
+      noteHi,
+      snippet: fact.snippet,
+      sectionHintHi
     });
   }
 
@@ -285,27 +395,41 @@ export function verifyArticleCoverageAgainstFacts(params: {
   const includedFacts = entries.filter((e) => e.status === 'included').length;
   const partiallyIncludedFacts = entries.filter((e) => e.status === 'partial').length;
   const missingFacts = entries.filter((e) => e.status === 'missing').length;
+  const conflictFacts = entries.filter((e) => e.status === 'conflict').length;
+  const notApplicableFacts = entries.filter((e) => e.status === 'not_applicable').length;
   const unverifiedFacts = entries.filter((e) => e.status === 'unverified').length;
 
-  const coveragePercent =
-    totalFacts === 0
-      ? 100
-      : Math.round(((includedFacts + partiallyIncludedFacts * 0.5) / totalFacts) * 100);
+  // Compute honest coverage over applicable, non-conflicting facts
+  const denominator = includedFacts + partiallyIncludedFacts + missingFacts;
+  const scanIncomplete = params.scanStatus && params.scanStatus !== 'COMPLETE';
+  let coveragePercent =
+    denominator === 0
+      ? scanIncomplete
+        ? 0
+        : totalFacts === 0
+        ? 0
+        : 100
+      : Math.round(((includedFacts + partiallyIncludedFacts * 0.5) / denominator) * 100);
+  if (scanIncomplete || conflictFacts > 0) {
+    coveragePercent = Math.min(95, coveragePercent);
+  }
 
   return {
     totalFacts,
     includedFacts,
     partiallyIncludedFacts,
     missingFacts,
+    conflictFacts,
+    notApplicableFacts,
     unverifiedFacts,
     coveragePercent: Math.max(0, Math.min(100, coveragePercent)),
-    entries: entries.slice(0, 50)
+    entries: entries.slice(0, 120)
   };
 }
 
 /**
  * Classifies missing / incomplete items cleanly into A / B / C buckets so there is ZERO ambiguity:
- * - A (`missingInArticle`): Source में जानकारी मौजूद थी लेकिन Article में छूट गई
+ * - A (`missingInArticle`): Source में जानकारी मौजूद थी लेकिन Article में छूट गई (या विवाद के कारण पुष्टि शेष है)
  * - B (`scannerUnread`): Source में जानकारी मौजूद थी लेकिन Scanner पढ़ नहीं पाया (या truncation/PDF error)
  * - C (`notInSource`): Source में जानकारी उपलब्ध ही नहीं है
  */
@@ -362,7 +486,7 @@ export function buildCategorizedMissingReport(params: {
     }
   }
 
-  // 2. From fact-by-fact article verification (missed or partial facts)
+  // 2. From fact-by-fact article verification (missed, partial, or conflicting facts)
   for (const entry of params.articleCoverage.entries) {
     if (entry.status === 'missing' || entry.status === 'partial') {
       const k = `${entry.labelHi}: ${entry.value}`;
@@ -374,8 +498,19 @@ export function buildCategorizedMissingReport(params: {
         bucket: 'A_MISSING_IN_ARTICLE',
         reasonHi:
           entry.status === 'partial'
-            ? 'यह स्रोत तथ्य लेख में केवल आंशिक रूप से आया है।'
-            : 'यह तथ्य स्रोत से निकला था लेकिन तैयार लेख में शामिल नहीं हुआ।',
+            ? `यह स्रोत तथ्य लेख में केवल आंशिक रूप से आया है (सुझाया सेक्शन: ${entry.sectionHintHi || 'संबंधित सेक्शन'})।`
+            : `यह तथ्य स्रोत से निकला था लेकिन तैयार लेख में शामिल नहीं हुआ (सुझाया सेक्शन: ${entry.sectionHintHi || 'संबंधित सेक्शन'})।`,
+        sourceHintHi: entry.sourceUrl
+      });
+    } else if (entry.status === 'conflict') {
+      const k = `conflict_${entry.field}`;
+      if (seenA.has(k)) continue;
+      seenA.add(k);
+      missingInArticle.push({
+        key: `conflict_${entry.field}`,
+        labelHi: `${entry.labelHi} (स्रोत विरोधाभास)`,
+        bucket: 'A_MISSING_IN_ARTICLE',
+        reasonHi: 'स्रोत में इस तथ्य के अलग-अलग मान मिले, इसलिए बिना आधिकारिक पुष्टि के इसे पक्का प्रकाशित नहीं किया गया। कृपया आधिकारिक PDF से सत्यापित करें।',
         sourceHintHi: entry.sourceUrl
       });
     }
@@ -410,9 +545,9 @@ export function buildCategorizedMissingReport(params: {
   }
 
   return {
-    missingInArticle: missingInArticle.slice(0, 30),
-    scannerUnread: scannerUnread.slice(0, 20),
-    notInSource: notInSource.slice(0, 20)
+    missingInArticle: missingInArticle.slice(0, 60),
+    scannerUnread: scannerUnread.slice(0, 30),
+    notInSource: notInSource.slice(0, 30)
   };
 }
 
@@ -517,33 +652,40 @@ export function buildFourStagePipelineStatus(params: {
     detailHi: `कुल तथ्य: ${totalFacts} (${nonUrlFacts} मुख्य विवरण) • विरोधाभास: ${params.conflicts.length}`
   };
 
-  // 4. Article Coverage Status (actual post-generation verification of Facts vs Generated Article!)
+  // 4. Article Coverage Status (actual post-generation verification of Facts vs FINAL Article!)
   const ac = params.articleCoverage;
-  const artStatus: FourStagePipelineStatus['articleCoverageStatus']['status'] =
-    ac.missingFacts === 0 && ac.partiallyIncludedFacts === 0
-      ? 'COMPLETE'
-      : ac.coveragePercent >= 70
-      ? 'PARTIAL'
-      : 'NEEDS_REVIEW';
+  const artHasNoGap =
+    ac.missingFacts === 0 &&
+    ac.partiallyIncludedFacts === 0 &&
+    ac.conflictFacts === 0 &&
+    !extractionIncomplete &&
+    ac.totalFacts > 0;
+  const artStatus: FourStagePipelineStatus['articleCoverageStatus']['status'] = artHasNoGap
+    ? 'COMPLETE'
+    : ac.coveragePercent >= 70 && ac.missingFacts <= 1
+    ? 'PARTIAL'
+    : 'NEEDS_REVIEW';
 
   const articleCoverageStatus: FourStagePipelineStatus['articleCoverageStatus'] = {
     status: artStatus,
-    percent: ac.coveragePercent,
+    percent: artHasNoGap ? ac.coveragePercent : Math.min(95, ac.coveragePercent),
     totalFacts: ac.totalFacts,
     includedFacts: ac.includedFacts,
     partiallyIncludedFacts: ac.partiallyIncludedFacts,
     missingFacts: ac.missingFacts,
+    conflictFacts: ac.conflictFacts,
+    notApplicableFacts: ac.notApplicableFacts,
     unverifiedFacts: ac.unverifiedFacts,
     labelHi:
       artStatus === 'COMPLETE'
         ? 'सभी स्रोत तथ्य लेख में शामिल'
         : artStatus === 'PARTIAL'
         ? 'अधिकांश तथ्य शामिल — समीक्षा करें'
-        : 'कई तथ्य छूटे — संपादन आवश्यक',
+        : 'तथ्य छूटे / अधूरा स्रोत — संपादन आवश्यक',
     detailHi:
       ac.totalFacts === 0
-        ? 'स्रोत से तुलना हेतु कोई निश्चित संख्यात्मक/तिथि तथ्य नहीं था।'
-        : `शामिल: ${ac.includedFacts}/${ac.totalFacts} • आंशिक: ${ac.partiallyIncludedFacts} • छूटे: ${ac.missingFacts}`
+        ? 'स्रोत से तुलना हेतु कोई निश्चित संख्यात्मक/तिथि तथ्य नहीं मिला।'
+        : `शामिल: ${ac.includedFacts}/${ac.totalFacts} • आंशिक: ${ac.partiallyIncludedFacts} • छूटे: ${ac.missingFacts}${ac.conflictFacts > 0 ? ` • विरोधाभास: ${ac.conflictFacts}` : ''}${ac.notApplicableFacts > 0 ? ` • लागू नहीं: ${ac.notApplicableFacts}` : ''}`
   };
 
   const rawPipeIssues = params.rawPipeIssues ?? 0;
@@ -561,6 +703,7 @@ export function buildFourStagePipelineStatus(params: {
     contentExtractionStatus.status !== 'COMPLETE' ||
     ac.missingFacts > 0 ||
     ac.partiallyIncludedFacts > 0 ||
+    ac.conflictFacts > 0 ||
     params.conflicts.length > 0 ||
     unsyncedArticleUrlsCount > 0;
 
@@ -571,6 +714,7 @@ export function buildFourStagePipelineStatus(params: {
         detailHi: [
           rawPipeIssues > 0 ? `Raw Pipe: ${rawPipeIssues}` : '',
           ac.missingFacts > 0 ? `छूटे तथ्य: ${ac.missingFacts}` : '',
+          ac.conflictFacts > 0 ? `विरोधाभास: ${ac.conflictFacts}` : '',
           linksCount === 0 && unsyncedArticleUrlsCount > 0
             ? `लिंक असिंक्ड: ${unsyncedArticleUrlsCount}`
             : ''

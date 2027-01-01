@@ -1,6 +1,11 @@
 import { GoogleGenAI } from '@google/genai';
 import type { WebpageExtract, PdfExtract } from './sourceFetcher';
 import { getTopicBlueprint, type ArticleSectionSpec } from '../src/utils/articleQuality';
+import {
+  PUBLIC_CONTENT_CLEANLINESS_PROMPT_RULE,
+  cleanPublicPostContent,
+  cleanPublicText
+} from '../src/utils/publicContentCleaner';
 
 export const GEMINI_MODEL = 'gemini-helium';
 
@@ -229,14 +234,23 @@ export function formatGeminiError(err: unknown, contextLabel = 'gemini'): Classi
     return existing;
   }
 
-  // Server-side safe diagnostic log (never logs API keys or prompts)
-  console.error('[Gemini Error]', {
-    context: contextLabel,
-    model: GEMINI_MODEL,
-    status: status ?? 'none',
-    code: meta.code ?? 'none',
-    reason: meta.googleMessage || safeRaw
-  });
+  const isQuotaError =
+    status === 429 ||
+    lower.includes('too_many_requests') ||
+    lower.includes('resource_exhausted') ||
+    lower.includes('exceeded your current quota') ||
+    lower.includes('quota exceeded') ||
+    lower.includes('rate limit');
+
+  const safeReason = (meta.googleMessage || safeRaw).replace(/\s+/g, ' ').trim();
+  const singleLineLog = `[Gemini Error] context=${contextLabel} model=${GEMINI_MODEL} status=${status ?? 'none'} code=${meta.code ?? 'none'} reason=${safeReason}`;
+
+  // Server-side safe diagnostic log (single line, never logs API keys or prompts)
+  if (isQuotaError) {
+    console.warn(singleLineLog);
+  } else {
+    console.error(singleLineLog);
+  }
 
   if (raw.includes('GEMINI_API_KEY is not configured') || (status === 503 && lower.includes('not configured'))) {
     const e: ClassifiedGeminiError = new Error('Gemini API Key कॉन्फ़िगर नहीं है।');
@@ -262,15 +276,19 @@ export function formatGeminiError(err: unknown, contextLabel = 'gemini'): Classi
     return e;
   }
 
-  if (
-    status === 429 ||
-    lower.includes('too_many_requests') ||
-    lower.includes('resource_exhausted') ||
-    lower.includes('exceeded your current quota') ||
-    lower.includes('quota exceeded') ||
-    lower.includes('rate limit')
-  ) {
-    const e: ClassifiedGeminiError = new Error('Gemini Free Tier की दैनिक या प्रति मिनट सीमा समाप्त हो गई है।');
+  if (isQuotaError) {
+    const retryMatch = safeReason.match(/retry in\s+([0-9hms.\s]+)/i);
+    const retryWait = retryMatch ? retryMatch[1].trim().replace(/\.+$/, '') : '';
+    const limitMatch = safeReason.match(/limit:\s*([^)]+)/i);
+    const details = [
+      limitMatch ? `सीमा: ${limitMatch[1].trim()}` : '',
+      retryWait ? `पुनः प्रयास: ${retryWait} बाद` : ''
+    ]
+      .filter(Boolean)
+      .join(' • ');
+    const e: ClassifiedGeminiError = new Error(
+      `Gemini Free Tier की दैनिक या प्रति मिनट सीमा समाप्त हो गई है।${details ? ` (${details})` : ''} आप AI Studio में API टियर अपग्रेड कर सकते हैं या रीसेट के बाद पुनः प्रयास करें।`
+    );
     e.statusCode = 429;
     e.errorCode = 'QUOTA_EXCEEDED';
     e.quotaExhausted = true;
@@ -773,7 +791,7 @@ function sanitizeGeneratedResult(
         .map((f) => ({ q: String(f.q).slice(0, 260), a: String(f.a).slice(0, 700) }))
     : [];
 
-  return {
+  const draft: GeneratedDraftResult = {
     insufficientSource: Boolean(raw.insufficientSource),
     insufficientReason: raw.insufficientReason ? String(raw.insufficientReason) : undefined,
     titleHi: String(raw.titleHi || '').trim(),
@@ -835,6 +853,16 @@ function sanitizeGeneratedResult(
     sourceEvidence: evidence,
     warnings
   };
+
+  // Keep internal sourceEvidence & warnings untouched; clean all reader-facing public fields
+  const publicClean = cleanPublicPostContent(draft);
+  if (publicClean.report.hadIssues) {
+    publicClean.cleaned.warnings = [
+      `Public Content सफाई: ${publicClean.report.removedLabelsCount} आंतरिक सत्यापन/तकनीकी लेबल Public लेख से हटाए गए। आंतरिक रिकॉर्ड सुरक्षित हैं।`,
+      ...publicClean.cleaned.warnings
+    ].slice(0, 20);
+  }
+  return publicClean.cleaned;
 }
 
 export async function generateHindiArticleFromSources(params: {
@@ -891,7 +919,9 @@ NON-NEGOTIABLE ACCURACY & ZERO-DUPLICATION RULES:
    Omit any step that does not apply to the real portal!
 8. Retain exact supporting quotation text in sourceEvidence[].supportingText and PDF "[Page X]" reference in pageReference when available.
 9. Official government portals and notification PDFs are primary proof. Community/news sites (Online Update STM, Umesh Talks) are discovery leads only — NEVER proof.
-10. Never copy third-party articles or use clickbait urgency.`;
+10. Never copy third-party articles or use clickbait urgency.
+
+${PUBLIC_CONTENT_CLEANLINESS_PROMPT_RULE}`;
 
   const sourceParts: string[] = [];
   sourceParts.push(`Target Category: ${params.category}`);
@@ -1008,7 +1038,7 @@ export async function runEditorAiAction(params: {
     required: ['notes']
   };
 
-  return await createJsonInteraction<{
+  const actionResult = await createJsonInteraction<{
     titleHi?: string;
     titleEn?: string;
     shortSummaryHi?: string;
@@ -1018,7 +1048,7 @@ export async function runEditorAiAction(params: {
     ai,
     {
       model: GEMINI_MODEL,
-      system_instruction: `You are an accurate Senior Hindi Content Editor for Scheme 2U. ${instructions[params.action]} Never output HTML tags. Never invent facts.`,
+      system_instruction: `You are an accurate Senior Hindi Content Editor for Scheme 2U. ${instructions[params.action]} Never output HTML tags. Never invent facts.\n\n${PUBLIC_CONTENT_CLEANLINESS_PROMPT_RULE}`,
       input: `Category: ${params.category}
 Current Title (HI): ${params.titleHi}
 Current Title (EN): ${params.titleEn}
@@ -1038,6 +1068,16 @@ ${params.sourceContext ? `\nSource Reference Context:\n${params.sourceContext.sl
     },
     'running the AI editor action'
   );
+
+  return {
+    ...actionResult,
+    titleHi: actionResult.titleHi ? cleanPublicText(actionResult.titleHi, { fieldKind: 'title' }).cleaned : actionResult.titleHi,
+    titleEn: actionResult.titleEn ? cleanPublicText(actionResult.titleEn, { fieldKind: 'title' }).cleaned : actionResult.titleEn,
+    shortSummaryHi: actionResult.shortSummaryHi
+      ? cleanPublicText(actionResult.shortSummaryHi, { fieldKind: 'summary' }).cleaned
+      : actionResult.shortSummaryHi,
+    contentHi: actionResult.contentHi ? cleanPublicText(actionResult.contentHi, { fieldKind: 'body' }).cleaned : actionResult.contentHi
+  };
 }
 
 /**
@@ -1117,7 +1157,9 @@ STRICT SAFETY & NO-DUPLICATION RULES:
 2. Do NOT overwrite or delete anything; return ONLY the newly generated Markdown sections in "sectionContentHi".
 3. NEVER invent dates, fees, vacancies, benefit amounts, portal buttons, or URLs. Write EXACTLY "${OFFICIAL_UNCONFIRMED_HI}" wherever official confirmation is missing.
 4. Return 0–5 genuinely NEW unique Hindi FAQs in "additionalFaqs" ONLY for questions not already covered (especially helpful for Part 3 or expand_missing).
-5. Return honest warnings[] reminding Admin to verify official source details before publishing.`,
+5. Return honest warnings[] reminding Admin to verify official source details before publishing.
+
+${PUBLIC_CONTENT_CLEANLINESS_PROMPT_RULE}`,
       input: `Topic: ${params.topic.slice(0, 260)}
 Category: ${params.category} (${bp.labelEn})
 State/Region Scope: ${params.stateScope || 'Bihar'}
@@ -1141,12 +1183,16 @@ ${(params.existingContentHi || '').trim().slice(0, 32000) || '(Empty — write f
   );
 
   return {
-    sectionContentHi: String(raw.sectionContentHi || '').trim().slice(0, 30000),
+    sectionContentHi: cleanPublicText(String(raw.sectionContentHi || '').trim().slice(0, 30000), { fieldKind: 'body' }).cleaned,
     additionalFaqs: Array.isArray(raw.additionalFaqs)
       ? raw.additionalFaqs
           .filter((f) => f && f.q && f.a)
           .slice(0, 8)
-          .map((f) => ({ q: String(f.q).trim().slice(0, 260), a: String(f.a).trim().slice(0, 700) }))
+          .map((f) => ({
+            q: cleanPublicText(String(f.q).trim().slice(0, 260), { fieldKind: 'faq' }).cleaned,
+            a: cleanPublicText(String(f.a).trim().slice(0, 700), { fieldKind: 'faq' }).cleaned
+          }))
+          .filter((f) => f.q && f.a)
       : [],
     notes: String(raw.notes || '').trim().slice(0, 500),
     warnings: Array.isArray(raw.warnings)
@@ -1498,7 +1544,8 @@ RULES:
    - fullContentHi: clean long-form Markdown with "## " headings, "### " subheadings, full natural Hindi paragraphs (not bullet-only dumps!), "- " bullets, and tables where useful (NO HTML tags). Do NOT duplicate the exact shortSummaryHi paragraph word-for-word!
    - howToApply: detailed vertical "Step 1: ...\n- ..." format covering only real/applicable portal steps, marking unconfirmed portal URLs with "${OFFICIAL_UNCONFIRMED_HI}".
    - faqs[]: ${researchBp.recommendedFaqMin}-${researchBp.recommendedFaqMax} unique Hindi FAQs covering questions NOT already answered directly in the body (zero invented facts).
-4. Generate concise English titleEn/shortSummaryEn/seoTitle/seoDescription/slug (lowercase hyphenated ASCII only), 5-10 tags[], imageAltText, featuredImageSuggestion (no fake dates/logos), and warnings[].`
+4. Generate concise English titleEn/shortSummaryEn/seoTitle/seoDescription/slug (lowercase hyphenated ASCII only), 5-10 tags[], imageAltText, featuredImageSuggestion (no fake dates/logos), and warnings[].
+${PUBLIC_CONTENT_CLEANLINESS_PROMPT_RULE}`
         : `You are the Senior Hindi Editorial Writer for Scheme 2U (Bihar First, All India Second).
 Convert the provided topic/research input into a comprehensive, long-form, non-repetitive, SEO-friendly, simple Hindi Complete Guide draft and structured fact-verification report.
 ${freeTierBlueprintGuidance}
@@ -1513,7 +1560,8 @@ CRITICAL ACCURACY & ZERO-DUPLICATION RULES:
    - faqs: ${researchBp.recommendedFaqMin}-${researchBp.recommendedFaqMax} unique Hindi Q&As ONLY for questions not clearly answered in the main sections (zero invented facts).
    - SEO metadata: seoTitle, seoDescription (<=160 chars), focusKeywords, tags[] (5-10), featuredImageSuggestion, imageAltText.
 5. Populate sourceEvidence[] with key facts (status: "unverified", "missing", "conflict", or "needs_review" — NEVER "verified"; mark conflicting notices as "conflict"!).
-6. Put every unconfirmed detail into unverifiedItems[], every conflicting fact into conflicts[], and practical warnings into warnings[].`,
+6. Put every unconfirmed detail into unverifiedItems[], every conflicting fact into conflicts[], and practical warnings into warnings[].
+${PUBLIC_CONTENT_CLEANLINESS_PROMPT_RULE}`,
       input: searchSkippedForFreeTier
         ? `Topic: ${cleanTopic}
 Category: ${params.category}

@@ -3,6 +3,7 @@ import { Clock, ShieldCheck, ZoomIn } from 'lucide-react';
 import { ORIGINAL_PRESENTER_ASSET_PATH } from '../utils/localAssets';
 import { formatFirestoreDate, type CmsPost } from '../types/cms';
 import { isMissingConfirmationText } from '../utils/postStructure';
+import { cleanPublicDateField, cleanPublicText } from '../utils/publicContentCleaner';
 import { parseValidDateMs } from '../utils/postDisplay';
 
 /**
@@ -251,26 +252,30 @@ export function buildLatestUpdateEntries(
     title: string,
     detail?: string
   ) => {
-    const cleanDate = formatFirestoreDate(rawDate) || (rawDate || '').trim();
+    const cleanDate = cleanPublicDateField(formatFirestoreDate(rawDate) || (rawDate || '').trim()).cleaned;
     if (!cleanDate || isMissingConfirmationText(cleanDate)) return;
     const ms = parseValidDateMs(cleanDate);
     if (ms === null && !/\d{4}|\d{1,2}\s*[A-Za-z\u0900-\u097f]/.test(cleanDate)) return;
+    const cleanDetail = detail ? cleanPublicText(detail, { fieldKind: 'summary' }).cleaned.trim() : '';
     entries.push({
       id,
       dateLabel: cleanDate,
       title,
-      detail: detail?.trim() || undefined,
+      detail: cleanDetail || undefined,
       sortMs: ms ?? 0
     });
   };
 
   if (post.sourceChangeSummary?.trim()) {
-    pushIfValid(
-      'source-change',
-      post.lastSourceCheckAt || post.lastVerifiedDate || formatFirestoreDate(post.updatedAt) || new Date().toISOString().split('T')[0],
-      isHindi ? 'आधिकारिक स्रोत परिवर्तन अपडेट' : 'Official Source Change Update',
-      post.sourceChangeSummary.trim().slice(0, 260)
-    );
+    const cleanChangeSummary = cleanPublicText(post.sourceChangeSummary.trim(), { fieldKind: 'summary' }).cleaned.trim();
+    if (cleanChangeSummary) {
+      pushIfValid(
+        'source-change',
+        post.lastSourceCheckAt || post.lastVerifiedDate || formatFirestoreDate(post.updatedAt) || new Date().toISOString().split('T')[0],
+        isHindi ? 'आधिकारिक स्रोत परिवर्तन अपडेट' : 'Official Source Change Update',
+        cleanChangeSummary.slice(0, 260)
+      );
+    }
   }
 
   pushIfValid(

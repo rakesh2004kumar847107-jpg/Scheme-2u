@@ -58,7 +58,7 @@ export const FinalQualityAuditCard: React.FC<FinalQualityAuditCardProps> = ({
                 ? `${audit.blockingCount} Blocking Issues`
                 : audit.warningCount > 0
                 ? `${audit.warningCount} Warnings`
-                : 'All 9 Passed'}
+                : `All ${audit.checks.length} Passed`}
             </span>
           </div>
           <p className="text-[11px] font-semibold text-slate-700 break-words">{audit.summaryHi}</p>
@@ -70,7 +70,7 @@ export const FinalQualityAuditCard: React.FC<FinalQualityAuditCardProps> = ({
           className="inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-[11px] font-bold text-slate-800 cursor-pointer shrink-0"
         >
           {expanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-          {expanded ? 'Hide Checks' : 'View All 9 Checks'}
+          {expanded ? 'Hide Checks' : `View All ${audit.checks.length} Checks`}
         </button>
       </div>
 

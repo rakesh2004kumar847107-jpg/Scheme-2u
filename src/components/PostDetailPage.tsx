@@ -65,6 +65,7 @@ import {
   SCHEME2U_DESIGN
 } from './Scheme2uArticleTemplate';
 import { doesBannerMatchTopic, isPresenterAssetUrl } from '../utils/localAssets';
+import { cleanPublicDateField, cleanPublicText } from '../utils/publicContentCleaner';
 
 const parseDocumentLines = (raw: string): string[] => {
   return raw
@@ -179,21 +180,27 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
     [post, publishedCmsPosts]
   );
 
-  // Choose Hindi-first content cleanly and strip any accidental raw symbols from headline
+  // Choose Hindi-first content cleanly and strip any accidental raw symbols or internal labels
   const title = post
     ? stripRawMarkdownSymbols(
-        isHindi ? post.titleHi || post.titleEn : post.titleEn || post.titleHi
+        cleanPublicText(isHindi ? post.titleHi || post.titleEn : post.titleEn || post.titleHi, {
+          fieldKind: 'title'
+        }).cleaned
       )
     : '';
   const summary = post
     ? stripMissingConfirmationLines(
-        isHindi ? post.shortSummaryHi || post.shortSummaryEn : post.shortSummaryEn || post.shortSummaryHi
+        cleanPublicText(
+          isHindi ? post.shortSummaryHi || post.shortSummaryEn : post.shortSummaryEn || post.shortSummaryHi,
+          { fieldKind: 'summary' }
+        ).cleaned
       ).trim()
     : '';
   const rawBodyContent = post
-    ? isHindi
-      ? post.fullContentHi || post.fullContentEn
-      : post.fullContentEn || post.fullContentHi
+    ? cleanPublicText(
+        isHindi ? post.fullContentHi || post.fullContentEn : post.fullContentEn || post.fullContentHi,
+        { fieldKind: 'body' }
+      ).cleaned
     : '';
   const hasBothLanguages = Boolean(
     post &&
@@ -207,27 +214,27 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
     return [
       {
         label: isHindi ? profile.fields.applicationStartDate.labelHi : profile.fields.applicationStartDate.labelEn,
-        value: post.applicationStartDate,
+        value: cleanPublicDateField(post.applicationStartDate).cleaned,
         urgent: false
       },
       {
         label: isHindi ? profile.fields.applicationLastDate.labelHi : profile.fields.applicationLastDate.labelEn,
-        value: post.applicationLastDate,
+        value: cleanPublicDateField(post.applicationLastDate, { isLastDate: true }).cleaned,
         urgent: true
       },
       {
         label: isHindi ? profile.fields.examDate.labelHi : profile.fields.examDate.labelEn,
-        value: post.examDate,
+        value: cleanPublicDateField(post.examDate).cleaned,
         urgent: false
       },
       {
         label: isHindi ? profile.fields.admitCardDate.labelHi : profile.fields.admitCardDate.labelEn,
-        value: post.admitCardDate,
+        value: cleanPublicDateField(post.admitCardDate).cleaned,
         urgent: false
       },
       {
         label: isHindi ? profile.fields.resultDate.labelHi : profile.fields.resultDate.labelEn,
-        value: post.resultDate,
+        value: cleanPublicDateField(post.resultDate).cleaned,
         urgent: false
       }
     ].filter((d) => d.value && d.value.trim().length > 0 && !isMissingConfirmationText(d.value));
@@ -236,7 +243,9 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
   const docItems = useMemo(
     () =>
       post?.requiredDocuments
-        ? parseDocumentLines(post.requiredDocuments).map((d) => stripRawMarkdownSymbols(d))
+        ? parseDocumentLines(cleanPublicText(post.requiredDocuments, { fieldKind: 'field' }).cleaned).map((d) =>
+            stripRawMarkdownSymbols(d)
+          )
         : [],
     [post?.requiredDocuments]
   );
@@ -244,29 +253,35 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
   const applySteps = useMemo(
     () =>
       post?.howToApply && !isMissingConfirmationText(post.howToApply)
-        ? parseStructuredHowToApply(post.howToApply)
+        ? parseStructuredHowToApply(cleanPublicText(post.howToApply, { fieldKind: 'field' }).cleaned)
         : [],
     [post?.howToApply]
   );
 
   const validFaqs = useMemo(
     () =>
-      (post?.faqs || []).filter(
-        (f) => f.q?.trim() && f.a?.trim() && !isMissingConfirmationText(f.a)
-      ),
+      (post?.faqs || [])
+        .map((f) => ({
+          q: cleanPublicText(f?.q || '', { fieldKind: 'faq' }).cleaned,
+          a: cleanPublicText(f?.a || '', { fieldKind: 'faq' }).cleaned
+        }))
+        .filter((f) => f.q.trim() && f.a.trim() && !isMissingConfirmationText(f.a)),
     [post?.faqs]
   );
 
   const eligibilityLines = useMemo(
-    () => (post?.eligibility?.trim() ? parseTextLines(post.eligibility) : []),
+    () =>
+      post?.eligibility?.trim()
+        ? parseTextLines(cleanPublicText(post.eligibility, { fieldKind: 'field' }).cleaned)
+        : [],
     [post?.eligibility]
   );
 
   const ageLimitLines = useMemo(
     () =>
       post?.ageLimit?.trim()
-        ? post.ageLimit
-            .split(/\r?\n|;|•/)
+        ? cleanPublicText(post.ageLimit, { fieldKind: 'field' })
+            .cleaned.split(/\r?\n|;|•/)
             .map((l) => l.replace(/^[-*•]\s*/, '').trim())
             .filter((l) => l.length > 0 && !isMissingConfirmationText(l))
         : [],
@@ -276,8 +291,8 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
   const feeLines = useMemo(
     () =>
       post?.applicationFee?.trim()
-        ? post.applicationFee
-            .split(/\r?\n|;|•/)
+        ? cleanPublicText(post.applicationFee, { fieldKind: 'field' })
+            .cleaned.split(/\r?\n|;|•/)
             .map((l) => l.replace(/^[-*•]\s*/, '').trim())
             .filter((l) => l.length > 0 && !isMissingConfirmationText(l))
         : [],
@@ -285,14 +300,17 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
   );
 
   const selectionProcessText = useMemo(
-    () => (post?.selectionProcess?.trim() ? stripMissingConfirmationLines(post.selectionProcess) : ''),
+    () =>
+      post?.selectionProcess?.trim()
+        ? stripMissingConfirmationLines(cleanPublicText(post.selectionProcess, { fieldKind: 'field' }).cleaned)
+        : '',
     [post?.selectionProcess]
   );
 
   const importantInstructionsText = useMemo(
     () =>
       post?.importantInstructions?.trim()
-        ? stripMissingConfirmationLines(post.importantInstructions)
+        ? stripMissingConfirmationLines(cleanPublicText(post.importantInstructions, { fieldKind: 'field' }).cleaned)
         : '',
     [post?.importantInstructions]
   );
@@ -563,7 +581,7 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
     post.applicationLastDate && !isMissingConfirmationText(post.applicationLastDate)
       ? {
           label: isHindi ? profile.fields.applicationLastDate.labelHi : profile.fields.applicationLastDate.labelEn,
-          value: post.applicationLastDate,
+          value: cleanPublicDateField(post.applicationLastDate, { isLastDate: true }).cleaned,
           urgent: true
         }
       : null,

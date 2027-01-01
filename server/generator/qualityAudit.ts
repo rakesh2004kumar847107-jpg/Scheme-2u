@@ -17,6 +17,7 @@ import { auditArticleForBrandingLeakage } from './brandingScrubber';
 import type { SourceConflictRecord } from './chunkedExtractor';
 import type { SourceCoverageItem } from '../autoPublishService';
 import type { SourceScanReport } from '../sourceFetcher';
+import { auditPublicPostForInternalLabels } from '../../src/utils/publicContentCleaner';
 
 export type QualityCheckStatus = 'pass' | 'warning' | 'fail';
 
@@ -40,13 +41,40 @@ export function runFinalQualityAudit(params: {
   sourceUrl: string;
   titleHi: string;
   titleEn: string;
+  excerpt?: string;
+  shortSummaryHi?: string;
   fullContentHi: string;
+  applicationStartDate?: string;
+  applicationLastDate?: string;
+  feeLastDate?: string;
+  correctionDate?: string;
+  examDate?: string;
+  admitCardDate?: string;
+  resultDate?: string;
+  otherImportantDates?: string;
+  applicationFee?: string;
+  ageLimit?: string;
+  eligibility?: string;
+  requiredDocuments?: string;
+  selectionProcess?: string;
+  howToApply?: string;
+  importantInstructions?: string;
+  faqs?: Array<{ q: string; a: string }>;
   officialWebsiteUrl?: string;
   officialApplicationUrl?: string;
   officialPdfUrl?: string;
   importantLinks?: Array<{ label: string; url: string; type?: string; isDirectPdf?: boolean }>;
   sourceScanReport?: SourceScanReport;
   sourceCoverageCheck?: SourceCoverageItem[];
+  articleCoverageReport?: {
+    totalFacts: number;
+    includedFacts: number;
+    partiallyIncludedFacts: number;
+    missingFacts: number;
+    conflictFacts?: number;
+    notApplicableFacts?: number;
+    entries: Array<{ labelHi: string; value: string; status: string }>;
+  };
   sourceConflicts?: SourceConflictRecord[];
   officialDomainConfirmed: boolean;
   verificationStatus: string;
@@ -70,28 +98,51 @@ export function runFinalQualityAudit(params: {
       : 'मान्य Source URL अनुपलब्ध है।'
   });
 
-  // 2. Missing source-present core info
+  // 2. Missing source-present core info (section check + fact-by-fact check)
   const notExtracted = (params.sourceCoverageCheck || []).filter(
     (item) => item.extractionStatus === 'Not Extracted'
   );
   const partialItems = (params.sourceCoverageCheck || []).filter(
     (item) => item.extractionStatus === 'Partially Extracted'
   );
+  const missedFacts = (params.articleCoverageReport?.entries || []).filter(
+    (e) => e.status === 'missing'
+  );
+  const partialFacts = (params.articleCoverageReport?.entries || []).filter(
+    (e) => e.status === 'partial'
+  );
+  const coreDetailParts: string[] = [];
+  if (notExtracted.length > 0) {
+    coreDetailParts.push(
+      `छूटे सेक्शन (${notExtracted.length}): ${notExtracted.map((i) => i.labelHi).slice(0, 4).join(', ')}`
+    );
+  }
+  if (missedFacts.length > 0) {
+    coreDetailParts.push(
+      `छूटे स्रोत तथ्य (${missedFacts.length}): ${missedFacts.map((f) => `${f.labelHi} (${f.value})`).slice(0, 4).join(', ')}`
+    );
+  }
+  if (partialFacts.length > 0) {
+    coreDetailParts.push(`आंशिक तथ्य (${partialFacts.length})`);
+  }
+  if (scanStatus !== 'COMPLETE') {
+    coreDetailParts.push(`स्कैन स्थिति ${scanStatus} (${params.sourceScanReport?.coveragePercent ?? 0}%)`);
+  }
   checks.push({
     id: 'no_missing_core_info',
     labelHi: 'जरूरी जानकारी कवरेज',
     status:
-      notExtracted.length > 0
-        ? 'warning'
-        : partialItems.length > 0 || scanStatus !== 'COMPLETE'
+      notExtracted.length > 0 ||
+      missedFacts.length > 0 ||
+      partialItems.length > 0 ||
+      partialFacts.length > 0 ||
+      scanStatus !== 'COMPLETE'
         ? 'warning'
         : 'pass',
     detailHi:
-      notExtracted.length > 0
-        ? `Source में मिली ${notExtracted.length} जानकारी लेख में छूट गई है: ${notExtracted.map((i) => i.labelHi).slice(0, 4).join(', ')}।`
-        : scanStatus !== 'COMPLETE'
-        ? `स्कैन स्थिति ${scanStatus} है (${params.sourceScanReport?.coveragePercent ?? 0}%) — अधूरे हिस्से मैनुअल जाँचें।`
-        : 'Source में मिली मुख्य जानकारी लेख में शामिल है।'
+      coreDetailParts.length > 0
+        ? `${coreDetailParts.join(' • ')} — Publish से पहले जाँचें।`
+        : 'Source में मिली मुख्य जानकारी व तथ्य लेख में शामिल हैं।'
   });
 
   // 3. Conflicting facts
@@ -225,6 +276,43 @@ export function runFinalQualityAudit(params: {
       : params.officialDomainConfirmed
       ? 'पोस्ट Admin समीक्षा के लिए Needs Review स्थिति में सुरक्षित है।'
       : 'आधिकारिक .gov.in/.nic.in डोमेन पुष्ट न होने के कारण पोस्ट Unverified स्थिति में सुरक्षित है।'
+  });
+
+  // 10. Clean Public Content Check — zero internal verification/fact-checking labels
+  const labelAudit = auditPublicPostForInternalLabels({
+    titleHi: params.titleHi,
+    titleEn: params.titleEn,
+    excerpt: params.excerpt,
+    shortSummaryHi: params.shortSummaryHi,
+    fullContentHi: params.fullContentHi,
+    applicationStartDate: params.applicationStartDate,
+    applicationLastDate: params.applicationLastDate,
+    feeLastDate: params.feeLastDate,
+    correctionDate: params.correctionDate,
+    examDate: params.examDate,
+    admitCardDate: params.admitCardDate,
+    resultDate: params.resultDate,
+    otherImportantDates: params.otherImportantDates,
+    applicationFee: params.applicationFee,
+    ageLimit: params.ageLimit,
+    eligibility: params.eligibility,
+    requiredDocuments: params.requiredDocuments,
+    selectionProcess: params.selectionProcess,
+    howToApply: params.howToApply,
+    importantInstructions: params.importantInstructions,
+    faqs: params.faqs
+  });
+  checks.push({
+    id: 'no_internal_verification_labels',
+    labelHi: 'Public लेख साफ़ (आंतरिक लेबल रहित)',
+    status: labelAudit.hasLeaks ? 'fail' : 'pass',
+    detailHi: labelAudit.hasLeaks
+      ? `Public कंटेंट में ${labelAudit.totalMatches} आंतरिक सत्यापन/तकनीकी लेबल मिले: ${Array.from(
+          new Set(labelAudit.matches.map((m) => m.label))
+        )
+          .slice(0, 4)
+          .join(', ')}। Publish से पहले साफ करें।`
+      : 'Public लेख, तिथियाँ, तालिकाएँ और FAQs साफ और आंतरिक सत्यापन लेबल से मुक्त हैं।'
   });
 
   const blockingCount = checks.filter((c) => c.status === 'fail').length;

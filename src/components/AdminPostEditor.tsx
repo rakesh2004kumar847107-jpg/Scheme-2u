@@ -84,6 +84,14 @@ import {
   deduplicateArticleContent,
   renderInlineFormatted
 } from '../utils/markdownRenderer';
+import {
+  auditPublicPostForInternalLabels,
+  cleanPublicDateField,
+  cleanPublicPostContent,
+  cleanPublicText,
+  type CleanPublicPostInput,
+  type CleanPublicPostReport
+} from '../utils/publicContentCleaner';
 
 interface AdminPostEditorProps {
   existingPost?: CmsPost | null;
@@ -260,6 +268,8 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
   } | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [previewMode, setPreviewMode] = useState<'none' | 'desktop' | 'mobile'>('none');
+  const [publicCleanBackup, setPublicCleanBackup] = useState<CleanPublicPostInput | null>(null);
+  const [publicCleanReport, setPublicCleanReport] = useState<CleanPublicPostReport | null>(null);
 
   const hiEditorRef = useRef<HTMLTextAreaElement>(null);
 
@@ -527,6 +537,41 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
         setErrorMsg('A valid Official Source URL (https://...) is required before publishing.');
         return;
       }
+      const labelLeakCheck = auditPublicPostForInternalLabels({
+        titleHi,
+        titleEn,
+        shortSummaryHi,
+        shortSummaryEn,
+        fullContentHi,
+        fullContentEn,
+        organizationHi,
+        advertisementNumber,
+        totalVacancies,
+        salaryPayScale,
+        applicationStartDate,
+        applicationLastDate,
+        examDate,
+        admitCardDate,
+        resultDate,
+        applicationFee,
+        ageLimit,
+        eligibility,
+        requiredDocuments,
+        selectionProcess,
+        howToApply,
+        importantInstructions,
+        faqs
+      });
+      if (labelLeakCheck.hasLeaks) {
+        setErrorMsg(
+          `Publish रोका गया — Public लेख में ${labelLeakCheck.totalMatches} आंतरिक सत्यापन लेबल मिले (${Array.from(
+            new Set(labelLeakCheck.matches.map((m) => m.label))
+          )
+            .slice(0, 3)
+            .join(', ')})। कृपया ऊपर "Clean Public Labels" बटन से सुरक्षित रूप से साफ करके समीक्षा करें।`
+        );
+        return;
+      }
     }
 
     payload.verificationStatus = finalVerification;
@@ -644,9 +689,114 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
     publicationStatus: existingPost?.publicationStatus || 'draft',
     sourceChangedFlag: recheckResult ? recheckResult.sourceChanged : existingPost?.sourceChangedFlag
   });
-  const previewSteps = parseStructuredHowToApply(howToApply);
-  const previewSummary = shortSummaryHi || shortSummaryEn;
-  const previewBodyRaw = fullContentHi || fullContentEn;
+  const currentPublicFieldsSnapshot: CleanPublicPostInput = {
+    titleHi,
+    titleEn,
+    shortSummaryHi,
+    shortSummaryEn,
+    fullContentHi,
+    fullContentEn,
+    organizationHi,
+    organizationEn,
+    advertisementNumber,
+    totalVacancies,
+    salaryPayScale,
+    applicationStartDate,
+    applicationLastDate,
+    examDate,
+    admitCardDate,
+    resultDate,
+    applicationFee,
+    ageLimit,
+    eligibility,
+    requiredDocuments,
+    selectionProcess,
+    howToApply,
+    importantInstructions,
+    sourceChangeSummary: recheckResult?.summary || existingPost?.sourceChangeSummary || '',
+    faqs
+  };
+  const publicLabelAudit = auditPublicPostForInternalLabels(currentPublicFieldsSnapshot);
+
+  const handleCleanPublicLabels = () => {
+    setErrorMsg(null);
+    const result = cleanPublicPostContent(currentPublicFieldsSnapshot);
+    if (!result.report.hadIssues) {
+      setAiStatusMsg('इस लेख में कोई आंतरिक सत्यापन लेबल नहीं मिला — Public कंटेंट पहले से साफ़ है।');
+      return;
+    }
+    if (!publicCleanBackup) {
+      setPublicCleanBackup({
+        ...currentPublicFieldsSnapshot,
+        faqs: faqs.map((f) => ({ ...f }))
+      });
+    }
+    const c = result.cleaned;
+    if (typeof c.titleHi === 'string') setTitleHi(c.titleHi);
+    if (typeof c.titleEn === 'string') setTitleEn(c.titleEn);
+    if (typeof c.shortSummaryHi === 'string') setShortSummaryHi(c.shortSummaryHi);
+    if (typeof c.shortSummaryEn === 'string') setShortSummaryEn(c.shortSummaryEn);
+    if (typeof c.fullContentHi === 'string') setFullContentHi(c.fullContentHi);
+    if (typeof c.fullContentEn === 'string') setFullContentEn(c.fullContentEn);
+    if (typeof c.organizationHi === 'string') setOrganizationHi(c.organizationHi);
+    if (typeof c.organizationEn === 'string') setOrganizationEn(c.organizationEn);
+    if (typeof c.advertisementNumber === 'string') setAdvertisementNumber(c.advertisementNumber);
+    if (typeof c.totalVacancies === 'string') setTotalVacancies(c.totalVacancies);
+    if (typeof c.salaryPayScale === 'string') setSalaryPayScale(c.salaryPayScale);
+    if (typeof c.applicationStartDate === 'string') setApplicationStartDate(c.applicationStartDate);
+    if (typeof c.applicationLastDate === 'string') setApplicationLastDate(c.applicationLastDate);
+    if (typeof c.examDate === 'string') setExamDate(c.examDate);
+    if (typeof c.admitCardDate === 'string') setAdmitCardDate(c.admitCardDate);
+    if (typeof c.resultDate === 'string') setResultDate(c.resultDate);
+    if (typeof c.applicationFee === 'string') setApplicationFee(c.applicationFee);
+    if (typeof c.ageLimit === 'string') setAgeLimit(c.ageLimit);
+    if (typeof c.eligibility === 'string') setEligibility(c.eligibility);
+    if (typeof c.requiredDocuments === 'string') setRequiredDocuments(c.requiredDocuments);
+    if (typeof c.selectionProcess === 'string') setSelectionProcess(c.selectionProcess);
+    if (typeof c.howToApply === 'string') setHowToApply(c.howToApply);
+    if (typeof c.importantInstructions === 'string') setImportantInstructions(c.importantInstructions);
+    if (Array.isArray(c.faqs)) setFaqs(c.faqs);
+    setPublicCleanReport(result.report);
+    setAiStatusMsg(
+      `${result.report.removedLabelsCount} आंतरिक लेबल साफ़ किए गए (Original Backup सुरक्षित है)। कृपया बदलाव देखकर Save/Update दबाएँ।`
+    );
+  };
+
+  const handleRestoreOriginalBeforeClean = () => {
+    if (!publicCleanBackup) return;
+    const b = publicCleanBackup;
+    if (typeof b.titleHi === 'string') setTitleHi(b.titleHi);
+    if (typeof b.titleEn === 'string') setTitleEn(b.titleEn);
+    if (typeof b.shortSummaryHi === 'string') setShortSummaryHi(b.shortSummaryHi);
+    if (typeof b.shortSummaryEn === 'string') setShortSummaryEn(b.shortSummaryEn);
+    if (typeof b.fullContentHi === 'string') setFullContentHi(b.fullContentHi);
+    if (typeof b.fullContentEn === 'string') setFullContentEn(b.fullContentEn);
+    if (typeof b.organizationHi === 'string') setOrganizationHi(b.organizationHi);
+    if (typeof b.organizationEn === 'string') setOrganizationEn(b.organizationEn);
+    if (typeof b.advertisementNumber === 'string') setAdvertisementNumber(b.advertisementNumber);
+    if (typeof b.totalVacancies === 'string') setTotalVacancies(b.totalVacancies);
+    if (typeof b.salaryPayScale === 'string') setSalaryPayScale(b.salaryPayScale);
+    if (typeof b.applicationStartDate === 'string') setApplicationStartDate(b.applicationStartDate);
+    if (typeof b.applicationLastDate === 'string') setApplicationLastDate(b.applicationLastDate);
+    if (typeof b.examDate === 'string') setExamDate(b.examDate);
+    if (typeof b.admitCardDate === 'string') setAdmitCardDate(b.admitCardDate);
+    if (typeof b.resultDate === 'string') setResultDate(b.resultDate);
+    if (typeof b.applicationFee === 'string') setApplicationFee(b.applicationFee);
+    if (typeof b.ageLimit === 'string') setAgeLimit(b.ageLimit);
+    if (typeof b.eligibility === 'string') setEligibility(b.eligibility);
+    if (typeof b.requiredDocuments === 'string') setRequiredDocuments(b.requiredDocuments);
+    if (typeof b.selectionProcess === 'string') setSelectionProcess(b.selectionProcess);
+    if (typeof b.howToApply === 'string') setHowToApply(b.howToApply);
+    if (typeof b.importantInstructions === 'string') setImportantInstructions(b.importantInstructions);
+    if (Array.isArray(b.faqs)) setFaqs(b.faqs);
+    setPublicCleanBackup(null);
+    setPublicCleanReport(null);
+    setAiStatusMsg('मूल (Original) सामग्री वापस बहाल कर दी गई है।');
+  };
+
+  const previewSteps = parseStructuredHowToApply(cleanPublicText(howToApply, { fieldKind: 'field' }).cleaned);
+  const previewSummary = cleanPublicText(shortSummaryHi || shortSummaryEn, { fieldKind: 'summary' }).cleaned;
+  const previewBodyRaw = cleanPublicText(fullContentHi || fullContentEn, { fieldKind: 'body' }).cleaned;
   const previewBodyDeduped = previewBodyRaw.trim()
     ? deduplicateArticleContent(previewBodyRaw, {
         shortSummary: previewSummary,
@@ -779,6 +929,89 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
             </div>
           )}
         </div>
+      )}
+
+      {/* Public Content Cleanliness Review Panel (safe manual review with Original Backup for existing posts) */}
+      {(publicLabelAudit.hasLeaks || publicCleanBackup) && (
+        <section className={`rounded-2xl border p-4 space-y-2.5 ${publicLabelAudit.hasLeaks ? 'bg-rose-50 border-rose-300' : 'bg-emerald-50 border-emerald-200'}`}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="space-y-0.5 min-w-0">
+              <h3 className="text-xs font-extrabold uppercase tracking-wide flex items-center gap-1.5 text-slate-900">
+                {publicLabelAudit.hasLeaks ? (
+                  <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+                ) : (
+                  <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+                )}
+                <span>
+                  {publicLabelAudit.hasLeaks
+                    ? `Public Content Check: ${publicLabelAudit.totalMatches} Internal Label(s) Found`
+                    : 'Public Content Cleaned (Original Backup Ready — Save/Update to Persist)'}
+                </span>
+              </h3>
+              {publicLabelAudit.hasLeaks ? (
+                <p className="text-xs text-rose-900 break-words">
+                  Found in:{' '}
+                  <strong>
+                    {Array.from(new Set(publicLabelAudit.matches.map((m) => m.field))).slice(0, 6).join(', ')}
+                  </strong>
+                  {' · '}Labels:{' '}
+                  {Array.from(new Set(publicLabelAudit.matches.map((m) => m.label))).slice(0, 5).join(', ')}
+                </p>
+              ) : (
+                <p className="text-xs text-emerald-900 break-words">
+                  {publicCleanReport
+                    ? `Cleaned ${publicCleanReport.changedFields.length} field(s)${
+                        publicCleanReport.conflictDateFields.length > 0
+                          ? ` · Conflicting date neutralized: ${publicCleanReport.conflictDateFields.join(', ')}`
+                          : ''
+                      }. Internal warnings & evidence remain 100% preserved.`
+                    : 'All public fields are clean. Click Save/Update when ready.'}
+                </p>
+              )}
+            </div>
+            <div className="flex flex-wrap gap-2 shrink-0">
+              {publicLabelAudit.hasLeaks && (
+                <button
+                  type="button"
+                  onClick={handleCleanPublicLabels}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0B235B] hover:bg-blue-800 text-white text-xs font-extrabold cursor-pointer"
+                >
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  <span>Clean Public Labels</span>
+                </button>
+              )}
+              {publicCleanBackup && (
+                <button
+                  type="button"
+                  onClick={handleRestoreOriginalBeforeClean}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-slate-800 text-xs font-bold cursor-pointer"
+                >
+                  <span>Restore Original</span>
+                </button>
+              )}
+            </div>
+          </div>
+          {publicCleanReport && publicCleanReport.changes.length > 0 && (
+            <details className="text-[11px] text-slate-800 bg-white/90 border border-slate-200 rounded-xl p-2.5">
+              <summary className="font-bold cursor-pointer">
+                Preview Changed Fields ({publicCleanReport.changes.length})
+              </summary>
+              <div className="mt-2 space-y-1.5 max-h-40 overflow-y-auto">
+                {publicCleanReport.changes.map((ch, idx) => (
+                  <div key={idx} className="border-t border-slate-100 pt-1.5 first:border-t-0 first:pt-0">
+                    <span className="font-extrabold text-[#0B235B]">{ch.field}</span>
+                    {ch.removedLabels.length > 0 && (
+                      <span className="text-slate-600"> — Removed: {ch.removedLabels.slice(0, 3).join(', ')}</span>
+                    )}
+                    {ch.conflictNeutralized && (
+                      <span className="text-amber-800 font-bold"> (Conflicting date replaced safely)</span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </details>
+          )}
+        </section>
       )}
 
       {/* AI Warnings Panel */}
@@ -1801,9 +2034,9 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
                 {(applicationStartDate || applicationLastDate || examDate) && (
                   <div className="text-xs space-y-1 p-3 rounded-xl bg-slate-50 border border-slate-200">
                     <p className="font-bold flex items-center gap-1 text-[#0B235B]"><Calendar className="w-3.5 h-3.5" /> Important Dates</p>
-                    {applicationStartDate && <p>Start: {applicationStartDate}</p>}
-                    {applicationLastDate && <p className="text-red-600 font-bold">Last Date: {applicationLastDate}</p>}
-                    {examDate && <p>Exam Date: {examDate}</p>}
+                    {applicationStartDate && <p>Start: {cleanPublicDateField(applicationStartDate).cleaned}</p>}
+                    {applicationLastDate && <p className="text-red-600 font-bold">Last Date: {cleanPublicDateField(applicationLastDate, { isLastDate: true }).cleaned}</p>}
+                    {examDate && <p>Exam Date: {cleanPublicDateField(examDate).cleaned}</p>}
                   </div>
                 )}
                 {previewBodyDeduped ? (

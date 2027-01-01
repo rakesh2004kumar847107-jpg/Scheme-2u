@@ -142,6 +142,7 @@ export interface PdfExtract {
   isCaptchaOrJsGate?: boolean;
   pageCount: number;
   textContent: string;
+  truncated?: boolean;
   base64ForMultimodal?: string;
   isLikelyScanned: boolean;
   extractedAt: string;
@@ -1215,13 +1216,24 @@ export function buildSourceScanReport(params: {
     } else if (params.primaryPdf.isLikelyScanned && !params.primaryPdf.base64ForMultimodal) {
       missedContent.push('यह स्कैन की गई PDF है — OCR टेक्स्ट पूरा उपलब्ध नहीं है');
     }
+    if (params.primaryPdf.truncated) {
+      const truncMsg = 'PDF बहुत बड़ी थी — अधिकतम 64,000 अक्षर ही पढ़े जा सके (शेष पृष्ठ सीमा के बाहर रहे)';
+      missedContent.push(truncMsg);
+      accessIssues.push(truncMsg);
+    }
     const scanStatus: SourceScanStatus = !ok
       ? 'FAILED'
       : missedContent.length > 0
       ? 'PARTIAL'
       : 'COMPLETE';
     const totalPages = Math.max(1, params.primaryPdf.pageCount || 1);
-    const readPages = !ok ? 0 : params.primaryPdf.isLikelyScanned && !params.primaryPdf.base64ForMultimodal ? Math.floor(totalPages * 0.3) : totalPages;
+    const readPages = !ok
+      ? 0
+      : params.primaryPdf.isLikelyScanned && !params.primaryPdf.base64ForMultimodal
+      ? Math.floor(totalPages * 0.3)
+      : params.primaryPdf.truncated
+      ? Math.max(1, Math.floor(totalPages * 0.75))
+      : totalPages;
     const rawPct = !ok ? 0 : Math.round((readPages / totalPages) * 100);
     const coveragePercent = scanStatus === 'COMPLETE' ? Math.min(100, rawPct) : Math.min(95, rawPct);
     return {
@@ -1243,7 +1255,7 @@ export function buildSourceScanReport(params: {
       paginationPagesFound: totalPages,
       paginationPagesScanned: readPages,
       extractedChars: params.primaryPdf.textContent.length,
-      truncated: false,
+      truncated: Boolean(params.primaryPdf.truncated),
       missedContent,
       incompleteReason: missedContent.join(' | '),
       checkedAt,
@@ -1559,6 +1571,7 @@ export async function extractPdfFromBuffer(buffer: Buffer, sourceLabel: string):
   let pageCount = 0;
   let textContent = '';
 
+  let pdfTruncated = false;
   let parser: PDFParse | null = null;
   try {
     parser = new PDFParse({ data: buffer });
@@ -1568,11 +1581,12 @@ export async function extractPdfFromBuffer(buffer: Buffer, sourceLabel: string):
       Array.isArray(parsed.pages) && parsed.pages.length > 0
         ? parsed.pages.map((p) => `[Page ${p.num}]\n${p.text}`).join('\n\n')
         : parsed.text || '';
-    textContent = formattedPages
+    const cleanedPdfText = formattedPages
       .replace(/[ \t]+/g, ' ')
       .replace(/\n{3,}/g, '\n\n')
-      .trim()
-      .slice(0, 64000);
+      .trim();
+    pdfTruncated = cleanedPdfText.length > 64000;
+    textContent = cleanedPdfText.slice(0, 64000);
   } catch {
     textContent = '';
   } finally {
@@ -1594,6 +1608,7 @@ export async function extractPdfFromBuffer(buffer: Buffer, sourceLabel: string):
       failureCode: 'oversized_file',
       pageCount,
       textContent,
+      truncated: pdfTruncated,
       isLikelyScanned: true,
       extractedAt,
       byteLength: buffer.length,
@@ -1607,6 +1622,7 @@ export async function extractPdfFromBuffer(buffer: Buffer, sourceLabel: string):
     finalUrl: sourceLabel,
     pageCount,
     textContent,
+    truncated: pdfTruncated,
     base64ForMultimodal,
     isLikelyScanned,
     extractedAt,

@@ -289,8 +289,10 @@ export interface AutoFactCoverageEntry {
   value: string;
   sourceUrl: string;
   isOfficialSource: boolean;
-  status: 'included' | 'partial' | 'missing' | 'unverified';
+  status: 'included' | 'partial' | 'missing' | 'conflict' | 'not_applicable' | 'unverified';
   noteHi: string;
+  snippet?: string;
+  sectionHintHi?: string;
 }
 
 export interface AutoArticleCoverageReport {
@@ -298,6 +300,8 @@ export interface AutoArticleCoverageReport {
   includedFacts: number;
   partiallyIncludedFacts: number;
   missingFacts: number;
+  conflictFacts?: number;
+  notApplicableFacts?: number;
   unverifiedFacts: number;
   coveragePercent: number;
   entries: AutoFactCoverageEntry[];
@@ -359,6 +363,8 @@ export interface AutoFourStagePipelineStatus {
     includedFacts: number;
     partiallyIncludedFacts: number;
     missingFacts: number;
+    conflictFacts?: number;
+    notApplicableFacts?: number;
     unverifiedFacts: number;
     labelHi: string;
     detailHi: string;

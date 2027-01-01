@@ -73,6 +73,10 @@ import {
   extractOfficialUrlsFromText,
   isRecognizedOfficialPortalUrl
 } from '../src/utils/articleSanitizer';
+import {
+  PUBLIC_CONTENT_CLEANLINESS_PROMPT_RULE,
+  cleanPublicPostContent
+} from '../src/utils/publicContentCleaner';
 
 export type SourceCoverageStatus =
   | 'Included'
@@ -1412,7 +1416,7 @@ export function buildSourceCoverageCheck(params: {
       labelHi: 'महत्वपूर्ण तिथियाँ',
       isBlockingIfMissing: true,
       sourcePattern:
-        /(last date|start date|apply.*date|deadline|exam date|admit card|result date|release date|अंतिम तिथि|आवेदन तिथि|प्रारंभ तिथि|परीक्षा तिथि|\b\d{1,2}[/-]\d{1,2}[/-]20\d{2}\b)/i,
+        /(last date|start date|apply.*date|deadline|exam date|admit card|result date|release date|अंतिम तिथि|आवेदन तिथि|प्रारंभ तिथि|परीक्षा तिथि|\b\d{1,2}[/-]\d{1,2}[/-]20\d{2}\b|\b\d{1,2}\s+(?:जनवरी|फरवरी|मार्च|अप्रैल|मई|जून|जुलाई|अगस्त|सितंबर|सितम्बर|अक्टूबर|नवंबर|नवम्बर|दिसंबर|दिसम्बर|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec))/i,
       articlePresent: () =>
         isMeaningfulField(params.article.applicationStartDate) ||
         isMeaningfulField(params.article.applicationLastDate) ||
@@ -1420,7 +1424,7 @@ export function buildSourceCoverageCheck(params: {
         isMeaningfulField(params.article.admitCardDate) ||
         isMeaningfulField(params.article.resultDate) ||
         isMeaningfulField(params.article.otherImportantDates) ||
-        /(अंतिम तिथि|आवेदन तिथि|प्रारंभ तिथि|परीक्षा तिथि|जारी तिथि|20\d{2})/i.test(fullBody)
+        /(\b\d{1,2}[/-]\d{1,2}[/-]20\d{2}\b|\d{1,2}\s+(?:जनवरी|फरवरी|फ़रवरी|मार्च|अप्रैल|मई|जून|जुलाई|अगस्त|सितंबर|सितम्बर|अक्टूबर|अक्तूबर|नवंबर|नवम्बर|दिसंबर|दिसम्बर|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec))/i.test(fullBody)
     },
     {
       key: 'fee_last_date',
@@ -1566,7 +1570,7 @@ export function buildSourceCoverageCheck(params: {
         /(instruction|condition|important note|terms|guideline|disclaimer|निर्देश|शर्त|ध्यान दें|अनिवार्य)/i,
       articlePresent: () =>
         isMeaningfulField(params.article.importantInstructions) ||
-        /(महत्वपूर्ण निर्देश|ध्यान दें|शर्तें|सावधानी|अस्वीकरण)/i.test(fullBody)
+        /(महत्वपूर्ण निर्देश|जरूरी निर्देश|आवश्यक निर्देश|विशेष निर्देश|दिशा[- ]?निर्देश)/i.test(fullBody)
     },
     {
       key: 'direct_links',
@@ -1989,6 +1993,8 @@ STRICT FACTUAL INTEGRITY & ANTI-COPYING RULES:
 5. NEVER copy copyrighted wording, distinctive explanations, or paragraphs from the reference site. Write 100% independently phrased, natural, simple, professional Hindi (Devanagari).
 6. For sourceEvidence[].status use ONLY: "unverified", "missing", "conflict", or "needs_review".
 
+${PUBLIC_CONTENT_CLEANLINESS_PROMPT_RULE}
+
 SCHEME 2U BRANDING & COMPETITOR CLEANUP:
 - Remove third-party competitor website branding, WhatsApp/Telegram promos, ads, and unrelated calls-to-action from the reference article.
 - Preserve genuine government department names, official portals, official notification links, and legitimate service-provider details.
@@ -1998,8 +2004,10 @@ SCHEME 2U BRANDING & COMPETITOR CLEANUP:
   - Instagram: https://instagram.com/apnabenifits
   - Email: schemeofficialinfo@gmail.com
 
-DEPTH & TOPIC-SPECIFIC COMPLETENESS RULES (CRITICAL):
-- Read ALL headings, subheadings, tables, lists, notes, instructions, conditions, and bottom-of-page links from the extracted webpage content. Do NOT summarize only the intro paragraph or shorten important facts!
+DEPTH & TOPIC-SPECIFIC COMPLETENESS RULES (CRITICAL — ZERO OMISSION):
+- Act as a Professional Researcher, Fact-Checker, and Content Editor — NOT merely a summarizer.
+- Read ALL headings, subheadings, tables, lists, dates, notices, conditions, and bottom-of-page instructions/links from EVERY provided source chunk and linked PDF.
+- EVERY non-conflicting important fact in the Source Fact Ledger and source text MUST appear inside its correct section in fullContentHi AND in the matching structured JSON field. NEVER drop a valid fact just to make the article shorter!
 - Separate ALL distinct dates accurately into their own fields AND display them as separate rows in the article's Important Dates table:
   * applicationStartDate (आवेदन प्रारंभ तिथि)
   * applicationLastDate (आवेदन अंतिम तिथि)
@@ -2489,21 +2497,43 @@ HINDI SPELLING, GRAMMAR & TERMINOLOGY QUALITY (MANDATORY):
     fromCache: false
   };
 
-  // Run category-aware Source Coverage Check comparing real scanned source text vs generated article
-  resultArticle.sourceCoverageCheck = buildSourceCoverageCheck({
-    sourceText: combinedSourceText,
-    tablesCount: sourceScanReport.tablesCount,
-    pdfLinksCount: sourceScanReport.pdfsFoundCount,
-    importantLinksCount: finalImportantLinks.length,
-    topicKind: detectedTopicKind,
-    applicationFeeStatus: feeEval.status,
-    hasRealFeeClauseInSource: feeEval.hasRealFeeClauseInSource,
-    article: resultArticle,
-    officialDomainConfirmed,
-    scanStatus: sourceScanReport.scanStatus
-  });
+  // Safe deterministic backfill for EMPTY structured fields from verified NON-CONFLICTING source facts.
+  // Never overwrites existing AI-populated values and NEVER writes conflicting/disputed facts!
+  const conflictFieldSet = new Set((scanBundle.conflicts || []).map((c) => c.field));
+  const fieldBackfillLog: string[] = [];
+  const backfillEmptyField = (
+    factField: string,
+    articleKey: keyof AutoPublishGeneratedArticle,
+    labelHi: string
+  ) => {
+    if (conflictFieldSet.has(factField)) return;
+    const current = String(resultArticle[articleKey] || '').trim();
+    if (isMeaningfulField(current)) return;
+    const matched = (scanBundle.facts || []).find((f) => f.field === factField && f.value.trim().length >= 2);
+    if (!matched) return;
+    (resultArticle as unknown as Record<string, unknown>)[articleKey] = matched.value.trim();
+    fieldBackfillLog.push(`${labelHi}: ${matched.value.trim()}`);
+  };
+  backfillEmptyField('start_date', 'applicationStartDate', 'आवेदन प्रारंभ तिथि');
+  backfillEmptyField('last_date', 'applicationLastDate', 'आवेदन अंतिम तिथि');
+  backfillEmptyField('fee_last_date', 'feeLastDate', 'फीस अंतिम तिथि');
+  backfillEmptyField('correction_date', 'correctionDate', 'सुधार तिथि');
+  backfillEmptyField('exam_date', 'examDate', 'परीक्षा तिथि');
+  backfillEmptyField('admit_card_date', 'admitCardDate', 'एडमिट कार्ड तिथि');
+  backfillEmptyField('result_date', 'resultDate', 'परिणाम तिथि');
+  backfillEmptyField('advertisement_no', 'advertisementNumber', 'विज्ञापन संख्या');
+  backfillEmptyField('total_vacancies', 'totalVacancies', 'कुल पद');
+  backfillEmptyField('salary_pay_scale', 'salaryPayScale', 'वेतनमान');
+  backfillEmptyField('age_limit', 'ageLimit', 'आयु सीमा');
+  if (feeEval.status !== 'not_applicable') {
+    backfillEmptyField('application_fee', 'applicationFee', 'आवेदन शुल्क');
+  }
+  backfillEmptyField('qualification', 'eligibility', 'शैक्षणिक योग्यता');
+  backfillEmptyField('required_documents', 'requiredDocuments', 'आवश्यक दस्तावेज़');
+  backfillEmptyField('selection_process', 'selectionProcess', 'चयन प्रक्रिया');
+  backfillEmptyField('important_instructions', 'importantInstructions', 'महत्वपूर्ण निर्देश');
 
-  // First-pass fact verification + Professional Editor Audit
+  // Helper to build the exact full-article text blob used for fact-by-fact verification
   const buildVerificationBlob = (bodyText: string) =>
     [
       resultArticle.titleHi,
@@ -2542,16 +2572,33 @@ HINDI SPELLING, GRAMMAR & TERMINOLOGY QUALITY (MANDATORY):
     ...resultArticle.importantLinks.map((l) => l.url)
   ].filter(Boolean);
 
-  let articleCoverageReport = verifyArticleCoverageAgainstFacts({
-    sourceFacts: scanBundle.facts || [],
-    articleTextBlob: buildVerificationBlob(resultArticle.fullContentHi),
-    articleImportantUrls: articleUrlsForVerification,
-    officialDomainConfirmed
-  });
+  const runFactCheck = (bodyText: string) =>
+    verifyArticleCoverageAgainstFacts({
+      sourceFacts: scanBundle.facts || [],
+      conflicts: scanBundle.conflicts || [],
+      topicKind: detectedTopicKind,
+      articleTextBlob: buildVerificationBlob(bodyText),
+      articleImportantUrls: articleUrlsForVerification,
+      officialDomainConfirmed,
+      scanStatus: sourceScanReport.scanStatus
+    });
 
-  const missingFactEntriesBefore = articleCoverageReport.entries
-    .filter((e) => (e.status === 'missing' || e.status === 'partial') && e.field !== 'official_url')
-    .map((e) => ({ field: e.field, labelHi: e.labelHi, value: e.value, sourceUrl: e.sourceUrl }));
+  // First-pass fact verification + Professional Editor Audit
+  let articleCoverageReport = runFactCheck(resultArticle.fullContentHi);
+
+  const toMissingRepairList = (report: ArticleCoverageReport) =>
+    report.entries
+      .filter((e) => (e.status === 'missing' || e.status === 'partial') && e.field !== 'official_url')
+      .map((e) => ({
+        field: e.field,
+        labelHi: e.labelHi,
+        value: e.value,
+        sourceUrl: e.sourceUrl,
+        snippet: e.snippet,
+        sectionHintHi: e.sectionHintHi
+      }));
+
+  const missingFactEntriesBefore = toMissingRepairList(articleCoverageReport);
 
   const issuesBeforeRepair = inspectDraftAsProfessionalEditor({
     fullContentHi: resultArticle.fullContentHi,
@@ -2564,10 +2611,13 @@ HINDI SPELLING, GRAMMAR & TERMINOLOGY QUALITY (MANDATORY):
     incompleteReasonHi: incompleteCheck.reasonHi
   });
 
-  // Single focused AI Professional Editor Auto-Edit Repair pass (strictly grounded, zero fabrication!)
+  // Bounded Zero-Omission AI Editor Repair Loop (up to 2 focused passes — strictly grounded, zero fabrication!)
   let autoEditAttempted = false;
   let autoEditApplied = false;
-  let autoEditNoteHi = 'कोई Auto-Edit सुधार आवश्यक नहीं था।';
+  let autoEditNoteHi =
+    fieldBackfillLog.length > 0
+      ? `संरचित फ़ील्ड में ${fieldBackfillLog.length} छूटे हुए सत्यापित तथ्य स्वतः जोड़े गए।`
+      : 'कोई Auto-Edit सुधार आवश्यक नहीं था।';
   const hasActionableRepairIssue =
     !incompleteCheck.incomplete &&
     (missingFactEntriesBefore.length > 0 ||
@@ -2575,73 +2625,181 @@ HINDI SPELLING, GRAMMAR & TERMINOLOGY QUALITY (MANDATORY):
         (i) =>
           i.code === 'RAW_PIPE_OR_MARKDOWN' ||
           i.code === 'RAW_JSON_OR_METADATA' ||
-          i.code === 'EMPTY_HEADING'
+          i.code === 'EMPTY_HEADING' ||
+          i.code === 'INTERNAL_VERIFICATION_LABEL'
       ));
 
   if (hasActionableRepairIssue) {
     autoEditAttempted = true;
-    try {
-      const repairPrompt = buildEditorRepairPrompt({
-        titleHi: resultArticle.titleHi,
-        currentBodyHi: resultArticle.fullContentHi,
-        missingFacts: missingFactEntriesBefore,
-        issues: issuesBeforeRepair
-      });
-      const repairInteraction = await ai.interactions.create(
-        {
-          model: GEMINI_MODEL,
-          input: repairPrompt,
-          generation_config: { thinking_level: 'low' },
-          store: false
-        },
-        GEMINI_NO_RETRY_OPTIONS
-      );
-      const repairedRaw = extractInteractionText(repairInteraction).trim();
-      if (repairedRaw.length >= Math.max(200, Math.floor(resultArticle.fullContentHi.length * 0.65))) {
-        const repairScrub = scrubThirdPartyBranding(repairedRaw, inputUrl);
-        const repairPdfStrip = extractAndStripPdfUrlsFromProse(repairScrub.cleanedText);
-        const repairSanitized = sanitizeArticleMarkdown(repairPdfStrip.cleanedBody);
-        if (repairSanitized.cleaned.length >= 200) {
-          resultArticle.fullContentHi = repairSanitized.cleaned;
-          bodySanitized = repairSanitized;
-          autoEditApplied = true;
-          autoEditNoteHi = `AI Editor ने ${missingFactEntriesBefore.length} छूटे हुए स्रोत तथ्य / फ़ॉर्मेटिंग सुधार स्वतः लागू किए।`;
-          // Recompute coverage report on the REPAIRED article!
-          articleCoverageReport = verifyArticleCoverageAgainstFacts({
-            sourceFacts: scanBundle.facts || [],
-            articleTextBlob: buildVerificationBlob(resultArticle.fullContentHi),
-            articleImportantUrls: articleUrlsForVerification,
-            officialDomainConfirmed
-          });
-        } else {
-          autoEditNoteHi = 'Auto-Edit आउटपुट बहुत छोटा होने के कारण मूल साफ ड्राफ्ट सुरक्षित रखा गया।';
+    // Strict Free-Tier quota safety: max 1 smart medium repair pass containing ALL missing facts + section hints
+    const maxRepairPasses = 1;
+    let currentMissing = missingFactEntriesBefore;
+    let currentIssues = issuesBeforeRepair;
+    let passesApplied = 0;
+
+    for (let pass = 1; pass <= maxRepairPasses; pass++) {
+      try {
+        const repairPrompt = buildEditorRepairPrompt({
+          titleHi: resultArticle.titleHi,
+          currentBodyHi: resultArticle.fullContentHi,
+          missingFacts: currentMissing,
+          issues: currentIssues
+        });
+        const repairInteraction = await ai.interactions.create(
+          {
+            model: GEMINI_MODEL,
+            input: repairPrompt,
+            generation_config: { thinking_level: currentMissing.length > 0 ? 'medium' : 'low' },
+            store: false
+          },
+          GEMINI_NO_RETRY_OPTIONS
+        );
+        const repairedRaw = extractInteractionText(repairInteraction).trim();
+        if (repairedRaw.length >= Math.max(200, Math.floor(resultArticle.fullContentHi.length * 0.65))) {
+          const repairScrub = scrubThirdPartyBranding(repairedRaw, inputUrl);
+          const repairPdfStrip = extractAndStripPdfUrlsFromProse(repairScrub.cleanedText);
+          const repairSanitized = sanitizeArticleMarkdown(repairPdfStrip.cleanedBody);
+          if (repairSanitized.cleaned.length >= 200) {
+            const candidateReport = runFactCheck(repairSanitized.cleaned);
+            const candidateMissing = toMissingRepairList(candidateReport);
+            // Accept repair when it doesn't worsen missing fact count (or when fixing formatting/labels)
+            const improvedOrSameFacts = candidateMissing.length <= currentMissing.length;
+            if (improvedOrSameFacts || currentMissing.length === 0) {
+              resultArticle.fullContentHi = repairSanitized.cleaned;
+              bodySanitized = repairSanitized;
+              articleCoverageReport = candidateReport;
+              currentMissing = candidateMissing;
+              autoEditApplied = true;
+              passesApplied += 1;
+              currentIssues = inspectDraftAsProfessionalEditor({
+                fullContentHi: resultArticle.fullContentHi,
+                rawPipeLinesRemaining: bodySanitized.audit.remainingRawPipeLines,
+                duplicateLinesRemoved: bodySanitized.audit.duplicateLinesRemoved,
+                missingFacts: currentMissing,
+                conflictsCount: (scanBundle.conflicts || []).length,
+                movedPdfUrlsCount: movedPdfUrlsFromProse.length,
+                generationIncomplete: incompleteCheck.incomplete,
+                incompleteReasonHi: incompleteCheck.reasonHi
+              });
+            } else {
+              autoEditNoteHi = 'Auto-Edit पास ने कुछ मौजूदा तथ्य छोड़ दिए थे, इसलिए मूल सुरक्षित ड्राफ्ट रखा गया।';
+            }
+          } else if (!autoEditApplied) {
+            autoEditNoteHi = 'Auto-Edit आउटपुट बहुत छोटा होने के कारण मूल साफ ड्राफ्ट सुरक्षित रखा गया।';
+          }
+        } else if (!autoEditApplied) {
+          autoEditNoteHi = 'Auto-Edit आउटपुट अधूरा होने के कारण मूल साफ ड्राफ्ट सुरक्षित रखा गया।';
         }
-      } else {
-        autoEditNoteHi = 'Auto-Edit आउटपुट अधूरा होने के कारण मूल साफ ड्राफ्ट सुरक्षित रखा गया।';
+      } catch (repairErr) {
+        const errMsg = repairErr instanceof Error ? repairErr.message : String(repairErr || '');
+        const isQuota = /429|quota|too_many_requests|rate limit|resource_exhausted/i.test(errMsg);
+        if (!autoEditApplied) {
+          autoEditNoteHi = isQuota
+            ? 'Auto-Edit पास Free Tier दैनिक सीमा (429) के कारण छोड़ा गया — मूल सुरक्षित ड्राफ्ट उपलब्ध है।'
+            : 'Auto-Edit पास अस्थायी रूप से उपलब्ध नहीं हुआ (Quota/Network) — मूल ड्राफ्ट सुरक्षित है।';
+        }
+        break;
       }
-    } catch {
-      autoEditNoteHi = 'Auto-Edit पास अस्थायी रूप से उपलब्ध नहीं हुआ (Quota/Network) — मूल ड्राफ्ट सुरक्षित है।';
+    }
+
+    if (passesApplied > 0) {
+      const resolvedCount = Math.max(0, missingFactEntriesBefore.length - currentMissing.length);
+      autoEditNoteHi = `AI Editor (${passesApplied} पास) ने ${resolvedCount}/${missingFactEntriesBefore.length} छूटे स्रोत तथ्य / फ़ॉर्मेटिंग सुधार लागू किए${
+        fieldBackfillLog.length > 0 ? ` तथा ${fieldBackfillLog.length} संरचित फ़ील्ड स्वतः भरे` : ''
+      }।`;
     }
   } else if (incompleteCheck.incomplete) {
     autoEditNoteHi = 'प्रारंभिक AI उत्तर अधूरा था — कृपया Re-generate करें।';
   }
 
-  const missingFactEntriesAfter = articleCoverageReport.entries
-    .filter((e) => (e.status === 'missing' || e.status === 'partial') && e.field !== 'official_url')
-    .map((e) => ({ field: e.field, labelHi: e.labelHi, value: e.value, sourceUrl: e.sourceUrl }));
+  // Run mandatory Hindi Proofreading & Factual Integrity Check (preserves all dates, amounts, counts, URLs & official names)
+  const proofreadResult = proofreadArticleFields({
+    titleHi: resultArticle.titleHi,
+    excerpt: resultArticle.excerpt,
+    shortSummaryHi: resultArticle.shortSummaryHi,
+    fullContentHi: resultArticle.fullContentHi,
+    bannerHeadlineHi: resultArticle.bannerHeadlineHi,
+    bannerSublineHi: resultArticle.bannerSublineHi,
+    bannerBadgeHi: resultArticle.bannerBadgeHi,
+    faqs: resultArticle.faqs
+  });
+  resultArticle.titleHi = proofreadResult.article.titleHi || resultArticle.titleHi;
+  resultArticle.excerpt = proofreadResult.article.excerpt || resultArticle.excerpt;
+  resultArticle.shortSummaryHi = proofreadResult.article.shortSummaryHi || resultArticle.shortSummaryHi;
+  resultArticle.fullContentHi = proofreadResult.article.fullContentHi || resultArticle.fullContentHi;
+  resultArticle.bannerHeadlineHi = proofreadResult.article.bannerHeadlineHi || resultArticle.bannerHeadlineHi;
+  resultArticle.bannerSublineHi = proofreadResult.article.bannerSublineHi || resultArticle.bannerSublineHi;
+  resultArticle.bannerBadgeHi = proofreadResult.article.bannerBadgeHi || resultArticle.bannerBadgeHi;
+  if (proofreadResult.article.faqs) {
+    resultArticle.faqs = proofreadResult.article.faqs;
+  }
+  resultArticle.hindiProofreadReport = proofreadResult.report;
 
-  const issuesAfterRepair = autoEditApplied
-    ? inspectDraftAsProfessionalEditor({
-        fullContentHi: resultArticle.fullContentHi,
-        rawPipeLinesRemaining: bodySanitized.audit.remainingRawPipeLines,
-        duplicateLinesRemoved: bodySanitized.audit.duplicateLinesRemoved,
-        missingFacts: missingFactEntriesAfter,
-        conflictsCount: (scanBundle.conflicts || []).length,
-        movedPdfUrlsCount: movedPdfUrlsFromProse.length,
-        generationIncomplete: incompleteCheck.incomplete,
-        incompleteReasonHi: incompleteCheck.reasonHi
-      })
-    : issuesBeforeRepair;
+  // Permanent Public Content Cleanliness Gate:
+  // Remove any leaked internal fact-checking / verification labels & neutralize conflicting dates
+  // across ALL reader-facing fields BEFORE final coverage & quality audit so reports match the exact public output!
+  const publicCleanResult = cleanPublicPostContent({
+    titleHi: resultArticle.titleHi,
+    titleEn: resultArticle.titleEn,
+    excerpt: resultArticle.excerpt,
+    shortSummaryHi: resultArticle.shortSummaryHi,
+    shortSummaryEn: resultArticle.shortSummaryEn,
+    fullContentHi: resultArticle.fullContentHi,
+    fullContentEn: resultArticle.fullContentEn,
+    bannerHeadlineHi: resultArticle.bannerHeadlineHi,
+    bannerSublineHi: resultArticle.bannerSublineHi,
+    bannerBadgeHi: resultArticle.bannerBadgeHi,
+    organizationHi: resultArticle.organizationHi,
+    organizationEn: resultArticle.organizationEn,
+    advertisementNumber: resultArticle.advertisementNumber,
+    totalVacancies: resultArticle.totalVacancies,
+    salaryPayScale: resultArticle.salaryPayScale,
+    applicationStartDate: resultArticle.applicationStartDate,
+    applicationLastDate: resultArticle.applicationLastDate,
+    feeLastDate: resultArticle.feeLastDate,
+    correctionDate: resultArticle.correctionDate,
+    examDate: resultArticle.examDate,
+    admitCardDate: resultArticle.admitCardDate,
+    resultDate: resultArticle.resultDate,
+    otherImportantDates: resultArticle.otherImportantDates,
+    applicationFee: resultArticle.applicationFee,
+    ageLimit: resultArticle.ageLimit,
+    eligibility: resultArticle.eligibility,
+    requiredDocuments: resultArticle.requiredDocuments,
+    selectionProcess: resultArticle.selectionProcess,
+    howToApply: resultArticle.howToApply,
+    importantInstructions: resultArticle.importantInstructions,
+    faqs: resultArticle.faqs
+  });
+  Object.assign(resultArticle, publicCleanResult.cleaned);
+
+  // FINAL POST-REPAIR, POST-PROOFREAD, POST-CLEAN VERIFICATION (ZERO STALE REPORTS!)
+  resultArticle.sourceCoverageCheck = buildSourceCoverageCheck({
+    sourceText: combinedSourceText,
+    tablesCount: sourceScanReport.tablesCount,
+    pdfLinksCount: sourceScanReport.pdfsFoundCount,
+    importantLinksCount: finalImportantLinks.length,
+    topicKind: detectedTopicKind,
+    applicationFeeStatus: feeEval.status,
+    hasRealFeeClauseInSource: feeEval.hasRealFeeClauseInSource,
+    article: resultArticle,
+    officialDomainConfirmed,
+    scanStatus: sourceScanReport.scanStatus
+  });
+
+  articleCoverageReport = runFactCheck(resultArticle.fullContentHi);
+  const missingFactEntriesAfter = toMissingRepairList(articleCoverageReport);
+
+  const issuesAfterRepair = inspectDraftAsProfessionalEditor({
+    fullContentHi: resultArticle.fullContentHi,
+    rawPipeLinesRemaining: bodySanitized.audit.remainingRawPipeLines,
+    duplicateLinesRemoved: bodySanitized.audit.duplicateLinesRemoved,
+    missingFacts: missingFactEntriesAfter,
+    conflictsCount: (scanBundle.conflicts || []).length,
+    movedPdfUrlsCount: movedPdfUrlsFromProse.length,
+    generationIncomplete: incompleteCheck.incomplete,
+    incompleteReasonHi: incompleteCheck.reasonHi
+  });
 
   const editorReport: ProfessionalEditorReport = {
     checkedAt: new Date().toISOString(),
@@ -2664,19 +2822,6 @@ HINDI SPELLING, GRAMMAR & TERMINOLOGY QUALITY (MANDATORY):
   resultArticle.verifiedFactLedger = preGenVerifiedFacts;
   resultArticle.editorReport = editorReport;
   resultArticle.generationIncomplete = incompleteCheck.incomplete;
-
-  if (incompleteCheck.incomplete) {
-    resultArticle.warnings = [
-      `अधूरा AI उत्तर चेतावनी: ${incompleteCheck.reasonHi || 'कृपया दोबारा Generate करें।'}`,
-      ...resultArticle.warnings
-    ].slice(0, 20);
-  }
-  if (movedPdfUrlsFromProse.length > 0) {
-    resultArticle.warnings = [
-      `PDF सफाई: लेख टेक्स्ट से ${movedPdfUrlsFromProse.length} raw PDF लिंक हटाकर Important Links में रखे गए।`,
-      ...resultArticle.warnings
-    ].slice(0, 20);
-  }
 
   const missingCategorized = buildCategorizedMissingReport({
     sourceCoverageCheck: resultArticle.sourceCoverageCheck,
@@ -2703,6 +2848,37 @@ HINDI SPELLING, GRAMMAR & TERMINOLOGY QUALITY (MANDATORY):
     unsyncedArticleUrlsCount
   });
 
+  resultArticle.articleCoverageReport = articleCoverageReport;
+  resultArticle.missingCategorized = missingCategorized;
+  resultArticle.fourStageStatus = fourStageStatus;
+
+  if (fieldBackfillLog.length > 0) {
+    resultArticle.warnings = [
+      `संरचित तथ्य सिंक: ${fieldBackfillLog.length} खाली फ़ील्ड गैर-विवादित स्रोत तथ्यों से स्वतः भरे गए (${fieldBackfillLog.slice(0, 4).join('; ')})।`,
+      ...resultArticle.warnings
+    ].slice(0, 20);
+  }
+  if (missingFactEntriesAfter.length > 0) {
+    resultArticle.warnings = [
+      `छूटे स्रोत तथ्य (Admin समीक्षा आवश्यक): Auto-Edit के बाद भी ${missingFactEntriesAfter.length} गैर-विवादित तथ्य लेख में पूर्ण रूप से नहीं मिले — ${missingFactEntriesAfter
+        .slice(0, 6)
+        .map((m) => `${m.labelHi} (${m.value})`)
+        .join(', ')}।`,
+      ...resultArticle.warnings
+    ].slice(0, 20);
+  }
+  if (incompleteCheck.incomplete) {
+    resultArticle.warnings = [
+      `अधूरा AI उत्तर चेतावनी: ${incompleteCheck.reasonHi || 'कृपया दोबारा Generate करें।'}`,
+      ...resultArticle.warnings
+    ].slice(0, 20);
+  }
+  if (movedPdfUrlsFromProse.length > 0) {
+    resultArticle.warnings = [
+      `PDF सफाई: लेख टेक्स्ट से ${movedPdfUrlsFromProse.length} raw PDF लिंक हटाकर Important Links में रखे गए।`,
+      ...resultArticle.warnings
+    ].slice(0, 20);
+  }
   if (unsyncedArticleUrlsCount > 0) {
     resultArticle.warnings = [
       `Important Links सिंक सूचना: लेख में उल्लेखित ${unsyncedArticleUrlsCount} आधिकारिक लिंक को Link Editor में जोड़ा गया है — कृपया Save/Publish से पहले इन्हें खोलकर जांचें (Unverified)।`,
@@ -2719,11 +2895,6 @@ HINDI SPELLING, GRAMMAR & TERMINOLOGY QUALITY (MANDATORY):
       ...resultArticle.warnings
     ].slice(0, 20);
   }
-
-  resultArticle.articleCoverageReport = articleCoverageReport;
-  resultArticle.missingCategorized = missingCategorized;
-  resultArticle.fourStageStatus = fourStageStatus;
-
   if (promptTruncated) {
     resultArticle.warnings = [
       `लंबे स्रोत के कारण ${scanBundle.chunksProcessed} में से ${chunksSentToAi} chunks AI को भेजे गए। कृपया छूटे भाग को मैन्युअल जांचें।`,
@@ -2739,29 +2910,6 @@ HINDI SPELLING, GRAMMAR & TERMINOLOGY QUALITY (MANDATORY):
       ...resultArticle.warnings
     ].slice(0, 20);
   }
-
-  // Run mandatory Hindi Proofreading & Factual Integrity Check (preserves all dates, amounts, counts, URLs & official names)
-  const proofreadResult = proofreadArticleFields({
-    titleHi: resultArticle.titleHi,
-    excerpt: resultArticle.excerpt,
-    shortSummaryHi: resultArticle.shortSummaryHi,
-    fullContentHi: resultArticle.fullContentHi,
-    bannerHeadlineHi: resultArticle.bannerHeadlineHi,
-    bannerSublineHi: resultArticle.bannerSublineHi,
-    bannerBadgeHi: resultArticle.bannerBadgeHi,
-    faqs: resultArticle.faqs
-  });
-  resultArticle.titleHi = proofreadResult.article.titleHi || resultArticle.titleHi;
-  resultArticle.excerpt = proofreadResult.article.excerpt || resultArticle.excerpt;
-  resultArticle.shortSummaryHi = proofreadResult.article.shortSummaryHi || resultArticle.shortSummaryHi;
-  resultArticle.fullContentHi = proofreadResult.article.fullContentHi || resultArticle.fullContentHi;
-  resultArticle.bannerHeadlineHi = proofreadResult.article.bannerHeadlineHi || resultArticle.bannerHeadlineHi;
-  resultArticle.bannerSublineHi = proofreadResult.article.bannerSublineHi || resultArticle.bannerSublineHi;
-  resultArticle.bannerBadgeHi = proofreadResult.article.bannerBadgeHi || resultArticle.bannerBadgeHi;
-  if (proofreadResult.article.faqs) {
-    resultArticle.faqs = proofreadResult.article.faqs;
-  }
-  resultArticle.hindiProofreadReport = proofreadResult.report;
 
   if (!proofreadResult.report.factsPreserved) {
     resultArticle.warnings = [
@@ -2783,18 +2931,50 @@ HINDI SPELLING, GRAMMAR & TERMINOLOGY QUALITY (MANDATORY):
     ].slice(0, 20);
   }
 
-  // Run deterministic 9-point Final Quality Audit (Phase 10)
+  if (publicCleanResult.report.hadIssues) {
+    const conflictNote =
+      publicCleanResult.report.conflictDateFields.length > 0
+        ? ` विवादित तिथि फ़ील्ड (${publicCleanResult.report.conflictDateFields.join(', ')}) को सुरक्षित रूप से सामान्य पुष्टि-संदेश से बदला गया।`
+        : '';
+    resultArticle.warnings = [
+      `Public Content सफाई (Admin सूचना): ${publicCleanResult.report.removedLabelsCount} आंतरिक सत्यापन/तकनीकी लेबल (${publicCleanResult.report.changedFields
+        .slice(0, 5)
+        .join(', ')}) Public लेख से हटाए गए।${conflictNote} आंतरिक Fact-Checking रिकॉर्ड सुरक्षित हैं।`,
+      ...resultArticle.warnings
+    ].slice(0, 20);
+  }
+
+  // Run deterministic 10-point Final Quality Audit (Phase 10 + Zero-Omission Fact Check + Clean Public Content Gate)
   resultArticle.qualityAudit = runFinalQualityAudit({
     sourceUrl: inputUrl,
     titleHi: resultArticle.titleHi,
     titleEn: resultArticle.titleEn,
+    excerpt: resultArticle.excerpt,
+    shortSummaryHi: resultArticle.shortSummaryHi,
     fullContentHi: resultArticle.fullContentHi,
+    applicationStartDate: resultArticle.applicationStartDate,
+    applicationLastDate: resultArticle.applicationLastDate,
+    feeLastDate: resultArticle.feeLastDate,
+    correctionDate: resultArticle.correctionDate,
+    examDate: resultArticle.examDate,
+    admitCardDate: resultArticle.admitCardDate,
+    resultDate: resultArticle.resultDate,
+    otherImportantDates: resultArticle.otherImportantDates,
+    applicationFee: resultArticle.applicationFee,
+    ageLimit: resultArticle.ageLimit,
+    eligibility: resultArticle.eligibility,
+    requiredDocuments: resultArticle.requiredDocuments,
+    selectionProcess: resultArticle.selectionProcess,
+    howToApply: resultArticle.howToApply,
+    importantInstructions: resultArticle.importantInstructions,
+    faqs: resultArticle.faqs,
     officialWebsiteUrl: resultArticle.officialWebsiteUrl,
     officialApplicationUrl: resultArticle.officialApplicationUrl,
     officialPdfUrl: resultArticle.officialPdfUrl,
     importantLinks: resultArticle.importantLinks,
     sourceScanReport: resultArticle.sourceScanReport,
     sourceCoverageCheck: resultArticle.sourceCoverageCheck,
+    articleCoverageReport: resultArticle.articleCoverageReport,
     sourceConflicts: scanBundle.conflicts,
     officialDomainConfirmed,
     verificationStatus: resultArticle.verificationStatus,

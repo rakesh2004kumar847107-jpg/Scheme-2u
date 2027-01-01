@@ -659,7 +659,7 @@ export const UrlScanCoverageCard: React.FC<UrlScanCoverageCardProps> = ({
             {showFactLedger ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
             {showFactLedger
               ? 'Fact-by-Fact सत्यापन सूची छिपाएँ'
-              : `Fact-by-Fact सत्यापन देखें (शामिल: ${articleCoverageReport.includedFacts}/${articleCoverageReport.totalFacts}, आंशिक: ${articleCoverageReport.partiallyIncludedFacts}, छूटे: ${articleCoverageReport.missingFacts})`}
+              : `Fact-by-Fact सत्यापन देखें (शामिल: ${articleCoverageReport.includedFacts}/${articleCoverageReport.totalFacts}, आंशिक: ${articleCoverageReport.partiallyIncludedFacts}, छूटे: ${articleCoverageReport.missingFacts}${articleCoverageReport.conflictFacts ? `, विरोधाभास: ${articleCoverageReport.conflictFacts}` : ''}${articleCoverageReport.notApplicableFacts ? `, लागू नहीं: ${articleCoverageReport.notApplicableFacts}` : ''})`}
           </button>
           {showFactLedger && (
             <div className="rounded-lg border border-slate-200 bg-white divide-y divide-slate-100 max-h-64 overflow-y-auto">
@@ -675,6 +675,8 @@ export const UrlScanCoverageCard: React.FC<UrlScanCoverageCardProps> = ({
                         ? 'bg-emerald-100 text-emerald-900 border-emerald-300'
                         : fe.status === 'partial'
                         ? 'bg-amber-100 text-amber-900 border-amber-300'
+                        : fe.status === 'conflict'
+                        ? 'bg-orange-100 text-orange-900 border-orange-300'
                         : fe.status === 'missing'
                         ? 'bg-red-100 text-red-900 border-red-300'
                         : 'bg-slate-100 text-slate-700 border-slate-300'
@@ -684,6 +686,10 @@ export const UrlScanCoverageCard: React.FC<UrlScanCoverageCardProps> = ({
                       ? 'Included'
                       : fe.status === 'partial'
                       ? 'Partial'
+                      : fe.status === 'conflict'
+                      ? 'Conflict'
+                      : fe.status === 'not_applicable'
+                      ? 'Not Applicable'
                       : fe.status === 'missing'
                       ? 'Missing'
                       : 'Unverified'}
