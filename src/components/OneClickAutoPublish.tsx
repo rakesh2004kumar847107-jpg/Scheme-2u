@@ -58,8 +58,10 @@ import { FreeImageManager } from './FreeImageManager';
 import {
   ImportantLinksEditor,
   type ImportantLinksValues,
-  type ImportantLinksLabels
+  type ImportantLinksLabels,
+  type ImportantLinksTypes
 } from './ImportantLinksEditor';
+import { UrlScanCoverageCard } from './UrlScanCoverageCard';
 import {
   Scheme2uPresenterBanner,
   SCHEME2U_DESIGN
@@ -174,6 +176,7 @@ export const OneClickAutoPublish: React.FC<OneClickAutoPublishProps> = ({
   const [forceRefresh, setForceRefresh] = useState(false);
   const [showInlineEditor, setShowInlineEditor] = useState(false);
   const [linkLabels, setLinkLabels] = useState<ImportantLinksLabels>({});
+  const [linkTypes, setLinkTypes] = useState<ImportantLinksTypes>({});
   const [linksManuallyEdited, setLinksManuallyEdited] = useState(false);
   const [isSavingLinks, setIsSavingLinks] = useState(false);
   const [showLinksEditorInPreview, setShowLinksEditorInPreview] = useState(true);
@@ -232,13 +235,13 @@ export const OneClickAutoPublish: React.FC<OneClickAutoPublishProps> = ({
     setSteps(INITIAL_STEPS);
     setPreviewTab('article');
     setLinkLabels({});
+    setLinkTypes({});
     setLinksManuallyEdited(false);
     setIsSavingLinks(false);
     setShowLinksEditorInPreview(true);
   };
 
-  const handleGenerateArticle = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const runGenerateArticle = async (forceRefreshOverride?: boolean) => {
     const trimmedUrl = articleUrl.trim();
     if (!trimmedUrl || !/^https?:\/\/[^\s]+$/i.test(trimmedUrl)) {
       setErrorMsg('कृपया एक मान्य URL दर्ज करें जो https:// या http:// से शुरू हो।');
@@ -261,7 +264,7 @@ export const OneClickAutoPublish: React.FC<OneClickAutoPublishProps> = ({
         articleUrl: trimmedUrl,
         preferredCategory: preferredCategory || undefined,
         extraNotes: extraNotes.trim() || undefined,
-        forceRefresh
+        forceRefresh: forceRefreshOverride ?? forceRefresh
       });
 
       const primaryCheck = generated.sourceChecks.find((c) => c.kind === 'primary_input');
@@ -405,6 +408,15 @@ export const OneClickAutoPublish: React.FC<OneClickAutoPublishProps> = ({
     } finally {
       setIsGenerating(false);
     }
+  };
+
+  const handleGenerateArticle = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await runGenerateArticle();
+  };
+
+  const handleRescanUrl = () => {
+    void runGenerateArticle(true);
   };
 
   const handleRegenerateBanner = async () => {
@@ -650,9 +662,14 @@ export const OneClickAutoPublish: React.FC<OneClickAutoPublishProps> = ({
     });
   };
 
-  const handleLinksChange = (nextValues: ImportantLinksValues, nextLabels?: ImportantLinksLabels) => {
+  const handleLinksChange = (
+    nextValues: ImportantLinksValues,
+    nextLabels?: ImportantLinksLabels,
+    nextTypes?: ImportantLinksTypes
+  ) => {
     setLinksManuallyEdited(true);
     if (nextLabels) setLinkLabels(nextLabels);
+    if (nextTypes) setLinkTypes(nextTypes);
     setArticle((prev) =>
       prev
         ? {
@@ -667,10 +684,15 @@ export const OneClickAutoPublish: React.FC<OneClickAutoPublishProps> = ({
     );
   };
 
-  const handleSaveLinksChanges = async (nextValues: ImportantLinksValues, nextLabels?: ImportantLinksLabels) => {
+  const handleSaveLinksChanges = async (
+    nextValues: ImportantLinksValues,
+    nextLabels?: ImportantLinksLabels,
+    nextTypes?: ImportantLinksTypes
+  ) => {
     if (!article) return;
     setLinksManuallyEdited(true);
     if (nextLabels) setLinkLabels(nextLabels);
+    if (nextTypes) setLinkTypes(nextTypes);
     const updatedArticle: AutoPublishGeneratedArticle = {
       ...article,
       officialWebsiteUrl: nextValues.officialWebsiteUrl,
@@ -1615,6 +1637,14 @@ export const OneClickAutoPublish: React.FC<OneClickAutoPublishProps> = ({
 
               return (
               <div className="space-y-6">
+                {/* URL Scan Coverage & Missing Information Report */}
+                <UrlScanCoverageCard
+                  scanReport={scanReport}
+                  coverageItems={coverageItems}
+                  onRescan={handleRescanUrl}
+                  isRescanning={isGenerating}
+                />
+
                 {/* Hindi Proofreading & Grammar Report */}
                 {hindiReport && (
                   <div
@@ -2138,6 +2168,7 @@ export const OneClickAutoPublish: React.FC<OneClickAutoPublishProps> = ({
                               officialPdfUrl: article.officialPdfUrl || ''
                             }}
                             labels={linkLabels}
+                            types={linkTypes}
                             topicTitle={article.titleHi || article.titleEn}
                             manuallyEdited={linksManuallyEdited}
                             isSaving={isSavingLinks}
@@ -2426,84 +2457,13 @@ export const OneClickAutoPublish: React.FC<OneClickAutoPublishProps> = ({
                   </div>
                 </div>
 
-                {article.sourceScanReport && (
-                  <div
-                    className={`p-3.5 rounded-xl border space-y-2 ${
-                      article.sourceScanReport.scanStatus === 'COMPLETE'
-                        ? 'bg-emerald-50/70 border-emerald-200'
-                        : article.sourceScanReport.scanStatus === 'PARTIAL'
-                        ? 'bg-amber-50 border-amber-300'
-                        : 'bg-red-50 border-red-300'
-                    }`}
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <p className="font-extrabold text-slate-900">
-                        Source Scan Report — {article.sourceScanReport.scanStatus}
-                      </p>
-                      <span className="text-[11px] font-bold text-slate-700">
-                        Page Opened: {article.sourceScanReport.pageOpened ? 'YES' : 'NO'} ·{' '}
-                        Headings: {article.sourceScanReport.headingsCount} ·{' '}
-                        Paragraphs: {article.sourceScanReport.paragraphsCount} ·{' '}
-                        Tables: {article.sourceScanReport.tablesCount} ·{' '}
-                        PDF Links: {article.sourceScanReport.pdfsFoundCount} (ref only)
-                      </span>
-                    </div>
-                    {article.sourceScanReport.incompleteReason && (
-                      <p className="text-[11px] font-bold text-red-900">
-                        {article.sourceScanReport.incompleteReason}
-                      </p>
-                    )}
-                    {article.sourceScanReport.missedContent.length > 0 && (
-                      <ul className="list-disc pl-4 text-[11px] text-slate-800 space-y-0.5">
-                        {article.sourceScanReport.missedContent.map((m, i) => (
-                          <li key={i}>{m}</li>
-                        ))}
-                      </ul>
-                    )}
-                  </div>
-                )}
-
-                {article.sourceCoverageCheck && article.sourceCoverageCheck.length > 0 && (
-                  <div className="space-y-2">
-                    <p className="font-extrabold text-slate-800">
-                      Source Coverage Check ({article.sourceCoverageCheck.length})
-                    </p>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                      {article.sourceCoverageCheck.map((item) => (
-                        <div
-                          key={item.key}
-                          className="p-2.5 rounded-lg bg-white border border-slate-200 space-y-1"
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="font-semibold text-slate-800">{item.labelHi}</span>
-                            <span
-                              className={`px-2 py-0.5 rounded text-[10px] font-extrabold shrink-0 ${
-                                item.status === 'Included'
-                                  ? 'bg-emerald-100 text-emerald-800'
-                                  : item.status === 'Missing'
-                                  ? item.isBlocking
-                                    ? 'bg-red-100 text-red-800'
-                                    : 'bg-amber-100 text-amber-900'
-                                  : item.status === 'Unverified'
-                                  ? 'bg-amber-100 text-amber-900'
-                                  : item.status === 'लागू नहीं'
-                                  ? 'bg-blue-50 text-blue-700'
-                                  : 'bg-slate-200 text-slate-700'
-                              }`}
-                            >
-                              {item.status}
-                            </span>
-                          </div>
-                          {(item.sourceHintHi || item.status === 'Missing') && (
-                            <p className="text-[10px] text-slate-600 leading-snug break-words">
-                              {item.sourceHintHi || item.noteHi}
-                            </p>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
+                <UrlScanCoverageCard
+                  scanReport={article.sourceScanReport}
+                  coverageItems={article.sourceCoverageCheck || []}
+                  onRescan={handleRescanUrl}
+                  isRescanning={isGenerating}
+                  defaultShowAll
+                />
 
                 <div className="space-y-2">
                   <p className="font-extrabold text-slate-800">

@@ -42,7 +42,10 @@ import {
   getSafeFirestoreErrorMessage
 } from '../services/firestoreService';
 import { FreeImageManager } from './FreeImageManager';
-import { ImportantLinksEditor } from './ImportantLinksEditor';
+import {
+  ImportantLinksEditor,
+  type ImportantLinksTypes
+} from './ImportantLinksEditor';
 import { Scheme2uPresenterBanner } from './Scheme2uArticleTemplate';
 import { doesBannerMatchTopic, isPresenterAssetUrl, toFirestoreSafeImageUrl } from '../utils/localAssets';
 import {
@@ -198,6 +201,7 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
   const [officialWebsiteUrl, setOfficialWebsiteUrl] = useState(existingPost?.officialWebsiteUrl || '');
   const [officialPdfUrl, setOfficialPdfUrl] = useState(existingPost?.officialPdfUrl || '');
   const [linksManuallyEdited, setLinksManuallyEdited] = useState(false);
+  const [linkTypes, setLinkTypes] = useState<ImportantLinksTypes>({});
   const [officialSourceName, setOfficialSourceName] = useState(existingPost?.officialSourceName || '');
   const [officialSourceUrl, setOfficialSourceUrl] = useState(existingPost?.officialSourceUrl || '');
   const [lastVerifiedDate, setLastVerifiedDate] = useState(existingPost?.lastVerifiedDate || today);
@@ -1361,10 +1365,12 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
                 officialApplicationUrl: profile.fields.officialApplicationUrl.labelHi || profile.fields.officialApplicationUrl.labelEn,
                 officialPdfUrl: profile.fields.officialPdfUrl.labelHi || profile.fields.officialPdfUrl.labelEn
               }}
+              types={linkTypes}
               topicTitle={titleHi || titleEn}
               manuallyEdited={linksManuallyEdited}
-              onChange={(nextValues) => {
+              onChange={(nextValues, _nextLabels, nextTypes) => {
                 setLinksManuallyEdited(true);
+                if (nextTypes) setLinkTypes(nextTypes);
                 setOfficialWebsiteUrl(nextValues.officialWebsiteUrl);
                 setOfficialApplicationUrl(nextValues.officialApplicationUrl);
                 setOfficialPdfUrl(nextValues.officialPdfUrl);

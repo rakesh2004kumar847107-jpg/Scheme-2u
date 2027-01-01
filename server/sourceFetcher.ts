@@ -100,6 +100,18 @@ export interface SourceScanReport {
   missedContent: string[];
   incompleteReason: string;
   checkedAt: string;
+  // Real, honest scan coverage metrics (never artificially rounded to 100% on partial/failed scans)
+  coveragePercent?: number;
+  sectionsTotal?: number;
+  sectionsRead?: number;
+  sectionsUnread?: number;
+  tablesRead?: boolean;
+  listsRead?: boolean;
+  linkedPdfsAttempted?: number;
+  linkedPdfsRead?: number;
+  linkedPdfsFailed?: number;
+  linkedPdfNotes?: string[];
+  accessIssues?: string[];
 }
 
 export interface WebpageExtract {
@@ -1181,8 +1193,11 @@ export function buildSourceScanReport(params: {
   if (params.primaryPdf && !params.primaryWeb) {
     const ok = params.primaryPdf.ok && (params.primaryPdf.textContent.length >= 40 || Boolean(params.primaryPdf.base64ForMultimodal));
     const missedContent: string[] = [];
+    const accessIssues: string[] = [];
     if (!params.primaryPdf.ok) {
-      missedContent.push(params.primaryPdf.error || 'PDF डाउनलोड या पढ़ा नहीं जा सका');
+      const msg = params.primaryPdf.error || 'PDF डाउनलोड या पढ़ा नहीं जा सका';
+      missedContent.push(msg);
+      accessIssues.push(msg);
     } else if (params.primaryPdf.isLikelyScanned && !params.primaryPdf.base64ForMultimodal) {
       missedContent.push('यह स्कैन की गई PDF है — OCR टेक्स्ट पूरा उपलब्ध नहीं है');
     }
@@ -1191,6 +1206,10 @@ export function buildSourceScanReport(params: {
       : missedContent.length > 0
       ? 'PARTIAL'
       : 'COMPLETE';
+    const totalPages = Math.max(1, params.primaryPdf.pageCount || 1);
+    const readPages = !ok ? 0 : params.primaryPdf.isLikelyScanned && !params.primaryPdf.base64ForMultimodal ? Math.floor(totalPages * 0.3) : totalPages;
+    const rawPct = !ok ? 0 : Math.round((readPages / totalPages) * 100);
+    const coveragePercent = scanStatus === 'COMPLETE' ? Math.min(100, rawPct) : Math.min(95, rawPct);
     return {
       sourceUrl: params.sourceUrl,
       finalUrl: params.primaryPdf.finalUrl || params.sourceUrl,
@@ -1207,13 +1226,26 @@ export function buildSourceScanReport(params: {
       pdfsFoundCount: 1,
       pdfsAccessedCount: params.primaryPdf.ok ? 1 : 0,
       expandableSectionsCount: 0,
-      paginationPagesFound: params.primaryPdf.pageCount || 1,
-      paginationPagesScanned: params.primaryPdf.ok ? params.primaryPdf.pageCount || 1 : 0,
+      paginationPagesFound: totalPages,
+      paginationPagesScanned: readPages,
       extractedChars: params.primaryPdf.textContent.length,
       truncated: false,
       missedContent,
       incompleteReason: missedContent.join(' | '),
-      checkedAt
+      checkedAt,
+      coveragePercent,
+      sectionsTotal: totalPages,
+      sectionsRead: readPages,
+      sectionsUnread: Math.max(0, totalPages - readPages),
+      tablesRead: false,
+      listsRead: false,
+      linkedPdfsAttempted: 1,
+      linkedPdfsRead: params.primaryPdf.ok ? 1 : 0,
+      linkedPdfsFailed: params.primaryPdf.ok ? 0 : 1,
+      linkedPdfNotes: params.primaryPdf.ok
+        ? ['मुख्य आधिकारिक PDF दस्तावेज़ सफलतापूर्वक पढ़ा गया।']
+        : [params.primaryPdf.error || 'मुख्य PDF दस्तावेज़ पढ़ा नहीं जा सका।'],
+      accessIssues
     };
   }
 
@@ -1244,7 +1276,20 @@ export function buildSourceScanReport(params: {
         ? web.scanMetrics.missingElements
         : [reason],
       incompleteReason: reason,
-      checkedAt
+      checkedAt,
+      coveragePercent: 0,
+      sectionsTotal: web?.scanMetrics?.headingsCount || 1,
+      sectionsRead: 0,
+      sectionsUnread: Math.max(1, web?.scanMetrics?.headingsCount || 1),
+      tablesRead: false,
+      listsRead: false,
+      linkedPdfsAttempted: pdfAttempts.length,
+      linkedPdfsRead: pdfAttempts.filter((p) => p.ok).length,
+      linkedPdfsFailed: pdfAttempts.filter((p) => !p.ok).length,
+      linkedPdfNotes: pdfAttempts.map((p) =>
+        p.ok ? `पढ़ा गया: ${p.url}` : `पढ़ा नहीं जा सका: ${p.url} (${p.error || 'access failed'})`
+      ),
+      accessIssues: [reason]
     };
   }
 
@@ -1260,6 +1305,7 @@ export function buildSourceScanReport(params: {
   let extractedChars = web.textContent.length;
   let truncated = Boolean(m?.truncated);
   const missedContent: string[] = [...(m?.missingElements || [])];
+  const accessIssues: string[] = [];
 
   for (const ep of extraPages) {
     headingsCount += ep.scanMetrics?.headingsCount || 0;
@@ -1276,25 +1322,120 @@ export function buildSourceScanReport(params: {
 
   const paginationPagesFound = m?.paginationPagesFound || 0;
   const paginationPagesScanned = 1 + extraPages.length;
-  if (paginationPagesFound > extraPages.length) {
-    missedContent.push(
-      `${paginationPagesFound - extraPages.length} पेजिनेशन (Next Page) लिंक स्कैन नहीं हो पाए`
-    );
+  const unreadPaginationPages = Math.max(0, paginationPagesFound - extraPages.length);
+  if (unreadPaginationPages > 0) {
+    const msg = `${unreadPaginationPages} पेजिनेशन (Next Page) लिंक स्कैन नहीं हो पाए`;
+    missedContent.push(msg);
+    accessIssues.push(msg);
   }
 
-  // NOTE: Per product design, linked PDFs on a webpage are NOT auto-scanned/OCR'd.
-  // PDF links are tracked purely for reference — never penalize webpage scanStatus for un-scanned PDFs.
   const pdfsFoundCount = m?.pdfsFoundCount || web.pdfLinks?.length || 0;
-
-  if (extractedChars < 200 && headingsCount === 0 && paragraphsCount === 0 && tablesCount === 0) {
-    missedContent.push('पेज पर बहुत कम पठनीय टेक्स्ट मिला — हो सकता है मुख्य जानकारी डायनामिक JS/इमेज में हो');
+  const linkedPdfsAttempted = pdfAttempts.length;
+  const linkedPdfsRead = pdfAttempts.filter((p) => p.ok).length;
+  const linkedPdfsFailed = pdfAttempts.filter((p) => !p.ok).length;
+  const linkedPdfNotes: string[] = [];
+  for (const att of pdfAttempts) {
+    if (att.ok) {
+      linkedPdfNotes.push(`लिंक्ड PDF पढ़ा गया: ${att.url}`);
+    } else {
+      const note = `लिंक्ड PDF पढ़ा नहीं जा सका: ${att.url}${att.error ? ` (${att.error})` : ''}`;
+      linkedPdfNotes.push(note);
+      accessIssues.push(note);
+    }
+  }
+  if (pdfsFoundCount > 0 && linkedPdfsAttempted === 0) {
+    linkedPdfNotes.push(`${pdfsFoundCount} PDF लिंक पेज पर संदर्भ के रूप में मिले (ऑटो-OCR नहीं किया गया)।`);
   }
 
+  if (m?.loginOrPaywallDetected) {
+    accessIssues.push('Login / Paywall / CAPTCHA प्रतिबंध का संकेत मिला');
+  }
+  if (m?.jsRenderedShellSuspected) {
+    accessIssues.push('JavaScript (SPA) आधारित पेज — स्टैटिक HTML में पूरा कंटेंट नहीं था');
+  }
+  if (truncated) {
+    accessIssues.push('पेज सामग्री बहुत बड़ी होने के कारण आंशिक (Head + Middle + Bottom) हिस्सा ही पढ़ा गया');
+  }
+
+  const hasLowContent = extractedChars < 200 && headingsCount === 0 && paragraphsCount === 0 && tablesCount === 0;
+  if (hasLowContent) {
+    const msg = 'पेज पर बहुत कम पठनीय टेक्स्ट मिला — हो सकता है मुख्य जानकारी डायनामिक JS/इमेज में हो';
+    missedContent.push(msg);
+    accessIssues.push(msg);
+  }
+
+  // Honest section accounting based on actual DOM headings/tables/pagination read vs missed/truncated
+  const hasOversizedTableIssue = missedContent.some((s) => /150 से अधिक पंक्तियाँ/i.test(s));
+  const rawSectionsTotal = Math.max(
+    1,
+    headingsCount + unreadPaginationPages + (hasOversizedTableIssue ? 1 : 0)
+  );
+  let sectionsUnread = unreadPaginationPages + (hasOversizedTableIssue ? 1 : 0);
+  if (m?.loginOrPaywallDetected || m?.jsRenderedShellSuspected || hasLowContent) {
+    sectionsUnread = Math.max(sectionsUnread, Math.ceil(rawSectionsTotal * 0.5));
+  } else if (truncated && headingsCount > 0) {
+    sectionsUnread = Math.max(sectionsUnread, Math.max(1, Math.round(headingsCount * 0.15)));
+  }
+  sectionsUnread = Math.min(rawSectionsTotal, sectionsUnread);
+  const sectionsRead = Math.max(0, rawSectionsTotal - sectionsUnread);
+
+  const tablesRead =
+    tablesCount > 0 &&
+    tableRowsCount > 0 &&
+    !hasOversizedTableIssue &&
+    !m?.jsRenderedShellSuspected;
+  const listsRead = listItemsCount > 0 && !m?.jsRenderedShellSuspected;
+
+  // Weighted real extraction score (0–100) — never blindly 100%
+  let score = 0;
+  let weightSum = 0;
+
+  // 1. Page open & readable text (weight 35)
+  weightSum += 35;
+  if (m?.jsRenderedShellSuspected || hasLowContent) {
+    score += 10;
+  } else if (m?.loginOrPaywallDetected) {
+    score += 15;
+  } else if (truncated) {
+    score += 27;
+  } else {
+    score += extractedChars >= 400 ? 35 : Math.max(12, Math.round((extractedChars / 400) * 35));
+  }
+
+  // 2. Sections/headings read ratio (weight 30)
+  weightSum += 30;
+  score += Math.round((sectionsRead / rawSectionsTotal) * 30);
+
+  // 3. Tables & lists extraction when present on source page (weight 20)
+  if (tablesCount > 0 || listItemsCount > 0) {
+    weightSum += 20;
+    const tPart = tablesCount > 0 ? (tablesRead ? 10 : 5) : 10;
+    const lPart = listItemsCount > 0 ? (listsRead ? 10 : 4) : 10;
+    score += tPart + lPart;
+  }
+
+  // 4. Linked PDFs attempted (weight 15 when attempted)
+  if (linkedPdfsAttempted > 0) {
+    weightSum += 15;
+    score += Math.round((linkedPdfsRead / linkedPdfsAttempted) * 15);
+  }
+
+  const hasUnreadableTable = tablesCount > 0 && !tablesRead;
   const isPartial =
     truncated ||
     Boolean(m?.loginOrPaywallDetected) ||
     Boolean(m?.jsRenderedShellSuspected) ||
+    sectionsUnread > 0 ||
+    linkedPdfsFailed > 0 ||
+    hasUnreadableTable ||
     missedContent.length > 0;
+
+  let coveragePercent = weightSum > 0 ? Math.round((score / weightSum) * 100) : 0;
+  coveragePercent = Math.max(0, Math.min(100, coveragePercent));
+  // Strict honesty rule: NEVER claim 100% if anything was unread, truncated, failed, or partial!
+  if (isPartial) {
+    coveragePercent = Math.min(95, coveragePercent);
+  }
 
   return {
     sourceUrl: params.sourceUrl,
@@ -1317,8 +1458,19 @@ export function buildSourceScanReport(params: {
     extractedChars,
     truncated,
     missedContent,
-    incompleteReason: isPartial ? missedContent.join(' | ') : '',
-    checkedAt
+    incompleteReason: isPartial ? (missedContent.length > 0 ? missedContent.join(' | ') : accessIssues.join(' | ')) : '',
+    checkedAt,
+    coveragePercent,
+    sectionsTotal: rawSectionsTotal,
+    sectionsRead,
+    sectionsUnread,
+    tablesRead,
+    listsRead,
+    linkedPdfsAttempted,
+    linkedPdfsRead,
+    linkedPdfsFailed,
+    linkedPdfNotes,
+    accessIssues
   };
 }
 

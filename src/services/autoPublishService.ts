@@ -62,6 +62,17 @@ export interface AutoSourceScanReport {
   missedContent: string[];
   incompleteReason: string;
   checkedAt: string;
+  coveragePercent?: number;
+  sectionsTotal?: number;
+  sectionsRead?: number;
+  sectionsUnread?: number;
+  tablesRead?: boolean;
+  listsRead?: boolean;
+  linkedPdfsAttempted?: number;
+  linkedPdfsRead?: number;
+  linkedPdfsFailed?: number;
+  linkedPdfNotes?: string[];
+  accessIssues?: string[];
 }
 
 export type AutoSourceCoverageStatus =
@@ -70,6 +81,13 @@ export type AutoSourceCoverageStatus =
   | 'Unverified'
   | 'Source में उपलब्ध नहीं'
   | 'लागू नहीं';
+
+export type AutoExtractionStatus =
+  | 'Successfully Extracted'
+  | 'Partially Extracted'
+  | 'Not Extracted'
+  | 'Not Available in Source'
+  | 'Unable to Verify';
 
 export type ApplicationFeeStatus =
   | 'applicable_present'
@@ -103,6 +121,7 @@ export interface AutoSourceCoverageItem {
   key: string;
   labelHi: string;
   status: AutoSourceCoverageStatus;
+  extractionStatus?: AutoExtractionStatus;
   foundInSource: boolean;
   includedInArticle: boolean;
   noteHi: string;

@@ -56,10 +56,18 @@ export type DetectedTopicKind =
   | 'service'
   | 'education';
 
+export type SourceExtractionStatus =
+  | 'Successfully Extracted'
+  | 'Partially Extracted'
+  | 'Not Extracted'
+  | 'Not Available in Source'
+  | 'Unable to Verify';
+
 export interface SourceCoverageItem {
   key: string;
   labelHi: string;
   status: SourceCoverageStatus;
+  extractionStatus?: SourceExtractionStatus;
   foundInSource: boolean;
   includedInArticle: boolean;
   noteHi: string;
@@ -1474,18 +1482,21 @@ export function buildSourceCoverageCheck(params: {
     const sourceHintHi = foundInSource ? findSourceHintSnippet(rawSrc, chk.sourcePattern) : '';
 
     if (!foundInSource) {
+      const scanIncomplete = params.scanStatus !== 'COMPLETE';
       return {
         key: chk.key,
         labelHi: chk.labelHi,
         status: 'Source में उपलब्ध नहीं',
+        extractionStatus: scanIncomplete ? ('Unable to Verify' as const) : ('Not Available in Source' as const),
         foundInSource: false,
         includedInArticle,
-        noteHi:
-          chk.key === 'fees' && feeStatus === 'not_mentioned'
-            ? 'स्रोत में आवेदन शुल्क का स्पष्ट उल्लेख नहीं था (अनुमान से Free/Zero नहीं जोड़ा गया)।'
-            : includedInArticle
-            ? 'स्रोत टेक्स्ट में स्पष्ट संकेत नहीं मिला — कृपया इस विवरण की मैनुअल पुष्टि करें।'
-            : 'स्रोत में यह जानकारी उपलब्ध नहीं थी (AI ने अनुमान से नहीं जोड़ा)।',
+        noteHi: scanIncomplete
+          ? 'स्रोत स्कैन अधूरा (PARTIAL/FAILED) होने के कारण यह पुष्टि नहीं हो सकी कि जानकारी स्रोत में मौजूद है या नहीं।'
+          : chk.key === 'fees' && feeStatus === 'not_mentioned'
+          ? 'स्रोत में आवेदन शुल्क का स्पष्ट उल्लेख नहीं था (अनुमान से Free/Zero नहीं जोड़ा गया)।'
+          : includedInArticle
+          ? 'स्रोत टेक्स्ट में स्पष्ट संकेत नहीं मिला — कृपया इस विवरण की मैनुअल पुष्टि करें।'
+          : 'स्रोत में यह जानकारी उपलब्ध नहीं थी (AI ने अनुमान से नहीं जोड़ा)।',
         isBlocking: false
       };
     }
@@ -1495,6 +1506,7 @@ export function buildSourceCoverageCheck(params: {
         key: chk.key,
         labelHi: chk.labelHi,
         status: 'Missing',
+        extractionStatus: 'Not Extracted' as const,
         foundInSource: true,
         includedInArticle: false,
         noteHi: sourceHintHi
@@ -1510,11 +1522,12 @@ export function buildSourceCoverageCheck(params: {
         key: chk.key,
         labelHi: chk.labelHi,
         status: 'Unverified',
+        extractionStatus: params.scanStatus !== 'COMPLETE' ? ('Partially Extracted' as const) : ('Unable to Verify' as const),
         foundInSource: true,
         includedInArticle: true,
         noteHi:
           params.scanStatus !== 'COMPLETE'
-            ? 'लेख में शामिल है, लेकिन स्रोत स्कैन आंशिक (PARTIAL) था — अंतिम पुष्टि करें।'
+            ? 'लेख में आंशिक रूप से शामिल है, लेकिन स्रोत स्कैन अधूरा था — अंतिम पुष्टि करें।'
             : 'लेख में शामिल है, लेकिन आधिकारिक .gov.in/.nic.in सत्यापन शेष है।',
         sourceHintHi,
         isBlocking: false
@@ -1525,9 +1538,10 @@ export function buildSourceCoverageCheck(params: {
       key: chk.key,
       labelHi: chk.labelHi,
       status: 'Included',
+      extractionStatus: 'Successfully Extracted' as const,
       foundInSource: true,
       includedInArticle: true,
-      noteHi: 'स्रोत से पढ़कर लेख में शामिल किया गया।',
+      noteHi: 'स्रोत से सफलतापूर्वक पढ़कर लेख में शामिल किया गया।',
       sourceHintHi,
       isBlocking: false
     };
@@ -2267,6 +2281,46 @@ HINDI SPELLING, GRAMMAR & TERMINOLOGY QUALITY (MANDATORY):
     officialDomainConfirmed,
     scanStatus: sourceScanReport.scanStatus
   });
+
+  // Blend DOM scan coverage with real field extraction coverage so missing source fields never hide behind a 100% score
+  if (resultArticle.sourceScanReport && resultArticle.sourceCoverageCheck.length > 0) {
+    const foundItems = resultArticle.sourceCoverageCheck.filter(
+      (item) => item.status !== 'लागू नहीं' && item.foundInSource
+    );
+    const extractedWeight = foundItems.reduce((sum, item) => {
+      if (item.extractionStatus === 'Successfully Extracted') return sum + 1;
+      if (item.extractionStatus === 'Partially Extracted') return sum + 0.6;
+      if (item.extractionStatus === 'Unable to Verify') return sum + 0.5;
+      return sum;
+    }, 0);
+    const missedFoundCount = foundItems.filter(
+      (item) => item.extractionStatus === 'Not Extracted'
+    ).length;
+    const partialFoundCount = foundItems.filter(
+      (item) => item.extractionStatus === 'Partially Extracted'
+    ).length;
+    const baseScanPct =
+      typeof resultArticle.sourceScanReport.coveragePercent === 'number'
+        ? resultArticle.sourceScanReport.coveragePercent
+        : resultArticle.sourceScanReport.scanStatus === 'COMPLETE'
+        ? 100
+        : resultArticle.sourceScanReport.scanStatus === 'PARTIAL'
+        ? 65
+        : 0;
+
+    if (foundItems.length > 0) {
+      const contentCoveragePct = Math.round((extractedWeight / foundItems.length) * 100);
+      let combinedPct = Math.round(baseScanPct * 0.6 + contentCoveragePct * 0.4);
+      if (
+        resultArticle.sourceScanReport.scanStatus !== 'COMPLETE' ||
+        missedFoundCount > 0 ||
+        partialFoundCount > 0
+      ) {
+        combinedPct = Math.min(95, combinedPct);
+      }
+      resultArticle.sourceScanReport.coveragePercent = Math.max(0, Math.min(100, combinedPct));
+    }
+  }
 
   // Only warn about genuinely missing applicable details (never false warnings for N/A or unmentioned fees!)
   const missingCoverage = resultArticle.sourceCoverageCheck.filter((c) => c.status === 'Missing');

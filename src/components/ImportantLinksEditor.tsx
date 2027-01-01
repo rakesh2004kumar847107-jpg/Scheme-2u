@@ -36,12 +36,40 @@ export interface ImportantLinksLabels {
   officialPdfUrl?: string;
 }
 
+export interface ImportantLinksTypes {
+  officialWebsiteUrl?: string;
+  officialApplicationUrl?: string;
+  officialPdfUrl?: string;
+}
+
+const LINK_TYPE_SUGGESTIONS = [
+  'Official Website',
+  'Direct Apply Online',
+  'Notification PDF',
+  'Guidelines',
+  'Merit List',
+  'Admit Card',
+  'Result',
+  'Answer Key',
+  'Syllabus',
+  'Correction Link'
+];
+
 interface ImportantLinksEditorProps {
   values: ImportantLinksValues;
   labels?: ImportantLinksLabels;
+  types?: ImportantLinksTypes;
   topicTitle?: string;
-  onChange: (nextValues: ImportantLinksValues, nextLabels?: ImportantLinksLabels) => void;
-  onSaveChanges?: (nextValues: ImportantLinksValues, nextLabels?: ImportantLinksLabels) => Promise<void> | void;
+  onChange: (
+    nextValues: ImportantLinksValues,
+    nextLabels?: ImportantLinksLabels,
+    nextTypes?: ImportantLinksTypes
+  ) => void;
+  onSaveChanges?: (
+    nextValues: ImportantLinksValues,
+    nextLabels?: ImportantLinksLabels,
+    nextTypes?: ImportantLinksTypes
+  ) => Promise<void> | void;
   isSaving?: boolean;
   manuallyEdited?: boolean;
   compact?: boolean;
@@ -92,6 +120,27 @@ const SLOT_ORDER: SlotMeta[] = [
   }
 ];
 
+function getDefaultLinkTypeForSlot(key: ImportantLinkSlotKey): string {
+  if (key === 'officialWebsiteUrl') return 'Official Website';
+  if (key === 'officialApplicationUrl') return 'Direct Apply Online';
+  return 'Notification PDF';
+}
+
+function inferSlotFromManualType(rawType: string, rawUrl: string, fallback: ImportantLinkSlotKey): ImportantLinkSlotKey {
+  const t = `${rawType || ''}`.toLowerCase().trim();
+  const u = `${rawUrl || ''}`.toLowerCase().trim();
+  if (/pdf|guideline|notification|notice|syllabus|merit\s*list|brochure|अधिसूचना|नोटिस|गाइडलाइन/.test(t) || /\.pdf(?:$|[?#])/.test(u)) {
+    return 'officialPdfUrl';
+  }
+  if (/official\s*website|website|homepage|home\s*page|वेबसाइट|मुख्य\s*पोर्टल/.test(t)) {
+    return 'officialWebsiteUrl';
+  }
+  if (/apply|registration|admit\s*card|result|answer\s*key|correction|login|आवेदन|प्रवेश\s*पत्र|रिजल्ट|परिणाम/.test(t)) {
+    return 'officialApplicationUrl';
+  }
+  return fallback;
+}
+
 function getSlotIcon(key: ImportantLinkSlotKey) {
   if (key === 'officialWebsiteUrl') return <Globe className="w-3.5 h-3.5 shrink-0" />;
   if (key === 'officialApplicationUrl') return <Send className="w-3.5 h-3.5 shrink-0" />;
@@ -101,6 +150,7 @@ function getSlotIcon(key: ImportantLinkSlotKey) {
 export const ImportantLinksEditor: React.FC<ImportantLinksEditorProps> = ({
   values,
   labels,
+  types,
   topicTitle,
   onChange,
   onSaveChanges,
@@ -114,6 +164,11 @@ export const ImportantLinksEditor: React.FC<ImportantLinksEditorProps> = ({
     officialApplicationUrl: labels?.officialApplicationUrl || SLOT_ORDER[1].defaultLabel,
     officialPdfUrl: labels?.officialPdfUrl || SLOT_ORDER[2].defaultLabel
   });
+  const [localTypes, setLocalTypes] = useState<ImportantLinksTypes>({
+    officialWebsiteUrl: types?.officialWebsiteUrl || getDefaultLinkTypeForSlot('officialWebsiteUrl'),
+    officialApplicationUrl: types?.officialApplicationUrl || getDefaultLinkTypeForSlot('officialApplicationUrl'),
+    officialPdfUrl: types?.officialPdfUrl || getDefaultLinkTypeForSlot('officialPdfUrl')
+  });
 
   useEffect(() => {
     setLocalLabels({
@@ -123,16 +178,27 @@ export const ImportantLinksEditor: React.FC<ImportantLinksEditorProps> = ({
     });
   }, [labels?.officialWebsiteUrl, labels?.officialApplicationUrl, labels?.officialPdfUrl]);
 
+  useEffect(() => {
+    setLocalTypes({
+      officialWebsiteUrl: types?.officialWebsiteUrl || getDefaultLinkTypeForSlot('officialWebsiteUrl'),
+      officialApplicationUrl: types?.officialApplicationUrl || getDefaultLinkTypeForSlot('officialApplicationUrl'),
+      officialPdfUrl: types?.officialPdfUrl || getDefaultLinkTypeForSlot('officialPdfUrl')
+    });
+  }, [types?.officialWebsiteUrl, types?.officialApplicationUrl, types?.officialPdfUrl]);
+
   const [editingKey, setEditingKey] = useState<ImportantLinkSlotKey | null>(null);
   const [editLabel, setEditLabel] = useState('');
+  const [editType, setEditType] = useState('');
   const [editUrl, setEditUrl] = useState('');
   const [editError, setEditError] = useState<string | null>(null);
 
   const [addingOpen, setAddingOpen] = useState(false);
   const [addSlot, setAddSlot] = useState<ImportantLinkSlotKey>('officialApplicationUrl');
+  const [addType, setAddType] = useState('');
   const [addLabel, setAddLabel] = useState('');
   const [addUrl, setAddUrl] = useState('');
   const [addError, setAddError] = useState<string | null>(null);
+  const [slotManuallyChosen, setSlotManuallyChosen] = useState(false);
 
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
@@ -179,6 +245,7 @@ export const ImportantLinksEditor: React.FC<ImportantLinksEditorProps> = ({
     setAddingOpen(false);
     setEditingKey(slot.key);
     setEditLabel(localLabels[slot.key] || slot.defaultLabel);
+    setEditType(localTypes[slot.key] || getDefaultLinkTypeForSlot(slot.key));
     setEditUrl(values[slot.key] || '');
   };
 
@@ -204,8 +271,13 @@ export const ImportantLinksEditor: React.FC<ImportantLinksEditorProps> = ({
       ...localLabels,
       [slotKey]: editLabel.trim() || slotMeta.defaultLabel
     };
+    const nextTypes: ImportantLinksTypes = {
+      ...localTypes,
+      [slotKey]: editType.trim() || getDefaultLinkTypeForSlot(slotKey)
+    };
     setLocalLabels(nextLabels);
-    onChange(nextValues, nextLabels);
+    setLocalTypes(nextTypes);
+    onChange(nextValues, nextLabels, nextTypes);
     setEditingKey(null);
     setEditError(null);
     setHasUnsavedChanges(true);
@@ -224,7 +296,7 @@ export const ImportantLinksEditor: React.FC<ImportantLinksEditorProps> = ({
       setEditError(null);
     }
     const nextValues: ImportantLinksValues = { ...values, [slotKey]: '' };
-    onChange(nextValues, localLabels);
+    onChange(nextValues, localLabels, localTypes);
     setHasUnsavedChanges(true);
     setFeedback({
       type: 'ok',
@@ -241,6 +313,8 @@ export const ImportantLinksEditor: React.FC<ImportantLinksEditorProps> = ({
     setAddError(null);
     const preferred = availableEmptySlots[0]?.key || 'officialApplicationUrl';
     setAddSlot(preferred);
+    setSlotManuallyChosen(false);
+    setAddType(getDefaultLinkTypeForSlot(preferred));
     setAddLabel('');
     setAddUrl('');
     setAddingOpen(true);
@@ -253,28 +327,39 @@ export const ImportantLinksEditor: React.FC<ImportantLinksEditorProps> = ({
       return;
     }
     const cleanUrl = addUrl.trim();
-    if (isDuplicateOfAnotherSlot(cleanUrl, addSlot)) {
+    const targetSlot = slotManuallyChosen
+      ? addSlot
+      : inferSlotFromManualType(addType, cleanUrl, addSlot);
+    if (isDuplicateOfAnotherSlot(cleanUrl, targetSlot)) {
       setAddError('यह URL पहले से किसी दूसरे लिंक में जुड़ा हुआ है (Duplicate URL से बचने के लिए अलग लिंक दें)।');
       return;
     }
-    const slotMeta = SLOT_ORDER.find((s) => s.key === addSlot)!;
-    const nextValues: ImportantLinksValues = { ...values, [addSlot]: cleanUrl };
+    const slotMeta = SLOT_ORDER.find((s) => s.key === targetSlot)!;
+    const finalType = addType.trim() || getDefaultLinkTypeForSlot(targetSlot);
+    const nextValues: ImportantLinksValues = { ...values, [targetSlot]: cleanUrl };
     const nextLabels: ImportantLinksLabels = {
       ...localLabels,
-      [addSlot]: addLabel.trim() || slotMeta.defaultLabel
+      [targetSlot]: addLabel.trim() || slotMeta.defaultLabel
+    };
+    const nextTypes: ImportantLinksTypes = {
+      ...localTypes,
+      [targetSlot]: finalType
     };
     setLocalLabels(nextLabels);
-    onChange(nextValues, nextLabels);
+    setLocalTypes(nextTypes);
+    onChange(nextValues, nextLabels, nextTypes);
     setAddingOpen(false);
     setAddError(null);
+    setAddType('');
     setAddLabel('');
     setAddUrl('');
+    setSlotManuallyChosen(false);
     setHasUnsavedChanges(true);
     setFeedback({
       type: 'ok',
       text: onSaveChanges
-        ? `${slotMeta.titleHi} अपडेट हो गया। स्थायी रूप से सेव करने के लिए "Save Changes" दबाएँ।`
-        : `${slotMeta.titleHi} जोड़ा/बदला गया। पोस्ट Save/Publish करने पर यही लिंक रहेगा।`
+        ? `${finalType} (${slotMeta.titleHi}) अपडेट हो गया। स्थायी रूप से सेव करने के लिए "Save Changes" दबाएँ।`
+        : `${finalType} (${slotMeta.titleHi}) जोड़ा/बदला गया। पोस्ट Save/Publish करने पर यही लिंक रहेगा।`
     });
   };
 
@@ -282,7 +367,7 @@ export const ImportantLinksEditor: React.FC<ImportantLinksEditorProps> = ({
     if (!onSaveChanges) return;
     setFeedback(null);
     try {
-      await onSaveChanges(values, localLabels);
+      await onSaveChanges(values, localLabels, localTypes);
       setHasUnsavedChanges(false);
       setFeedback({
         type: 'ok',
@@ -398,7 +483,20 @@ export const ImportantLinksEditor: React.FC<ImportantLinksEditorProps> = ({
                         </span>
                         <span className="text-[11px] font-bold text-slate-500">Edit Link</span>
                       </div>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                        <div>
+                          <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                            Link Type (मैन्युअल प्रकार लिखें)
+                          </label>
+                          <input
+                            type="text"
+                            list="scheme2u-link-type-suggestions"
+                            value={editType}
+                            onChange={(e) => setEditType(e.target.value)}
+                            placeholder="उदा. Merit List, Guidelines, Result"
+                            className="w-full px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-300 text-xs text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-blue-600"
+                          />
+                        </div>
                         <div>
                           <label className="block text-[11px] font-bold text-slate-700 mb-1">
                             Link Name (नाम बदलें)
@@ -456,7 +554,7 @@ export const ImportantLinksEditor: React.FC<ImportantLinksEditorProps> = ({
                           <div className="flex flex-wrap items-center gap-1.5">
                             <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border text-[10px] font-extrabold ${slot.badgeClass}`}>
                               {getSlotIcon(slot.key)}
-                              <span>{slot.badgeText}</span>
+                              <span>{slot.priority} · {localTypes[slot.key] || getDefaultLinkTypeForSlot(slot.key)}</span>
                             </span>
                             {official ? (
                               <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] font-bold">
@@ -552,25 +650,26 @@ export const ImportantLinksEditor: React.FC<ImportantLinksEditorProps> = ({
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
               <div>
                 <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                  Link Type (प्रकार)
+                  Link Type (मैन्युअल प्रकार लिखें)
                 </label>
-                <select
-                  value={addSlot}
+                <input
+                  type="text"
+                  list="scheme2u-link-type-suggestions"
+                  value={addType}
                   onChange={(e) => {
-                    setAddSlot(e.target.value as ImportantLinkSlotKey);
+                    const next = e.target.value;
+                    setAddType(next);
+                    if (!slotManuallyChosen) {
+                      setAddSlot(inferSlotFromManualType(next, addUrl, addSlot));
+                    }
                     setAddError(null);
                   }}
+                  placeholder="उदा. Official Website, Merit List"
                   className="w-full px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-300 text-xs text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-blue-600"
-                >
-                  {SLOT_ORDER.map((s) => (
-                    <option key={s.key} value={s.key}>
-                      {s.titleHi}{(values[s.key] || '').trim() ? ' (Replace Existing)' : ''}
-                    </option>
-                  ))}
-                </select>
+                />
               </div>
               <div>
                 <label className="block text-[11px] font-bold text-slate-700 mb-1">
@@ -592,12 +691,37 @@ export const ImportantLinksEditor: React.FC<ImportantLinksEditorProps> = ({
                   type="url"
                   value={addUrl}
                   onChange={(e) => {
-                    setAddUrl(e.target.value);
+                    const nextUrl = e.target.value;
+                    setAddUrl(nextUrl);
+                    if (!slotManuallyChosen) {
+                      setAddSlot(inferSlotFromManualType(addType, nextUrl, addSlot));
+                    }
                     setAddError(null);
                   }}
                   placeholder={SLOT_ORDER.find((s) => s.key === addSlot)?.placeholder}
                   className="w-full px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-300 text-xs text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-blue-600"
                 />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                  Position Slot (वैकल्पिक)
+                </label>
+                <select
+                  value={addSlot}
+                  onChange={(e) => {
+                    setSlotManuallyChosen(true);
+                    setAddSlot(e.target.value as ImportantLinkSlotKey);
+                    setAddError(null);
+                  }}
+                  className="w-full px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-300 text-xs text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-blue-600"
+                >
+                  {SLOT_ORDER.map((s) => (
+                    <option key={s.key} value={s.key}>
+                      {s.priority} · {s.key === 'officialWebsiteUrl' ? 'Official Website' : s.key === 'officialApplicationUrl' ? 'Direct Apply' : 'Single PDF'}
+                      {(values[s.key] || '').trim() ? ' (Replace)' : ''}
+                    </option>
+                  ))}
+                </select>
               </div>
             </div>
             {(values[addSlot] || '').trim() && (
@@ -631,6 +755,13 @@ export const ImportantLinksEditor: React.FC<ImportantLinksEditorProps> = ({
           </div>
         )}
       </div>
+
+      {/* Shared free-text suggestions for Link Type (never restricts manual typing) */}
+      <datalist id="scheme2u-link-type-suggestions">
+        {LINK_TYPE_SUGGESTIONS.map((item) => (
+          <option key={item} value={item} />
+        ))}
+      </datalist>
     </div>
   );
 };
