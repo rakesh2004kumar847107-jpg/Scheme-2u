@@ -422,19 +422,93 @@ export function mergeAiAndManualLinks(
   return merged;
 }
 
+const MONTH_INDEX_MAP: Record<string, number> = {
+  jan: 0,
+  january: 0,
+  feb: 1,
+  february: 1,
+  mar: 2,
+  march: 2,
+  apr: 3,
+  april: 3,
+  may: 4,
+  jun: 5,
+  june: 5,
+  jul: 6,
+  july: 6,
+  aug: 7,
+  august: 7,
+  sep: 8,
+  sept: 8,
+  september: 8,
+  oct: 9,
+  october: 9,
+  nov: 10,
+  november: 10,
+  dec: 11,
+  december: 11
+};
+
+function makeStrictUtcDateMs(year: number, monthIndex: number, day: number): number | null {
+  if (!Number.isInteger(year) || !Number.isInteger(monthIndex) || !Number.isInteger(day)) return null;
+  if (monthIndex < 0 || monthIndex > 11 || day < 1 || day > 31) return null;
+  const d = new Date(Date.UTC(year, monthIndex, day));
+  if (d.getUTCFullYear() !== year || d.getUTCMonth() !== monthIndex || d.getUTCDate() !== day) {
+    return null;
+  }
+  return d.getTime();
+}
+
+/**
+ * Parses a date string identically across Chrome (V8), Firefox (SpiderMonkey),
+ * Edge, and Safari (JavaScriptCore) without relying on non-standard Date.parse().
+ * Returns UTC midnight timestamp in ms, or null for missing/ambiguous placeholders.
+ */
+export function parseStrictDateMs(raw?: string | null): number | null {
+  if (!raw || typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+
+  // ISO date or ISO datetime: YYYY-MM-DD or YYYY/MM/DD
+  const isoMatch = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:[T\s].*)?$/.exec(trimmed);
+  if (isoMatch) {
+    return makeStrictUtcDateMs(Number(isoMatch[1]), Number(isoMatch[2]) - 1, Number(isoMatch[3]));
+  }
+
+  // Indian standard DD-MM-YYYY or DD/MM/YYYY
+  const dmyMatch = /^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/.exec(trimmed);
+  if (dmyMatch) {
+    return makeStrictUtcDateMs(Number(dmyMatch[3]), Number(dmyMatch[2]) - 1, Number(dmyMatch[1]));
+  }
+
+  // Named English month formats: "12 Jan 2026", "12th January, 2026", "12-Jan-2026"
+  const dMonthY = /^(\d{1,2})(?:st|nd|rd|th)?[\s,-]+([A-Za-z]{3,9})[\s,-]+(\d{4})$/i.exec(trimmed);
+  if (dMonthY) {
+    const monthIndex = MONTH_INDEX_MAP[dMonthY[2].toLowerCase()];
+    if (monthIndex !== undefined) {
+      return makeStrictUtcDateMs(Number(dMonthY[3]), monthIndex, Number(dMonthY[1]));
+    }
+  }
+
+  // Named English month formats: "January 12, 2026", "Jan 12 2026"
+  const monthDY = /^([A-Za-z]{3,9})[\s,-]+(\d{1,2})(?:st|nd|rd|th)?[\s,-]+(\d{4})$/i.exec(trimmed);
+  if (monthDY) {
+    const monthIndex = MONTH_INDEX_MAP[monthDY[1].toLowerCase()];
+    if (monthIndex !== undefined) {
+      return makeStrictUtcDateMs(Number(monthDY[3]), monthIndex, Number(monthDY[2]));
+    }
+  }
+
+  return null;
+}
+
 export function isPostDateExpired(lastDate?: string): boolean {
   if (!lastDate) return false;
-  const trimmed = lastDate.trim();
-  if (!trimmed) return false;
-  // Ignore descriptive Hindi/English placeholder strings
-  if (!/\d{4}[-/]\d{1,2}[-/]\d{1,2}|\d{1,2}\s+[A-Za-z]+\s+\d{4}|\d{1,2}[-/]\d{1,2}[-/]\d{4}/.test(trimmed)) {
-    return false;
-  }
-  const parsed = Date.parse(trimmed);
-  if (Number.isNaN(parsed)) return false;
+  const parsed = parseStrictDateMs(lastDate);
+  if (parsed === null) return false;
   const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  return parsed < today.getTime();
+  const todayUtcMs = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate());
+  return parsed < todayUtcMs;
 }
 
 export const FACTUAL_REVERIFY_FIELDS: (keyof CmsPost)[] = [

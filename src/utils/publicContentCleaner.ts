@@ -170,7 +170,7 @@ const DETECTION_PATTERNS: Array<{ label: string; kind: 'label' | 'conflict'; reg
   { label: 'Source Says', kind: 'label', regex: /\bSource\s+Says\b/gi },
   { label: 'Source Confirmed', kind: 'label', regex: /\[\s*Source\s+Confirmed\s*\]|\(\s*Source\s+Confirmed\s*\)/gi },
   { label: 'Conflicting Information', kind: 'conflict', regex: /\bConflicting\s+(?:Information|Dates?|Facts?|Data)\b|\[\s*Conflicting\s+Information\s*\]/gi },
-  { label: 'Unverified', kind: 'label', regex: /\[\s*Unverified\s*\]|\(\s*Unverified\b[^)]*\)|\bUnverified\s*(?:date|info|information|fact|data|source)\b|(?<=[:;—\-|]\s*)Unverified\b/gi },
+  { label: 'Unverified', kind: 'label', regex: /\[\s*Unverified\s*\]|\(\s*Unverified\b[^)]*\)|\bUnverified\s*(?:date|info|information|fact|data|source)\b|[:;—\-|]\s*Unverified\b/gi },
   { label: 'Confidence Score', kind: 'label', regex: /\bConfidence\s+Score\b|\bकॉन्फिडेंस\s*स्कोर\b/gi },
   { label: 'Internal Review Note', kind: 'label', regex: /\bInternal\s+(?:Review\s+|Verification\s+|Fact[-\s]?Check\s+)?Note\b/gi },
   { label: 'Internal Tag [OFFICIAL]/[REFERENCE]', kind: 'label', regex: /\[\s*(?:OFFICIAL|REFERENCE|INTERNAL|REVIEW)\s*\]/gi },

@@ -1,4 +1,4 @@
-import { CmsPost, formatFirestoreDate } from '../types/cms';
+import { CmsPost, formatFirestoreDate, parseStrictDateMs } from '../types/cms';
 
 export type PostFreshnessBadge = 'NEW' | 'UPDATED' | null;
 
@@ -19,46 +19,7 @@ const DEFAULT_NEW_WINDOW_DAYS = 7;
  * (e.g., "जल्द घोषित होगा", "To be notified", "2026").
  */
 export function parseValidDateMs(raw?: string | null): number | null {
-  if (!raw || typeof raw !== 'string') return null;
-  const trimmed = raw.trim();
-  if (!trimmed) return null;
-
-  // ISO date or ISO datetime: YYYY-MM-DD or YYYY-MM-DDTHH:mm...
-  const isoMatch = /^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T\s].*)?$/.exec(trimmed);
-  if (isoMatch) {
-    const year = Number(isoMatch[1]);
-    const month = Number(isoMatch[2]);
-    const day = Number(isoMatch[3]);
-    if (month < 1 || month > 12 || day < 1 || day > 31) return null;
-    const d = new Date(Date.UTC(year, month - 1, day));
-    if (d.getUTCFullYear() !== year || d.getUTCMonth() !== month - 1 || d.getUTCDate() !== day) {
-      return null;
-    }
-    return d.getTime();
-  }
-
-  // DD-MM-YYYY or DD/MM/YYYY
-  const dmyMatch = /^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/.exec(trimmed);
-  if (dmyMatch) {
-    const day = Number(dmyMatch[1]);
-    const month = Number(dmyMatch[2]);
-    const year = Number(dmyMatch[3]);
-    if (month < 1 || month > 12 || day < 1 || day > 31) return null;
-    const d = new Date(Date.UTC(year, month - 1, day));
-    if (d.getUTCFullYear() !== year || d.getUTCMonth() !== month - 1 || d.getUTCDate() !== day) {
-      return null;
-    }
-    return d.getTime();
-  }
-
-  // Named month formats like "12 Jan 2026" or "January 12, 2026"
-  if (!/[A-Za-z]{3,}/.test(trimmed) || !/\d{4}/.test(trimmed)) {
-    return null;
-  }
-  const parsed = Date.parse(trimmed);
-  if (Number.isNaN(parsed)) return null;
-  const d = new Date(parsed);
-  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+  return parseStrictDateMs(raw);
 }
 
 /**

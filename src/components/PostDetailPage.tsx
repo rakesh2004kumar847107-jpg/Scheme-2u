@@ -452,12 +452,37 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
 
   const handleCopyLink = async () => {
     const shareUrl = window.location.href;
-    try {
-      await navigator.clipboard.writeText(shareUrl);
+    let ok = false;
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      try {
+        await navigator.clipboard.writeText(shareUrl);
+        ok = true;
+      } catch {
+        ok = false;
+      }
+    }
+    if (!ok) {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = shareUrl;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        ta.style.pointerEvents = 'none';
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        ok = document.execCommand('copy');
+        document.body.removeChild(ta);
+      } catch {
+        ok = false;
+      }
+    }
+    if (ok) {
       setCopied(true);
       showToast(isHindi ? 'पोस्ट का लिंक कॉपी हो गया!' : 'Post link copied!');
       setTimeout(() => setCopied(false), 2000);
-    } catch {
+    } else {
       showToast(isHindi ? 'लिंक कॉपी नहीं हो सका।' : 'Could not copy link.');
     }
   };
@@ -669,7 +694,7 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
               {isHindi ? categoryInfo?.labelHi || post.category : categoryInfo?.labelEn || post.category}
             </button>
             <ChevronRight className="w-3.5 h-3.5 shrink-0 text-[#374151]" />
-            <span className="text-black font-medium line-clamp-1 max-w-[260px] sm:max-w-[420px]">
+            <span className="text-black font-medium truncate py-0.5 max-w-[260px] sm:max-w-[420px]">
               {title}
             </span>
           </nav>
@@ -810,7 +835,7 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
                   <span>{isHindi ? 'महत्वपूर्ण जानकारी (Important Information)' : 'Important Information'}</span>
                 </span>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:gap-px bg-[#E2E8F0] tabular-nums">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-px bg-[#E2E8F0] tabular-nums">
                 {summaryHighlights.map((item, idx) => (
                   <div
                     key={idx}
@@ -917,7 +942,7 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
                   </li>
                 ))}
               </ul>
-              <div className="hidden sm:block w-full overflow-x-auto rounded-xl border border-[#CBD5E1] bg-white">
+              <div className="hidden sm:block w-full overflow-x-auto overscroll-x-contain rounded-xl border border-[#CBD5E1] bg-white">
                 <table className="w-full min-w-[340px] text-left text-xs sm:text-sm tabular-nums border-collapse">
                   <thead>
                     <tr className={SCHEME2U_DESIGN.tableHeaderRow}>
@@ -1255,7 +1280,7 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
                   title={title || (isHindi ? 'Scheme 2U वीडियो गाइड' : 'Scheme 2U Video Guide')}
                   loading="lazy"
                   referrerPolicy="strict-origin-when-cross-origin"
-                  sandbox="allow-scripts allow-same-origin allow-presentation allow-popups"
+                  sandbox="allow-scripts allow-same-origin allow-presentation allow-popups allow-popups-to-escape-sandbox"
                   allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
                   allowFullScreen
                   className="w-full h-full border-0 block"
@@ -1534,9 +1559,9 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-5xl h-[88vh] bg-white dark:bg-slate-900 rounded-2xl border border-slate-300 dark:border-slate-700 overflow-hidden flex flex-col shadow-2xl"
+            className="w-full max-w-5xl h-[88vh] max-h-full min-h-0 bg-white dark:bg-slate-900 rounded-2xl border border-slate-300 dark:border-slate-700 overflow-hidden flex flex-col shadow-2xl"
           >
-            <div className="px-4 py-3 bg-[#071535] text-white flex flex-wrap items-center justify-between gap-2">
+            <div className="shrink-0 px-4 py-3 bg-[#071535] text-white flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
                 <FileText className="w-4 h-4 text-yellow-400 shrink-0" />
                 <span className="text-xs sm:text-sm font-extrabold truncate">
@@ -1563,15 +1588,16 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
                 </button>
               </div>
             </div>
-            <div className="px-4 py-2 bg-amber-50 dark:bg-amber-950/35 border-b border-amber-200 dark:border-amber-900/50 text-[11px] sm:text-xs text-amber-900 dark:text-amber-200">
+            <div className="shrink-0 px-4 py-2 bg-amber-50 dark:bg-amber-950/35 border-b border-amber-200 dark:border-amber-900/50 text-[11px] sm:text-xs text-amber-900 dark:text-amber-200">
               {isHindi
-                ? 'कुछ सरकारी पोर्टल (.gov.in) सुरक्षा कारणों से पेज के अंदर PDF दिखने से रोकते हैं। यदि नीचे खाली दिखे तो ऊपर "नए टैब में खोलें / डाउनलोड" बटन दबाएँ।'
-                : 'Some government portals block embedded PDF previews. If the viewer below is blank, click "Open / Download" above.'}
+                ? 'कुछ सरकारी पोर्टल (.gov.in) और मोबाइल ब्राउज़र (Chrome Android / Safari iOS) पेज के अंदर PDF प्रीव्यू रोकते हैं। यदि नीचे खाली दिखे या पूरा न खुले तो ऊपर "नए टैब में खोलें / डाउनलोड" बटन दबाएँ।'
+                : 'Some government portals (.gov.in) and mobile browsers (Chrome Android / Safari iOS) block embedded PDF previews. If the viewer below is blank, click "Open / Download" above.'}
             </div>
             <iframe
               src={post.officialPdfUrl}
               title={isHindi ? 'आधिकारिक PDF अधिसूचना' : 'Official PDF Notification'}
-              className="w-full flex-1 bg-slate-100 dark:bg-slate-950"
+              referrerPolicy="no-referrer"
+              className="w-full flex-1 min-h-0 border-0 bg-slate-100 dark:bg-slate-950"
             />
           </div>
         </div>

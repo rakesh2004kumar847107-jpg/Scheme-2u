@@ -21,6 +21,7 @@ import { useApp } from '../context/AppContext';
 import { PostCard } from './PostCard';
 import { CategoryType } from '../types';
 import { CATEGORIES } from '../data/categories';
+import { parseValidDateMs } from '../utils/postDisplay';
 
 interface SearchResultsViewProps {
   initialQuery?: string;
@@ -134,8 +135,8 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({ initialQue
     // Sorting
     if (sortBy === 'newest') {
       list.sort((a, b) => {
-        const dateA = new Date(a.lastUpdated || a.lastVerifiedDate || '').getTime() || 0;
-        const dateB = new Date(b.lastUpdated || b.lastVerifiedDate || '').getTime() || 0;
+        const dateA = parseValidDateMs(a.lastUpdated || a.lastVerifiedDate) ?? 0;
+        const dateB = parseValidDateMs(b.lastUpdated || b.lastVerifiedDate) ?? 0;
         return dateB - dateA;
       });
     } else if (sortBy === 'closing-soon') {

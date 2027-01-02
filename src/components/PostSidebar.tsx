@@ -227,10 +227,10 @@ export const PostSidebar: React.FC<PostSidebarProps> = ({
             </p>
             <a
               href={`mailto:${contactEmail}`}
-              className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#0B235B] dark:text-sky-400 hover:underline break-all pt-0.5"
+              className="flex items-center gap-1 min-w-0 max-w-full text-[11px] font-semibold text-[#0B235B] dark:text-sky-400 hover:underline pt-0.5"
             >
               <Mail className="w-3 h-3 shrink-0" />
-              <span>{contactEmail}</span>
+              <span className="break-all min-w-0">{contactEmail}</span>
             </a>
           </div>
         </div>

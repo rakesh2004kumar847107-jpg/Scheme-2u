@@ -32,8 +32,28 @@ export const PostCard: React.FC<PostCardProps> = ({ post, layout = 'standard' })
         })
         .catch(() => {});
     } else {
-      navigator.clipboard.writeText(shareUrl);
-      showToast(isHindi ? 'लिंक कॉपी हो गया!' : 'Link copied to clipboard!');
+      const done = () => showToast(isHindi ? 'लिंक कॉपी हो गया!' : 'Link copied to clipboard!');
+      const fallback = () => {
+        try {
+          const ta = document.createElement('textarea');
+          ta.value = shareUrl;
+          ta.setAttribute('readonly', '');
+          ta.style.position = 'fixed';
+          ta.style.opacity = '0';
+          document.body.appendChild(ta);
+          ta.select();
+          const ok = document.execCommand('copy');
+          document.body.removeChild(ta);
+          if (ok) done();
+        } catch {
+          // ignore
+        }
+      };
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        navigator.clipboard.writeText(shareUrl).then(done).catch(fallback);
+      } else {
+        fallback();
+      }
     }
   };
 

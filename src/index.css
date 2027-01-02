@@ -12,7 +12,7 @@
   }
 
   html {
-    font-family: 'Plus Jakarta Sans', 'Mukta', system-ui, -apple-system, sans-serif;
+    font-family: 'Plus Jakarta Sans', 'Mukta', 'Noto Sans Devanagari', system-ui, -apple-system, sans-serif;
     scroll-behavior: smooth;
     background-color: #ffffff;
   }
@@ -32,9 +32,9 @@
     color: #f8fafc;
   }
 
-  /* When Hindi is active, use Mukta as primary font */
+  /* When Hindi is active, use Mukta with Noto Sans Devanagari fallback */
   html[lang="hi"] {
-    font-family: 'Mukta', 'Plus Jakarta Sans', system-ui, sans-serif;
+    font-family: 'Mukta', 'Noto Sans Devanagari', 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
   }
 }
 
@@ -61,7 +61,22 @@
 }
 
 html, body {
+  overflow-x: hidden;
   overflow-x: clip;
+}
+
+@supports not (overflow-x: clip) {
+  .overflow-x-clip {
+    overflow-x: hidden;
+  }
+}
+
+.print-article {
+  overflow-wrap: break-word;
+}
+
+.overflow-x-auto {
+  -webkit-overflow-scrolling: touch;
 }
 
 /* Custom scrollbar for modern cards */

@@ -851,10 +851,10 @@ export function renderInlineFormatted(text: string): React.ReactNode {
               href={href}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-0.5 font-semibold text-[#0B235B] underline decoration-[#0B235B]/45 underline-offset-2 hover:text-[#071535] break-words"
+              className="inline font-semibold text-[#0B235B] underline decoration-[#0B235B]/45 underline-offset-2 hover:text-[#071535] break-words"
             >
-              <span>{stripRawMarkdownSymbols(label)}</span>
-              <ExternalLink className="w-3 h-3 shrink-0 opacity-80" />
+              {stripRawMarkdownSymbols(label)}
+              <ExternalLink className="inline-block w-3 h-3 ml-0.5 align-middle -translate-y-[1px] opacity-80" />
             </a>
           );
         }
@@ -873,10 +873,10 @@ export function renderInlineFormatted(text: string): React.ReactNode {
               href={cleanUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-0.5 font-semibold text-[#0B235B] underline decoration-[#0B235B]/45 underline-offset-2 hover:text-[#071535] break-all"
+              className="inline font-semibold text-[#0B235B] underline decoration-[#0B235B]/45 underline-offset-2 hover:text-[#071535] break-all"
             >
-              <span>{cleanUrl}</span>
-              <ExternalLink className="w-3 h-3 shrink-0 opacity-80" />
+              {cleanUrl}
+              <ExternalLink className="inline-block w-3 h-3 ml-0.5 align-middle -translate-y-[1px] opacity-80" />
             </a>
             {trailing}
           </React.Fragment>
@@ -1089,7 +1089,7 @@ export const RichMarkdownArticle: React.FC<{
         nodes.push(
           <div
             key={`tbl-${i}`}
-            className="my-4 w-full overflow-x-auto rounded-xl border border-[#CBD5E1] bg-white"
+            className="my-4 w-full overflow-x-auto overscroll-x-contain rounded-xl border border-[#CBD5E1] bg-white"
           >
             <table className="w-full min-w-[360px] text-left text-xs sm:text-sm border-collapse tabular-nums bg-white">
               <thead>

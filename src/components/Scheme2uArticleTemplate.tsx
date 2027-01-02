@@ -119,7 +119,7 @@ export const Scheme2uPresenterBanner: React.FC<Scheme2uPresenterBannerProps> = (
     <section
       aria-label="Scheme 2U Presenter Banner"
       data-section="presenter-banner"
-      className="no-print relative w-full md:aspect-video overflow-hidden rounded-2xl bg-gradient-to-br from-[#071535] via-[#0B235B] to-[#0F2E75] text-white border-2 border-[#0B235B] shadow-md flex items-center"
+      className="no-print relative w-full md:aspect-video md:min-h-[380px] overflow-hidden rounded-2xl bg-gradient-to-br from-[#071535] via-[#0B235B] to-[#0F2E75] text-white border-2 border-[#0B235B] shadow-md flex items-center"
     >
       {/* Top & bottom permanent Scheme 2U yellow accent strips */}
       <div className="absolute top-0 inset-x-0 h-1.5 bg-[#FACC15]" aria-hidden="true" />
@@ -139,9 +139,9 @@ export const Scheme2uPresenterBanner: React.FC<Scheme2uPresenterBannerProps> = (
         aria-hidden="true"
       />
 
-      <div className="relative w-full h-full px-3.5 py-4 sm:px-5 sm:py-4 lg:px-6 lg:py-4 flex flex-col md:flex-row items-center md:items-stretch justify-between gap-3.5 sm:gap-4 lg:gap-5">
+      <div className="relative w-full md:h-full md:min-h-0 px-3.5 py-4 sm:px-5 sm:py-4 lg:px-6 lg:py-4 flex flex-col md:flex-row items-center md:items-stretch justify-between gap-3.5 sm:gap-4 lg:gap-5">
         {/* LEFT: Filled, high-contrast bold editorial topic column */}
-        <div className="w-full md:w-[39%] lg:w-[40%] min-w-0 text-center md:text-left flex flex-col justify-between gap-3 py-0.5 order-2 md:order-1">
+        <div className="w-full md:w-[39%] lg:w-[40%] min-w-0 md:min-h-0 text-center md:text-left flex flex-col justify-between gap-3 py-0.5 order-2 md:order-1">
           <div className="flex flex-wrap items-center justify-center md:justify-start gap-2">
             {onBrandClick ? (
               <button
@@ -162,7 +162,7 @@ export const Scheme2uPresenterBanner: React.FC<Scheme2uPresenterBannerProps> = (
           </div>
 
           <div className="space-y-2.5 sm:space-y-3 my-auto">
-            <h2 className="text-xl sm:text-2xl md:text-[22px] lg:text-[27px] xl:text-[31px] font-extrabold text-white leading-[1.2] md:border-l-4 md:border-[#FACC15] md:pl-3.5 [text-wrap:balance] break-words line-clamp-4">
+            <h2 className="text-xl sm:text-2xl md:text-[22px] lg:text-[27px] xl:text-[31px] font-extrabold text-white leading-[1.3] py-0.5 md:border-l-4 md:border-[#FACC15] md:pl-3.5 [text-wrap:balance] break-words line-clamp-4">
               {title}
             </h2>
 
@@ -188,7 +188,7 @@ export const Scheme2uPresenterBanner: React.FC<Scheme2uPresenterBannerProps> = (
         </div>
 
         {/* RIGHT: Exact Home Page Hero Banner Photo (3:2 uncropped) framed cleanly with balanced top/bottom strips */}
-        <div className="w-full md:w-[59%] lg:w-[58%] shrink-0 order-1 md:order-2 flex flex-col justify-between gap-2">
+        <div className="w-full md:w-[59%] lg:w-[58%] min-w-0 md:min-h-0 shrink-0 order-1 md:order-2 flex flex-col justify-between gap-2">
           <div className="hidden md:flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-[#071535]/75 border border-[#FACC15]/35 text-[11px] font-bold">
             <span className="text-[#FACC15] truncate">
               ● {isHindi ? 'Scheme 2U · आधिकारिक पोर्टल' : 'Scheme 2U · Official Portal'}
