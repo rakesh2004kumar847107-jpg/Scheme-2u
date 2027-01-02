@@ -56,6 +56,10 @@ import { Scheme2uArticleContent } from './Scheme2uArticleContent';
 import { buildArticleRenderModel } from '../utils/articleRenderModel';
 import { doesBannerMatchTopic, isPresenterAssetUrl, toFirestoreSafeImageUrl } from '../utils/localAssets';
 import {
+  deriveSafeBannerHeadlineFromTitle,
+  evaluateBannerTitleConsistency
+} from '../utils/bannerConsistency';
+import {
   runAiEditorAction,
   recheckOfficialSource,
   generateArticlePart,
@@ -153,6 +157,7 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
   const [bannerHeight, setBannerHeight] = useState<number | null>(
     typeof existingPost?.bannerHeight === 'number' ? existingPost.bannerHeight : null
   );
+  const [bannerHeadlineHi, setBannerHeadlineHi] = useState(existingPost?.bannerHeadlineHi || '');
   const [imageAltText, setImageAltText] = useState(existingPost?.imageAltText || '');
   const [youtubeVideoUrl, setYoutubeVideoUrl] = useState(existingPost?.youtubeVideoUrl || '');
 
@@ -453,6 +458,7 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
       featuredImageUrl: toFirestoreSafeImageUrl(featuredImageUrl) || featuredImageUrl.trim(),
       bannerWidth,
       bannerHeight,
+      bannerHeadlineHi: bannerHeadlineHi.trim().slice(0, 200),
       imageAltText: imageAltText.trim(),
       youtubeVideoUrl: youtubeVideoUrl.trim() ? normalizeYouTubeUrl(youtubeVideoUrl) : '',
       organizationEn: organizationEn.trim(),
@@ -508,6 +514,26 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
     }
 
     const payload = buildPayload(targetStatus);
+    // Keep banner headline consistent with current edited Article Title (preserve photo/design/other fields)
+    const bannerCheck = evaluateBannerTitleConsistency({
+      titleHi: payload.titleHi || '',
+      titleEn: payload.titleEn,
+      bannerHeadlineHi: payload.bannerHeadlineHi,
+      category: payload.category,
+      shortSummaryHi: payload.shortSummaryHi,
+      fullContentHi: payload.fullContentHi,
+      salaryPayScale: payload.salaryPayScale,
+      totalVacancies: payload.totalVacancies
+    });
+    if (bannerCheck.shouldAutoCorrect) {
+      const updatedHeadline = deriveSafeBannerHeadlineFromTitle({
+        titleHi: payload.titleHi,
+        titleEn: payload.titleEn,
+        category: payload.category
+      });
+      payload.bannerHeadlineHi = updatedHeadline;
+      setBannerHeadlineHi(updatedHeadline);
+    }
     const factualEdited =
       existingPost?.verificationStatus === 'verified' && hasFactualChanges(existingPost, payload);
 
@@ -1982,9 +2008,22 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
                     !previewTopicMatch.isPresenterPhoto
                       ? previewImg
                       : undefined;
+                  const previewBannerCheck = evaluateBannerTitleConsistency({
+                    titleHi,
+                    titleEn,
+                    bannerHeadlineHi,
+                    category,
+                    shortSummaryHi,
+                    fullContentHi,
+                    salaryPayScale,
+                    totalVacancies
+                  });
+                  const safePreviewBannerHeadline = previewBannerCheck.shouldAutoCorrect
+                    ? previewBannerCheck.suggestedHeadlineHi
+                    : bannerHeadlineHi.trim() || previewRenderModel.title || 'Untitled Post';
                   return (
                     <Scheme2uPresenterBanner
-                      title={existingPost?.bannerHeadlineHi?.trim() || previewRenderModel.title || 'Untitled Post'}
+                      title={safePreviewBannerHeadline}
                       badgeLabel={previewRenderModel.profile.badgeHi}
                       subline={
                         previewRenderModel.orgName

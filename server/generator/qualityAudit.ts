@@ -18,6 +18,7 @@ import type { SourceConflictRecord } from './chunkedExtractor';
 import type { SourceCoverageItem } from '../autoPublishService';
 import type { SourceScanReport } from '../sourceFetcher';
 import { auditPublicPostForInternalLabels } from '../../src/utils/publicContentCleaner';
+import { evaluateBannerTitleConsistency } from '../../src/utils/bannerConsistency';
 
 export type QualityCheckStatus = 'pass' | 'warning' | 'fail';
 
@@ -71,8 +72,10 @@ export function runFinalQualityAudit(params: {
     includedFacts: number;
     partiallyIncludedFacts: number;
     missingFacts: number;
+    ambiguousFacts?: number;
     conflictFacts?: number;
     notApplicableFacts?: number;
+    coveragePercent?: number;
     entries: Array<{ labelHi: string; value: string; status: string }>;
   };
   sourceConflicts?: SourceConflictRecord[];
@@ -81,6 +84,10 @@ export function runFinalQualityAudit(params: {
   applicationFeeStatus?: string;
   detectedTopicKind?: string;
   rejectedLinksCount?: number;
+  bannerHeadlineHi?: string;
+  category?: string;
+  salaryPayScale?: string;
+  totalVacancies?: string;
 }): FinalQualityAuditResult {
   const checks: QualityAuditCheck[] = [];
   const srcUrlOk = /^https?:\/\/[^\s]+$/i.test((params.sourceUrl || '').trim());
@@ -132,16 +139,14 @@ export function runFinalQualityAudit(params: {
     id: 'no_missing_core_info',
     labelHi: 'जरूरी जानकारी कवरेज',
     status:
-      notExtracted.length > 0 ||
-      missedFacts.length > 0 ||
-      partialItems.length > 0 ||
-      partialFacts.length > 0 ||
-      scanStatus !== 'COMPLETE'
+      notExtracted.length > 0 || missedFacts.length > 0
+        ? 'fail'
+        : partialItems.length > 0 || partialFacts.length > 0 || scanStatus !== 'COMPLETE'
         ? 'warning'
         : 'pass',
     detailHi:
       coreDetailParts.length > 0
-        ? `${coreDetailParts.join(' • ')} — Publish से पहले जाँचें।`
+        ? `${coreDetailParts.join(' • ')} — ${missedFacts.length > 0 || notExtracted.length > 0 ? 'छूटे तथ्य जोड़ने तक Publish Ready नहीं।' : 'Publish से पहले जाँचें।'}`
         : 'Source में मिली मुख्य जानकारी व तथ्य लेख में शामिल हैं।'
   });
 
@@ -158,14 +163,19 @@ export function runFinalQualityAudit(params: {
         : 'Source के विभिन्न हिस्सों में कोई विरोधाभासी तिथि/पद संख्या नहीं मिली।'
   });
 
-  // 4. Dates & amounts unverified / placeholder check
+  // 4. Dates & amounts unverified / ambiguous / placeholder check
   const hasPlaceholderInContent = /आधिकारिक\s+पुष्टि\s+उपलब्ध\s+नहीं|पुष्टि\s+शेष/.test(params.fullContentHi || '');
   const feeNeedsCheck = params.applicationFeeStatus === 'applicable_missing' || params.applicationFeeStatus === 'unclear';
+  const ambiguousFactsCount =
+    params.articleCoverageReport?.ambiguousFacts ??
+    (params.articleCoverageReport?.entries || []).filter((e) => e.status === 'ambiguous').length;
   checks.push({
     id: 'dates_and_amounts_verified',
     labelHi: 'तिथियाँ व शुल्क/राशि जाँच',
-    status: hasPlaceholderInContent || feeNeedsCheck ? 'warning' : 'pass',
-    detailHi: feeNeedsCheck
+    status: hasPlaceholderInContent || feeNeedsCheck || ambiguousFactsCount > 0 ? 'warning' : 'pass',
+    detailHi: ambiguousFactsCount > 0
+      ? `${ambiguousFactsCount} संदिग्ध राशि/तथ्य संदर्भ स्पष्ट नहीं थे (अनुमान से वर्गीकृत नहीं किया गया) — Admin समीक्षा आवश्यक।`
+      : feeNeedsCheck
       ? 'Source में आवेदन शुल्क का स्पष्ट विवरण नहीं मिला — Publish से पहले जाँचें।'
       : hasPlaceholderInContent
       ? 'लेख में कुछ तथ्य "आधिकारिक पुष्टि उपलब्ध नहीं" के रूप में चिह्नित हैं (अनुमान से नहीं जोड़े गए)।'
@@ -260,8 +270,8 @@ export function runFinalQualityAudit(params: {
         : dupUrlCount > 0
         ? `सभी लिंक मान्य हैं, लेकिन ${dupUrlCount} डुप्लिकेट URL मिला — आवश्यकतानुसार रखें या एडिट करें।`
         : pdfUrls.length > 0
-        ? `सभी लिंक मान्य हैं (${pdfUrls.length} PDF लिंक शामिल, कोई डुप्लिकेट URL नहीं)।`
-        : 'सभी उपलब्ध Official Links मान्य हैं।'
+        ? `सभी लिंक मान्य हैं (${importantLinkUrls.length} सिंक्ड लिंक, ${pdfUrls.length} PDF लिंक, कोई डुप्लिकेट URL नहीं)।`
+        : `सभी उपलब्ध लिंक मान्य हैं (${importantLinkUrls.length} सिंक्ड लिंक)।`
   });
 
   // 9. Never mark unverified content as verified automatically
@@ -315,17 +325,48 @@ export function runFinalQualityAudit(params: {
       : 'Public लेख, तिथियाँ, तालिकाएँ और FAQs साफ और आंतरिक सत्यापन लेबल से मुक्त हैं।'
   });
 
+  // 11. Semantic Banner Headline <-> Article Title Consistency (shared engine)
+  const bannerAudit = evaluateBannerTitleConsistency({
+    titleHi: params.titleHi,
+    titleEn: params.titleEn,
+    bannerHeadlineHi: params.bannerHeadlineHi,
+    category: params.category,
+    shortSummaryHi: params.shortSummaryHi,
+    fullContentHi: params.fullContentHi,
+    salaryPayScale: params.salaryPayScale,
+    totalVacancies: params.totalVacancies
+  });
+  checks.push({
+    id: 'banner_headline_consistent',
+    labelHi: 'बैनर हेडलाइन और शीर्षक मिलान',
+    status:
+      bannerAudit.status === 'critical'
+        ? 'fail'
+        : bannerAudit.status === 'warning'
+        ? 'warning'
+        : 'pass',
+    detailHi: bannerAudit.reasonHi
+  });
+
   const blockingCount = checks.filter((c) => c.status === 'fail').length;
   const warningCount = checks.filter((c) => c.status === 'warning').length;
   const passCount = checks.filter((c) => c.status === 'pass').length;
-  const score = Math.round(((passCount + warningCount * 0.5) / checks.length) * 100);
-  const passed = blockingCount === 0;
+  const rawScore = Math.round(((passCount + warningCount * 0.5) / checks.length) * 100);
+  const coveragePct = params.articleCoverageReport?.coveragePercent;
+  // UNIFIED SCORE RULE: Final Quality can NEVER contradict Article Coverage when facts are missing!
+  const score =
+    missedFacts.length > 0 && typeof coveragePct === 'number'
+      ? Math.min(rawScore, coveragePct)
+      : partialFacts.length > 0 && typeof coveragePct === 'number'
+      ? Math.min(rawScore, Math.max(coveragePct, 75))
+      : rawScore;
+  const passed = blockingCount === 0 && missedFacts.length === 0;
 
   const summaryHi = passed
     ? warningCount > 0
       ? `Quality Check: ${passCount}/${checks.length} पास, ${warningCount} सावधानी (Publish से पहले देख लें)।`
       : `Quality Check: सभी ${checks.length} जाँचें पास।`
-    : `Quality Check: ${blockingCount} महत्वपूर्ण समस्या मिली — Save/Publish से पहले सुधारें।`;
+    : `Quality Check: ${blockingCount} महत्वपूर्ण समस्या मिली (${missedFacts.length > 0 ? `${missedFacts.length} छूटे तथ्य` : 'सुधार आवश्यक'}) — Publish Ready नहीं।`;
 
   return {
     passed,

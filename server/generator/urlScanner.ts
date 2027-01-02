@@ -1,13 +1,13 @@
 /**
  * Standalone Step 1 URL Scanner & Source Information Extractor (0 AI tokens!).
  *
- * Performs:
- * - SSRF-protected URL fetch (webpage OR direct PDF)
- * - Pagination reading (up to 3 pages)
- * - Official linked webpage & official PDF extraction (up to 2 pages + up to 2 PDFs)
+ * STRICT SINGLE-WEBPAGE MODE:
+ * - SSRF-protected fetch of ONLY the supplied webpage URL (1 fetch per URL)
+ * - NEVER opens, downloads, or scans PDFs, official websites, apply portals, or external links
+ * - Preserves all important extracted links (including PDF URLs) as clickable unscanned references
  * - Deterministic competitor branding / social-link scrubbing
  * - Section-aware overlapping chunking + Fact Ledger & Conflict Detection
- * - Honest SourceScanReport & pre-generation Coverage Summary
+ * - SHA-256 contentHash for URL + content caching
  */
 
 import { assertSafePublicUrl } from '../security';
@@ -17,7 +17,7 @@ import {
 } from '../geminiService';
 import {
   fetchOfficialWebpageCached,
-  fetchAndExtractPdf,
+  computeWebpageContentHash,
   buildSourceScanReport,
   type WebpageExtract,
   type PdfExtract,
@@ -82,6 +82,8 @@ export interface UrlSourceScanSummary {
   relevantLinksCount: number;
   pdfsFoundCount: number;
   pdfsReadCount: number;
+  contentHash?: string;
+  singlePageMode?: boolean;
 }
 
 export interface UrlSourceScanBundle {
@@ -90,6 +92,7 @@ export interface UrlSourceScanBundle {
   inputUrl: string;
   resolvedPrimaryUrl: string;
   officialDomainConfirmed: boolean;
+  contentHash: string;
   primaryWeb: WebpageExtract | null;
   primaryPdf: PdfExtract | null;
   paginationExtraPages: WebpageExtract[];
@@ -197,42 +200,6 @@ function isOfficialOrRecognizedBoard(url: string): boolean {
   return isOfficialGovDomain(url) || isRecognizedOfficialPortalUrl(url);
 }
 
-function discoverOfficialTargets(web: WebpageExtract): {
-  officialPages: string[];
-  officialPdfs: string[];
-} {
-  const pages = new Set<string>();
-  const pdfs = new Set<string>();
-  const primaryNorm = normalizeLinkKey(web.finalUrl);
-
-  for (const rawPdf of web.pdfLinks || []) {
-    const clean = safeHttp(rawPdf);
-    if (!clean || isPromotionalOrSocialUrl(clean)) continue;
-    if (isOfficialOrRecognizedBoard(clean)) pdfs.add(clean);
-  }
-  for (const imp of web.importantLinks || []) {
-    const clean = safeHttp(imp.url);
-    if (!clean || isPromotionalOrSocialUrl(clean)) continue;
-    if (normalizeLinkKey(clean) === primaryNorm) continue;
-    if ((imp.isDirectPdf || /\.pdf($|\?)/i.test(clean)) && isOfficialOrRecognizedBoard(clean)) {
-      pdfs.add(clean);
-    } else if (isOfficialOrRecognizedBoard(clean) && !/\.(jpg|jpeg|png|webp|gif|svg|css|js|zip|rar)($|\?)/i.test(clean)) {
-      pages.add(clean);
-    }
-  }
-  // Prefer notification/guideline/advt/model-paper PDFs first
-  const sortedPdfs = Array.from(pdfs).sort((a, b) => {
-    const score = (u: string) =>
-      /(notif|advt|advertisement|guideline|brochure|prospectus|circular|notice|syllabus|model)/i.test(u) ? 2 : 0;
-    return score(b) - score(a);
-  });
-
-  return {
-    officialPages: Array.from(pages),
-    officialPdfs: sortedPdfs
-  };
-}
-
 function buildPreGenSectionPreview(
   combinedText: string,
   scanStatus: SourceScanReport['scanStatus'],
@@ -253,7 +220,7 @@ function buildPreGenSectionPreview(
     { key: 'verification_payment', labelHi: 'Verification & Payment / DBT', regex: /(verification|dbt|payment\s*status|pfms|institute\s*verify|district\s*nodal|सत्यापन|भुगतान)/i },
     { key: 'instructions', labelHi: 'Important Instructions (जरूरी निर्देश)', regex: /(instruction|important\s*note|guideline|disclaimer|महत्वपूर्ण\s*निर्देश|जरूरी\s*सूचना)/i },
     { key: 'tables', labelHi: 'Tables (तालिकाएँ)', regex: /\|[^|\n]+\|[^|\n]+\|/, extra: tablesCount > 0 },
-    { key: 'pdfs', labelHi: 'Official PDF / Notification', regex: /\.pdf\b/i, extra: pdfsReadCount > 0 }
+    { key: 'pdfs', labelHi: 'Official PDF / Notification Link (संरक्षित)', regex: /\.pdf\b/i, extra: pdfsReadCount > 0 }
   ];
 
   return specs.map((sp) => {
@@ -323,140 +290,50 @@ export async function scanUrlSourceBundle(params: {
   const inputUrl = parsedUrl.toString();
   const sourceChecks: ScannedSourceCheck[] = [];
   let primaryWeb: WebpageExtract | null = null;
-  let primaryPdf: PdfExtract | null = null;
+  const primaryPdf: PdfExtract | null = null;
   const pdfAttempts: Array<{ url: string; ok: boolean; error?: string; isLikelyScanned?: boolean }> = [];
+  const paginationExtraPages: WebpageExtract[] = [];
+  const linkedOfficialPages: WebpageExtract[] = [];
   const linkedPdfExtracts: PdfExtract[] = [];
 
-  // Step 1: Read primary URL (webpage OR direct PDF)
+  // STRICT SINGLE-WEBPAGE MODE: Reject direct PDF URLs instead of downloading/scanning PDFs.
   const looksLikePdf = /\.pdf($|\?)/i.test(inputUrl);
   if (looksLikePdf) {
-    primaryPdf = await fetchAndExtractPdf(inputUrl);
-    pdfAttempts.push({
-      url: primaryPdf.finalUrl || inputUrl,
-      ok: primaryPdf.ok,
-      error: primaryPdf.error,
-      isLikelyScanned: primaryPdf.isLikelyScanned
-    });
     sourceChecks.push({
-      url: primaryPdf.finalUrl || inputUrl,
+      url: inputUrl,
       kind: 'primary_input',
-      ok: primaryPdf.ok,
-      statusCode: primaryPdf.statusCode,
-      title: 'Direct PDF Notification',
-      isOfficialDomain: isOfficialGovDomain(primaryPdf.finalUrl || inputUrl),
-      isPriorityDomain: Boolean(matchesPriorityDomain(primaryPdf.finalUrl || inputUrl)),
-      error: primaryPdf.error,
-      extractedChars: primaryPdf.textContent.length
+      ok: false,
+      title: 'Direct PDF URL (Not Scanned)',
+      isOfficialDomain: isOfficialGovDomain(inputUrl),
+      isPriorityDomain: Boolean(matchesPriorityDomain(inputUrl)),
+      error: 'PDF फाइल स्कैन नहीं की जाती। कृपया उस वेबपेज का URL दें जिस पर पूरा लेख और PDF लिंक उपलब्ध है।',
+      extractedChars: 0
     });
   } else {
+    // Step 1: Fetch ONLY the supplied webpage URL (single cached fetch — zero external/PDF calls!)
     primaryWeb = await fetchOfficialWebpageCached(inputUrl);
+    const isDirectPdfResponse = !primaryWeb.ok && Boolean(primaryWeb.pdfLinks?.includes(primaryWeb.finalUrl));
     sourceChecks.push({
       url: primaryWeb.finalUrl || inputUrl,
       kind: 'primary_input',
       ok: primaryWeb.ok,
       statusCode: primaryWeb.statusCode,
-      title: primaryWeb.title,
+      title: primaryWeb.title || (isDirectPdfResponse ? 'Direct PDF URL (Not Scanned)' : ''),
       isOfficialDomain: isOfficialGovDomain(primaryWeb.finalUrl || inputUrl),
       isPriorityDomain: Boolean(matchesPriorityDomain(primaryWeb.finalUrl || inputUrl)),
-      error: primaryWeb.error,
+      error: isDirectPdfResponse
+        ? 'यह URL सीधे PDF फ़ाइल पर जाता है। PDF स्कैन करना बंद है — कृपया लेख वाला वेबपेज URL दर्ज करें।'
+        : primaryWeb.error,
       extractedChars: primaryWeb.textContent.length
     });
-    if (!primaryWeb.ok && primaryWeb.pdfLinks?.includes(primaryWeb.finalUrl)) {
-      primaryPdf = await fetchAndExtractPdf(primaryWeb.finalUrl);
-      primaryWeb = null;
-      pdfAttempts.push({
-        url: primaryPdf.finalUrl || inputUrl,
-        ok: primaryPdf.ok,
-        error: primaryPdf.error,
-        isLikelyScanned: primaryPdf.isLikelyScanned
-      });
-      sourceChecks.push({
-        url: primaryPdf.finalUrl || inputUrl,
-        kind: 'official_linked_pdf',
-        ok: primaryPdf.ok,
-        statusCode: primaryPdf.statusCode,
-        title: 'Direct PDF Document',
-        isOfficialDomain: isOfficialGovDomain(primaryPdf.finalUrl || inputUrl),
-        isPriorityDomain: Boolean(matchesPriorityDomain(primaryPdf.finalUrl || inputUrl)),
-        error: primaryPdf.error,
-        extractedChars: primaryPdf.textContent.length
-      });
-    }
   }
 
-  // Step 2: Follow pagination (up to 3), official linked pages (up to 2), and official PDFs (up to 2)
-  const paginationExtraPages: WebpageExtract[] = [];
-  const linkedOfficialPages: WebpageExtract[] = [];
+  // STRICT NO-EXTERNAL-SCAN RULE:
+  // Pagination links, linked official websites, application portals, and linked PDFs are
+  // NEVER fetched, downloaded, or scanned. All relevant links found on the supplied webpage
+  // remain preserved below as clickable unscanned reference links.
 
-  if (primaryWeb?.ok) {
-    const nextPages = (primaryWeb.paginationLinks || []).slice(0, 3);
-    if (nextPages.length > 0) {
-      const pagResults = await Promise.all(nextPages.map((u) => fetchOfficialWebpageCached(u)));
-      for (const pg of pagResults) {
-        sourceChecks.push({
-          url: pg.finalUrl,
-          kind: 'official_linked_page',
-          ok: pg.ok,
-          statusCode: pg.statusCode,
-          title: pg.title,
-          isOfficialDomain: isOfficialGovDomain(pg.finalUrl),
-          isPriorityDomain: Boolean(matchesPriorityDomain(pg.finalUrl)),
-          error: pg.error,
-          extractedChars: pg.textContent.length
-        });
-        if (pg.ok && pg.textContent.length >= 60) paginationExtraPages.push(pg);
-      }
-    }
-
-    const discovered = discoverOfficialTargets(primaryWeb);
-    const pageTargets = discovered.officialPages.slice(0, 2);
-    if (pageTargets.length > 0) {
-      const pageResults = await Promise.all(pageTargets.map((u) => fetchOfficialWebpageCached(u)));
-      for (const p of pageResults) {
-        sourceChecks.push({
-          url: p.finalUrl,
-          kind: 'official_linked_page',
-          ok: p.ok,
-          statusCode: p.statusCode,
-          title: p.title,
-          isOfficialDomain: isOfficialGovDomain(p.finalUrl),
-          isPriorityDomain: Boolean(matchesPriorityDomain(p.finalUrl)),
-          error: p.error,
-          extractedChars: p.textContent.length
-        });
-        if (p.ok && p.textContent.length >= 60) linkedOfficialPages.push(p);
-      }
-    }
-
-    // Attempt top official notification/guideline/syllabus/model-paper PDFs (up to 5 relevant PDFs)
-    const maxPdfReads = 5;
-    const pdfTargets = discovered.officialPdfs.slice(0, maxPdfReads);
-    for (const pdfUrl of pdfTargets) {
-      const pdfRes = await fetchAndExtractPdf(pdfUrl);
-      pdfAttempts.push({
-        url: pdfRes.finalUrl || pdfUrl,
-        ok: pdfRes.ok,
-        error: pdfRes.error,
-        isLikelyScanned: pdfRes.isLikelyScanned
-      });
-      sourceChecks.push({
-        url: pdfRes.finalUrl || pdfUrl,
-        kind: 'official_linked_pdf',
-        ok: pdfRes.ok,
-        statusCode: pdfRes.statusCode,
-        title: 'Official Notification PDF',
-        isOfficialDomain: isOfficialGovDomain(pdfRes.finalUrl || pdfUrl),
-        isPriorityDomain: Boolean(matchesPriorityDomain(pdfRes.finalUrl || pdfUrl)),
-        error: pdfRes.error,
-        extractedChars: pdfRes.textContent.length
-      });
-      if (pdfRes.ok && pdfRes.textContent.length >= 60) {
-        linkedPdfExtracts.push(pdfRes);
-      }
-    }
-  }
-
-  // Step 3: Scrub competitor branding & social links from ALL extracted sources
+  // Step 2: Scrub competitor branding & social links from the supplied webpage text
   const brandingReports: BrandingRemovalReport[] = [];
   let cleanedPrimaryText = '';
   if (primaryWeb?.ok) {
@@ -464,12 +341,7 @@ export async function scanUrlSourceBundle(params: {
     cleanedPrimaryText = scrub.cleanedText;
     brandingReports.push(scrub.report);
   }
-  let cleanedPrimaryPdfText = '';
-  if (primaryPdf?.ok) {
-    const scrub = scrubThirdPartyBranding(primaryPdf.textContent, primaryPdf.finalUrl || inputUrl);
-    cleanedPrimaryPdfText = scrub.cleanedText;
-    brandingReports.push(scrub.report);
-  }
+  const cleanedPrimaryPdfText = '';
 
   const chunkSources: Array<{
     url: string;
@@ -486,52 +358,14 @@ export async function scanUrlSourceBundle(params: {
       text: cleanedPrimaryText
     });
   }
-  if (cleanedPrimaryPdfText) {
-    chunkSources.push({
-      url: primaryPdf!.finalUrl || inputUrl,
-      kind: 'primary_pdf',
-      isOfficialSource: isOfficialGovDomain(primaryPdf!.finalUrl || inputUrl),
-      text: cleanedPrimaryPdfText
-    });
-  }
-  for (const pg of paginationExtraPages) {
-    const scrub = scrubThirdPartyBranding(pg.textContent, pg.finalUrl);
-    brandingReports.push(scrub.report);
-    chunkSources.push({
-      url: pg.finalUrl,
-      kind: 'pagination_page',
-      isOfficialSource: isOfficialGovDomain(pg.finalUrl),
-      text: scrub.cleanedText
-    });
-  }
-  for (const op of linkedOfficialPages) {
-    const scrub = scrubThirdPartyBranding(op.textContent, op.finalUrl);
-    brandingReports.push(scrub.report);
-    chunkSources.push({
-      url: op.finalUrl,
-      kind: 'official_linked_page',
-      isOfficialSource: true,
-      text: scrub.cleanedText
-    });
-  }
-  for (const pdf of linkedPdfExtracts) {
-    const scrub = scrubThirdPartyBranding(pdf.textContent, pdf.finalUrl);
-    brandingReports.push(scrub.report);
-    chunkSources.push({
-      url: pdf.finalUrl,
-      kind: 'official_linked_pdf',
-      isOfficialSource: isOfficialGovDomain(pdf.finalUrl),
-      text: scrub.cleanedText
-    });
-  }
 
   const brandingReport = mergeBrandingReports(brandingReports);
   const cleanedCombinedSourceText = chunkSources.map((s) => s.text).filter(Boolean).join('\n\n');
 
-  // Step 4: Overlapping chunking + deterministic Fact Ledger + Contradiction Detection
+  // Step 3: Overlapping chunking + deterministic Fact Ledger + Contradiction Detection
   const chunkBundle = extractSourceFactsAndConflicts(chunkSources);
 
-  // Step 5: Collect clean non-social important links
+  // Step 4: Collect & preserve ALL important links from the supplied webpage WITHOUT opening them
   const allRealImportantLinks: ExtractedImportantLink[] = [];
   const seenUrls = new Set<string>();
   const addLink = (item: ExtractedImportantLink) => {
@@ -547,32 +381,30 @@ export async function scanUrlSourceBundle(params: {
       isDirectPdf: item.isDirectPdf || /\.pdf($|\?)/i.test(clean) || undefined
     });
   };
-  if (primaryPdf?.ok) {
+  for (const imp of primaryWeb?.importantLinks || []) addLink(imp);
+  for (const pdfUrl of primaryWeb?.pdfLinks || []) {
     addLink({
-      label: 'Direct Notification / Document PDF',
-      url: primaryPdf.finalUrl || inputUrl,
+      label: 'Official Notification / Document PDF',
+      url: pdfUrl,
       type: 'pdf',
       isDirectPdf: true
     });
   }
-  for (const imp of primaryWeb?.importantLinks || []) addLink(imp);
-  for (const pdf of linkedPdfExtracts) {
-    addLink({ label: 'Official Notification PDF', url: pdf.finalUrl, type: 'pdf', isDirectPdf: true });
-  }
-  for (const pg of [...paginationExtraPages, ...linkedOfficialPages]) {
-    for (const imp of (pg.importantLinks || []).slice(0, 10)) addLink(imp);
-  }
 
-  // Step 6: Build honest SourceScanReport
+  const contentHash =
+    primaryWeb?.contentHash ||
+    computeWebpageContentHash(primaryWeb?.title || '', cleanedCombinedSourceText, allRealImportantLinks);
+
+  // Step 5: Build honest SourceScanReport (single-webpage mode; zero external/PDF attempts)
   const sourceScanReport = buildSourceScanReport({
     sourceUrl: inputUrl,
     primaryWeb,
-    primaryPdf,
-    extraPages: paginationExtraPages,
-    pdfAttempts
+    primaryPdf: null,
+    extraPages: [],
+    pdfAttempts: []
   });
 
-  const resolvedPrimaryUrl = primaryWeb?.finalUrl || primaryPdf?.finalUrl || inputUrl;
+  const resolvedPrimaryUrl = primaryWeb?.finalUrl || inputUrl;
   const officialDomainConfirmed =
     isOfficialOrRecognizedBoard(resolvedPrimaryUrl) ||
     sourceChecks.some((c) => c.ok && (c.isOfficialDomain || isRecognizedOfficialPortalUrl(c.url)));
@@ -581,7 +413,7 @@ export async function scanUrlSourceBundle(params: {
     cleanedCombinedSourceText,
     sourceScanReport.scanStatus,
     sourceScanReport.tablesCount,
-    sourceScanReport.linkedPdfsRead ?? linkedPdfExtracts.length
+    sourceScanReport.pdfsFoundCount
   );
 
   // Build 3-State Verified Fact Ledger & initial Research Brief right at Scan time
@@ -590,7 +422,7 @@ export async function scanUrlSourceBundle(params: {
     conflicts: chunkBundle.conflicts
   });
   const researchBrief = buildResearchBrief({
-    topicTitle: primaryWeb?.title || (primaryPdf ? 'Direct PDF Notification' : inputUrl),
+    topicTitle: primaryWeb?.title || inputUrl,
     combinedSourceText: cleanedCombinedSourceText,
     verifiedFacts: verifiedFactLedger,
     conflicts: chunkBundle.conflicts,
@@ -604,7 +436,7 @@ export async function scanUrlSourceBundle(params: {
       scanId,
       inputUrl,
       finalUrl: resolvedPrimaryUrl,
-      pageTitle: primaryWeb?.title || (primaryPdf ? 'Direct PDF Notification' : ''),
+      pageTitle: primaryWeb?.title || '',
       officialDomainConfirmed,
       scanReport: sourceScanReport,
       sourceChecks,
@@ -618,11 +450,14 @@ export async function scanUrlSourceBundle(params: {
       totalCleanedChars: chunkBundle.totalChars,
       relevantLinksCount: allRealImportantLinks.length,
       pdfsFoundCount: sourceScanReport.pdfsFoundCount,
-      pdfsReadCount: sourceScanReport.linkedPdfsRead ?? linkedPdfExtracts.length
+      pdfsReadCount: 0,
+      contentHash,
+      singlePageMode: true
     },
     inputUrl,
     resolvedPrimaryUrl,
     officialDomainConfirmed,
+    contentHash,
     primaryWeb,
     primaryPdf,
     paginationExtraPages,
@@ -644,6 +479,8 @@ export async function scanUrlSourceBundle(params: {
     chunks: chunkBundle.chunks
   };
 
-  saveScanSession(bundle);
+  if (primaryWeb?.ok) {
+    saveScanSession(bundle);
+  }
   return bundle;
 }

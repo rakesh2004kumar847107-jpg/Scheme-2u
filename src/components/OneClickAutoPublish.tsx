@@ -74,7 +74,11 @@ import { PreGenScanPreviewCard } from './PreGenScanPreviewCard';
 import { FinalQualityAuditCard } from './FinalQualityAuditCard';
 import { ResearchEditorReportCard } from './ResearchEditorReportCard';
 import { Scheme2uPresenterBanner } from './Scheme2uArticleTemplate';
-import { validateArticleBeforePublish } from '../utils/articleValidation';
+import {
+  buildValidationInputFromArticle,
+  validateArticleBeforePublish
+} from '../utils/articleValidation';
+import { computeArticleContentVersion } from '../utils/bannerConsistency';
 import { proofreadArticleFields } from '../utils/hindiProofreader';
 import { doesBannerMatchTopic, isPresenterAssetUrl } from '../utils/localAssets';
 import { checkAiEngineHealth, type AiEngineHealth } from '../services/aiCmsService';
@@ -181,6 +185,8 @@ export const OneClickAutoPublish: React.FC<OneClickAutoPublishProps> = ({
   const [bannerHeadlineEdit, setBannerHeadlineEdit] = useState('');
   const [bannerSublineEdit, setBannerSublineEdit] = useState('');
   const [bannerBadgeEdit, setBannerBadgeEdit] = useState('');
+  // Version binding prevents stale cached banners from attaching to a renamed or different post
+  const [bannerMeta, setBannerMeta] = useState<{ articleId: string; contentVersion: string } | null>(null);
 
   // Cost & inline review controls
   const [forceRefresh, setForceRefresh] = useState(false);
@@ -253,6 +259,10 @@ export const OneClickAutoPublish: React.FC<OneClickAutoPublishProps> = ({
     setIsSavingLinks(false);
     setShowLinksEditorInPreview(true);
     setScanSummary(null);
+    setBannerHeadlineEdit('');
+    setBannerSublineEdit('');
+    setBannerBadgeEdit('');
+    setBannerMeta(null);
   };
 
   const handleScanUrlOnly = async () => {
@@ -269,7 +279,7 @@ export const OneClickAutoPublish: React.FC<OneClickAutoPublishProps> = ({
       const summary = await requestUrlSourceScan(trimmedUrl);
       setScanSummary(summary);
       setStatusNotice(
-        `URL स्कैन पूरा (${summary.scanReport.coveragePercent ?? 0}%) — ${summary.chunksProcessed} Chunks, ${summary.pdfsReadCount}/${summary.pdfsFoundCount} PDF पढ़े गए। अब जाँचकर "Generate Scheme 2U Post" दबाएँ।`
+        `URL स्कैन पूरा (${summary.scanReport.coveragePercent ?? 0}%) — ${summary.chunksProcessed} Chunks, ${summary.pdfsFoundCount} PDF लिंक सुरक्षित (स्कैन नहीं किए गए)। अब जाँचकर "Generate Scheme 2U Post" दबाएँ।`
       );
     } catch (err) {
       setErrorMsg(
@@ -407,6 +417,15 @@ export const OneClickAutoPublish: React.FC<OneClickAutoPublishProps> = ({
         photoUrl: ORIGINAL_PRESENTER_PHOTO_URL
       });
       setBannerOut(banner);
+      setBannerMeta({
+        articleId: newId,
+        contentVersion: computeArticleContentVersion({
+          titleHi: generated.titleHi,
+          titleEn: generated.titleEn,
+          slug: generated.slug,
+          category: generated.category
+        })
+      });
       setStepState(
         'banner',
         'done',
@@ -520,6 +539,15 @@ export const OneClickAutoPublish: React.FC<OneClickAutoPublishProps> = ({
         bannerBadgeHi: bannerBadgeEdit.trim() || article.bannerBadgeHi
       };
       setArticle(updatedArticle);
+      setBannerMeta({
+        articleId,
+        contentVersion: computeArticleContentVersion({
+          titleHi: updatedArticle.titleHi,
+          titleEn: updatedArticle.titleEn,
+          slug: updatedArticle.slug,
+          category: updatedArticle.category
+        })
+      });
       setStatusNotice('नया 1280×720 प्रस्तुतकर्ता बैनर प्रीव्यू तैयार है। आप इसे डाउनलोड कर सकते हैं या नीचे HTTPS/Local Asset चुन सकते हैं।');
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'बैनर री-जनरेट नहीं हो सका।');
@@ -631,49 +659,71 @@ export const OneClickAutoPublish: React.FC<OneClickAutoPublishProps> = ({
       bannerSublineHi: bannerSublineEdit.trim() || article.bannerSublineHi,
       bannerBadgeHi: bannerBadgeEdit.trim() || article.bannerBadgeHi
     });
-    const workingArticle: AutoPublishGeneratedArticle = workingCleanedPack.cleaned;
+    let workingArticle: AutoPublishGeneratedArticle = workingCleanedPack.cleaned;
+    let activeBannerMeta = bannerMeta;
 
-    const prePublishCheck = validateArticleBeforePublish({
-      titleHi: workingArticle.titleHi,
-      titleEn: workingArticle.titleEn,
-      slug: workingArticle.slug,
-      category: workingArticle.category,
-      bannerUrl: uploadedBanner.featuredImageUrl,
-      bannerHeadlineHi: workingArticle.bannerHeadlineHi,
-      bannerWidth: uploadedBanner.bannerWidth,
-      bannerHeight: uploadedBanner.bannerHeight,
-      presenterPhotoUrl: ORIGINAL_PRESENTER_PHOTO_URL,
-      shortSummaryHi: workingArticle.shortSummaryHi,
-      fullContentHi: workingArticle.fullContentHi,
-      organizationHi: workingArticle.organizationHi,
-      totalVacancies: workingArticle.totalVacancies,
-      applicationStartDate: workingArticle.applicationStartDate,
-      applicationLastDate: workingArticle.applicationLastDate,
-      applicationFee: workingArticle.applicationFee,
-      ageLimit: workingArticle.ageLimit,
-      salaryPayScale: workingArticle.salaryPayScale,
-      officialSourceUrl: workingArticle.officialSourceUrl,
-      officialWebsiteUrl: workingArticle.officialWebsiteUrl,
-      officialApplicationUrl: workingArticle.officialApplicationUrl,
-      officialPdfUrl: workingArticle.officialPdfUrl,
-      faqs: workingArticle.faqs,
-      usesSharedTemplate: true,
-      sourceScanStatus: workingArticle.sourceScanReport?.scanStatus,
-      applicationFeeStatus: workingArticle.applicationFeeStatus,
-      missingCoverageLabels: (workingArticle.sourceCoverageCheck || [])
-        .filter((c) => c.status === 'Missing' && c.isBlocking)
-        .map((c) => c.labelHi),
-      nonBlockingMissingLabels: (workingArticle.sourceCoverageCheck || [])
-        .filter((c) => c.status === 'Missing' && !c.isBlocking)
-        .map((c) => c.labelHi),
-      hindiFlaggedCount: workingArticle.hindiProofreadReport?.flaggedIssues.length,
-      hindiFactsPreserved: workingArticle.hindiProofreadReport?.factsPreserved
-    });
+    let prePublishCheck = validateArticleBeforePublish(
+      buildValidationInputFromArticle({
+        articleId,
+        bannerMeta: activeBannerMeta,
+        bannerUrl: uploadedBanner.featuredImageUrl,
+        bannerHeadlineHi: workingArticle.bannerHeadlineHi,
+        bannerWidth: uploadedBanner.bannerWidth,
+        bannerHeight: uploadedBanner.bannerHeight,
+        presenterPhotoUrl: ORIGINAL_PRESENTER_PHOTO_URL,
+        article: workingArticle
+      })
+    );
+
+    // Safe automatic banner headline correction: preserve photo, background, badge, subline & design;
+    // update ONLY the headline text strictly from the current Article Title and re-validate.
+    let bannerAutoFixed = false;
+    if (prePublishCheck.bannerConsistency.shouldAutoCorrect) {
+      const correctedHeadline = prePublishCheck.bannerConsistency.suggestedHeadlineHi;
+      try {
+        const refreshedBanner = await compositeScheme2uBanner({
+          headlineHi: correctedHeadline,
+          sublineHi: workingArticle.bannerSublineHi,
+          badgeHi: workingArticle.bannerBadgeHi,
+          category: workingArticle.category,
+          format: 'image/jpeg',
+          quality: 0.91,
+          photoUrl: ORIGINAL_PRESENTER_PHOTO_URL
+        });
+        setBannerOut(refreshedBanner);
+      } catch {
+        // Composite preview refresh failure should not block headline text sync & validation
+      }
+      const nextMeta = {
+        articleId,
+        contentVersion: prePublishCheck.contentVersion
+      };
+      activeBannerMeta = nextMeta;
+      workingArticle = { ...workingArticle, bannerHeadlineHi: correctedHeadline };
+      setBannerHeadlineEdit(correctedHeadline);
+      setBannerMeta(nextMeta);
+      setArticle((prev) => (prev ? { ...prev, bannerHeadlineHi: correctedHeadline } : prev));
+      bannerAutoFixed = true;
+
+      // Mandatory re-validation after auto-correction
+      prePublishCheck = validateArticleBeforePublish(
+        buildValidationInputFromArticle({
+          articleId,
+          bannerMeta: activeBannerMeta,
+          bannerUrl: uploadedBanner.featuredImageUrl,
+          bannerHeadlineHi: workingArticle.bannerHeadlineHi,
+          bannerWidth: uploadedBanner.bannerWidth,
+          bannerHeight: uploadedBanner.bannerHeight,
+          presenterPhotoUrl: ORIGINAL_PRESENTER_PHOTO_URL,
+          article: workingArticle
+        })
+      );
+    }
 
     if (!prePublishCheck.canPublish) {
       setErrorMsg(
-        `पब्लिश रोका गया — कृपया ये जाँच सुधारें: ${prePublishCheck.errors
-          .map((e) => e.detailHi)
+        `पब्लिश रोका गया — कृपया ये समस्या सुधारें: ${prePublishCheck.criticalErrors
+          .map((e) => `${e.detailHi}${e.fixHintHi ? ` (उपाय: ${e.fixHintHi})` : ''}`)
           .join(' | ')}`
       );
       return;
@@ -681,8 +731,8 @@ export const OneClickAutoPublish: React.FC<OneClickAutoPublishProps> = ({
 
     setIsPublishing(true);
     try {
-      // Ensure draft exists before running atomic publish transaction
-      if (!draftSaved) {
+      // Ensure draft exists (and persists auto-corrected headline) before atomic publish transaction
+      if (!draftSaved || bannerAutoFixed) {
         await saveAutoGeneratedDraft({
           articleId,
           article: workingArticle,
@@ -699,10 +749,13 @@ export const OneClickAutoPublish: React.FC<OneClickAutoPublishProps> = ({
         linkEntries
       });
       setPublishResult(result);
+      const autoNote = bannerAutoFixed
+        ? ` (बैनर हेडलाइन स्वतः "${workingArticle.bannerHeadlineHi}" से सिंक की गई — फोटो व डिज़ाइन सुरक्षित।)`
+        : '';
       setStatusNotice(
         result.liveVerified
-          ? `लेख सफलतापूर्वक प्रकाशित और लाइव सत्यापित हो गया! (HTTP ${result.publicHttpStatus})`
-          : `लेख Firestore में प्रकाशित हो गया है। लाइव URL जाँच स्टेटस: HTTP ${result.publicHttpStatus || 'pending'}`
+          ? `लेख सफलतापूर्वक प्रकाशित और लाइव सत्यापित हो गया! (HTTP ${result.publicHttpStatus})${autoNote}`
+          : `लेख Firestore में प्रकाशित हो गया है। लाइव URL जाँच स्टेटस: HTTP ${result.publicHttpStatus || 'pending'}${autoNote}`
       );
       await onPostSavedOrPublished();
     } catch (err) {
@@ -1690,45 +1743,19 @@ export const OneClickAutoPublish: React.FC<OneClickAutoPublishProps> = ({
             {previewTab === 'article' && (() => {
               const scanReport = article.sourceScanReport;
               const coverageItems = article.sourceCoverageCheck || [];
-              const missingCoverageLabels = coverageItems
-                .filter((c) => c.status === 'Missing' && c.isBlocking)
-                .map((c) => c.labelHi);
-              const nonBlockingMissingLabels = coverageItems
-                .filter((c) => c.status === 'Missing' && !c.isBlocking)
-                .map((c) => c.labelHi);
 
-              const validation = validateArticleBeforePublish({
-                titleHi: article.titleHi,
-                titleEn: article.titleEn,
-                slug: article.slug,
-                category: article.category,
-                bannerUrl: uploadedBanner?.featuredImageUrl || ORIGINAL_PRESENTER_PHOTO_URL,
-                bannerHeadlineHi: bannerHeadlineEdit.trim() || article.bannerHeadlineHi,
-                bannerWidth: uploadedBanner?.bannerWidth || 1280,
-                bannerHeight: uploadedBanner?.bannerHeight || 720,
-                presenterPhotoUrl: ORIGINAL_PRESENTER_PHOTO_URL,
-                shortSummaryHi: article.shortSummaryHi,
-                fullContentHi: article.fullContentHi,
-                organizationHi: article.organizationHi,
-                totalVacancies: article.totalVacancies,
-                applicationStartDate: article.applicationStartDate,
-                applicationLastDate: article.applicationLastDate,
-                applicationFee: article.applicationFee,
-                ageLimit: article.ageLimit,
-                salaryPayScale: article.salaryPayScale,
-                officialSourceUrl: article.officialSourceUrl,
-                officialWebsiteUrl: article.officialWebsiteUrl,
-                officialApplicationUrl: article.officialApplicationUrl,
-                officialPdfUrl: article.officialPdfUrl,
-                faqs: article.faqs,
-                usesSharedTemplate: true,
-                sourceScanStatus: scanReport?.scanStatus,
-                applicationFeeStatus: article.applicationFeeStatus,
-                missingCoverageLabels,
-                nonBlockingMissingLabels,
-                hindiFlaggedCount: article.hindiProofreadReport?.flaggedIssues.length,
-                hindiFactsPreserved: article.hindiProofreadReport?.factsPreserved
-              });
+              const validation = validateArticleBeforePublish(
+                buildValidationInputFromArticle({
+                  articleId,
+                  bannerMeta,
+                  bannerUrl: uploadedBanner?.featuredImageUrl || ORIGINAL_PRESENTER_PHOTO_URL,
+                  bannerHeadlineHi: bannerHeadlineEdit.trim() || article.bannerHeadlineHi,
+                  bannerWidth: uploadedBanner?.bannerWidth || 1280,
+                  bannerHeight: uploadedBanner?.bannerHeight || 720,
+                  presenterPhotoUrl: ORIGINAL_PRESENTER_PHOTO_URL,
+                  article
+                })
+              );
 
               const hasCustomNonPresenterBanner =
                 Boolean(uploadedBanner?.featuredImageUrl) &&
@@ -2071,9 +2098,24 @@ export const OneClickAutoPublish: React.FC<OneClickAutoPublishProps> = ({
                       <ShieldCheck className="w-4 h-4 shrink-0" />
                       <span>
                         प्री-पब्लिश गुणवत्ता एवं बैनर जाँच ({validation.score}%) —{' '}
-                        {validation.canPublish ? 'पब्लिश के लिए तैयार' : `${validation.errors.length} समस्या सुधारें`}
+                        {validation.canPublish
+                          ? validation.reviewWarnings.length > 0
+                            ? `पब्लिश के लिए तैयार (${validation.reviewWarnings.length} समीक्षा सूचना)`
+                            : 'पब्लिश के लिए तैयार'
+                          : `${validation.criticalErrors.length} गंभीर समस्या सुधारें`}
                       </span>
                     </p>
+                    <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-bold">
+                      <span className="px-1.5 py-0.5 rounded bg-red-100 text-red-900 border border-red-200">
+                        Critical: {validation.criticalErrors.length}
+                      </span>
+                      <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-200">
+                        Review: {validation.reviewWarnings.length}
+                      </span>
+                      <span className="px-1.5 py-0.5 rounded bg-sky-100 text-sky-900 border border-sky-200">
+                        Info: {validation.infoMessages.length}
+                      </span>
+                    </div>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                     {validation.checks.map((chk) => (
@@ -2082,15 +2124,24 @@ export const OneClickAutoPublish: React.FC<OneClickAutoPublishProps> = ({
                         className={`px-2.5 py-1.5 rounded-lg border flex items-start gap-1.5 ${
                           chk.passed
                             ? 'bg-white/80 border-emerald-200 text-emerald-900'
-                            : chk.severity === 'error'
+                            : chk.tier === 'critical'
                             ? 'bg-red-100/70 border-red-300 text-red-950'
-                            : 'bg-amber-50 border-amber-200 text-amber-950'
+                            : chk.tier === 'warning'
+                            ? 'bg-amber-50 border-amber-200 text-amber-950'
+                            : 'bg-sky-50 border-sky-200 text-sky-950'
                         }`}
                       >
-                        <span className="shrink-0 font-bold">{chk.passed ? '✓' : chk.severity === 'error' ? '✕' : '!'}</span>
+                        <span className="shrink-0 font-bold">
+                          {chk.passed ? '✓' : chk.tier === 'critical' ? '✕' : chk.tier === 'warning' ? '!' : 'i'}
+                        </span>
                         <div className="min-w-0">
                           <span className="font-bold block">{chk.labelHi}</span>
-                          {!chk.passed && <span className="text-[11px] block opacity-90">{chk.detailHi}</span>}
+                          {!chk.passed && (
+                            <span className="text-[11px] block opacity-90">
+                              {chk.detailHi}
+                              {chk.fixHintHi ? ` — ${chk.fixHintHi}` : ''}
+                            </span>
+                          )}
                         </div>
                       </div>
                     ))}

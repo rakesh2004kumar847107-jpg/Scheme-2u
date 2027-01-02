@@ -102,14 +102,18 @@ export const PostDetailPage: React.FC<PostDetailPageProps> = ({ slug }) => {
     if (fromCache) {
       setPost(fromCache);
       setLoading(false);
-      return;
+    } else {
+      setLoading(true);
     }
 
-    setLoading(true);
     fetchPublishedPostBySlug(slug)
       .then((fetched) => {
         if (!active) return;
-        setPost(fetched);
+        if (fetched) {
+          setPost(fetched);
+        } else if (!fromCache) {
+          setPost(null);
+        }
       })
       .finally(() => {
         if (active) setLoading(false);

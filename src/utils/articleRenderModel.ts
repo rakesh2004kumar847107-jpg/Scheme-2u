@@ -162,9 +162,29 @@ export function buildArticleRenderModel(
 
   // Sanitize markdown BEFORE deduplication so glued headings/tables behave identically
   // in Admin Preview (pre-save) and Published Post (post-save).
+  // Also guard against legacy/auto-generated posts where fullContentEn was saved as a
+  // copy of shortSummaryEn (which deduplication would otherwise wipe completely in English mode).
+  const hiBody = (input.fullContentHi || '').trim();
+  const enBody = (input.fullContentEn || '').trim();
+  const hiSummary = (input.shortSummaryHi || '').trim();
+  const enSummary = (input.shortSummaryEn || '').trim();
+  const normCmp = (s: string) => s.replace(/\s+/g, ' ').trim().toLowerCase();
+  const isEnBodyStub =
+    !enBody ||
+    (Boolean(enSummary) && normCmp(enBody) === normCmp(enSummary)) ||
+    (hiBody.length >= 250 && enBody.length < 400 && hiBody.length > enBody.length * 2);
+  const isHiBodyStub =
+    !hiBody ||
+    (Boolean(hiSummary) && normCmp(hiBody) === normCmp(hiSummary)) ||
+    (enBody.length >= 250 && hiBody.length < 400 && enBody.length > hiBody.length * 2);
+
   const rawBodyInput = isHindi
-    ? input.fullContentHi || input.fullContentEn
-    : input.fullContentEn || input.fullContentHi;
+    ? isHiBodyStub && enBody
+      ? enBody
+      : hiBody || enBody
+    : isEnBodyStub && hiBody
+    ? hiBody
+    : enBody || hiBody;
   const sanitizedBodyInput = sanitizeArticleMarkdown(rawBodyInput).cleaned;
   const rawBodyContent = cleanPublicText(sanitizedBodyInput, { fieldKind: 'body' }).cleaned;
 

@@ -32,6 +32,10 @@ import {
   isLocalAssetPath
 } from '../utils/localAssets';
 import type { BannerCompositeOutput } from '../utils/bannerCompositor';
+import {
+  buildValidationInputFromArticle,
+  validateArticleBeforePublish
+} from '../utils/articleValidation';
 
 export interface AutoSourceFetchRecord {
   url: string;
@@ -289,10 +293,14 @@ export interface AutoFactCoverageEntry {
   value: string;
   sourceUrl: string;
   isOfficialSource: boolean;
-  status: 'included' | 'partial' | 'missing' | 'conflict' | 'not_applicable' | 'unverified';
+  status: 'included' | 'partial' | 'missing' | 'ambiguous' | 'conflict' | 'not_applicable' | 'unverified';
   noteHi: string;
   snippet?: string;
   sectionHintHi?: string;
+  sourceHeading?: string;
+  tableRow?: string;
+  articleSectionRefHi?: string;
+  classificationStatus?: 'classified' | 'ambiguous';
 }
 
 export interface AutoArticleCoverageReport {
@@ -300,6 +308,7 @@ export interface AutoArticleCoverageReport {
   includedFacts: number;
   partiallyIncludedFacts: number;
   missingFacts: number;
+  ambiguousFacts?: number;
   conflictFacts?: number;
   notApplicableFacts?: number;
   unverifiedFacts: number;
@@ -363,6 +372,7 @@ export interface AutoFourStagePipelineStatus {
     includedFacts: number;
     partiallyIncludedFacts: number;
     missingFacts: number;
+    ambiguousFacts?: number;
     conflictFacts?: number;
     notApplicableFacts?: number;
     unverifiedFacts: number;
@@ -377,6 +387,8 @@ export interface AutoFourStagePipelineStatus {
     duplicateLinesRemoved: number;
     linksCount: number;
     unsyncedArticleUrlsCount: number;
+    publishEligible?: boolean;
+    publishBlockReasonsHi?: string[];
   };
 }
 
@@ -388,6 +400,10 @@ export interface AutoSourceFactRecord {
   sourceKind: string;
   isOfficialSource: boolean;
   snippet: string;
+  sourceHeading?: string;
+  tableRow?: string;
+  factType?: string;
+  classificationStatus?: 'classified' | 'ambiguous';
 }
 
 export interface AutoSourceConflictRecord {
@@ -1021,6 +1037,27 @@ export async function publishAutoDraftNow(params: {
     throw new Error('मान्य बैनर Image URL उपलब्ध नहीं है। कृपया HTTPS URL या Local Asset चुनें।');
   }
 
+  // Centralized validation guard (prevents stale/wrong-topic banner or critical errors from bypassing UI)
+  const serverSafeCheck = validateArticleBeforePublish(
+    buildValidationInputFromArticle({
+      articleId,
+      bannerUrl: uploadedBanner.featuredImageUrl,
+      bannerHeadlineHi: article.bannerHeadlineHi,
+      bannerWidth: uploadedBanner.bannerWidth,
+      bannerHeight: uploadedBanner.bannerHeight,
+      presenterPhotoUrl: ORIGINAL_PRESENTER_ASSET_PATH,
+      article
+    })
+  );
+  if (!serverSafeCheck.canPublish) {
+    const first = serverSafeCheck.criticalErrors[0];
+    throw new Error(
+      `पब्लिश रोका गया (${first?.fieldName || 'validation'}): ${serverSafeCheck.criticalErrors
+        .map((e) => e.detailHi)
+        .join(' | ')}`
+    );
+  }
+
   // 2. Re-verify banner image accessibility
   const imgCheck = await verifyImageUrlAccessible(uploadedBanner.featuredImageUrl);
   if (!imgCheck.accessible) {
@@ -1233,6 +1270,54 @@ export async function publishExistingLibraryPost(post: CmsPost): Promise<{
     );
   }
 
+  const libCheck = validateArticleBeforePublish(
+    buildValidationInputFromArticle({
+      articleId: post.id,
+      bannerUrl: post.featuredImageUrl || ORIGINAL_PRESENTER_ASSET_PATH,
+      bannerHeadlineHi: post.bannerHeadlineHi,
+      bannerWidth: post.bannerWidth,
+      bannerHeight: post.bannerHeight,
+      presenterPhotoUrl: ORIGINAL_PRESENTER_ASSET_PATH,
+      article: {
+        titleHi: post.titleHi,
+        titleEn: post.titleEn,
+        slug: post.slug,
+        category: post.category,
+        bannerHeadlineHi: post.bannerHeadlineHi,
+        shortSummaryHi: post.shortSummaryHi,
+        fullContentHi: body,
+        organizationHi: post.organizationHi,
+        totalVacancies: post.totalVacancies,
+        applicationStartDate: post.applicationStartDate,
+        applicationLastDate: post.applicationLastDate,
+        applicationFee: post.applicationFee,
+        ageLimit: post.ageLimit,
+        salaryPayScale: post.salaryPayScale,
+        officialSourceUrl: candidateOfficialUrl,
+        officialWebsiteUrl: post.officialWebsiteUrl,
+        officialApplicationUrl: post.officialApplicationUrl,
+        officialPdfUrl: post.officialPdfUrl,
+        faqs: post.faqs
+      }
+    })
+  );
+  if (!libCheck.canPublish) {
+    // Allow library publish to auto-sync stale banner headline safely if that is the only issue
+    const nonBannerCritical = libCheck.criticalErrors.filter(
+      (e) => e.id !== 'banner_text_matches_title'
+    );
+    if (nonBannerCritical.length > 0) {
+      throw new Error(
+        `पब्लिश रोका गया — कृपया Edit खोलकर ये समस्या सुधारें: ${nonBannerCritical
+          .map((e) => e.detailHi)
+          .join(' | ')}`
+      );
+    }
+  }
+  const safeLibraryBannerHeadline = libCheck.autoCorrectedBannerHeadline
+    ? libCheck.autoCorrectedBannerHeadline
+    : (post.bannerHeadlineHi || '').trim();
+
   const cleanSlug = slugify(post.slug || title);
   const publishedIso = new Date().toISOString();
   const todayStr = publishedIso.split('T')[0];
@@ -1250,6 +1335,7 @@ export async function publishExistingLibraryPost(post: CmsPost): Promise<{
 
     tx.update(postRef, {
       officialSourceUrl: candidateOfficialUrl.trim(),
+      bannerHeadlineHi: safeLibraryBannerHeadline.slice(0, 200),
       publicationStatus: 'published',
       verificationStatus: 'verified',
       lastVerifiedDate: todayStr,

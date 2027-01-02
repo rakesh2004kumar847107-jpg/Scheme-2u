@@ -57,8 +57,8 @@ export const PreGenScanPreviewCard: React.FC<PreGenScanPreviewCardProps> = ({
           )}
           <p className="text-[11px] text-slate-600 break-all">
             Chunks: <strong>{scan.chunksProcessed}</strong> · Cleaned Text:{' '}
-            <strong>{scan.totalCleanedChars.toLocaleString('en-IN')}</strong> chars · PDFs Read:{' '}
-            <strong>{scan.pdfsReadCount}</strong>/{scan.pdfsFoundCount} · Clean Links:{' '}
+            <strong>{scan.totalCleanedChars.toLocaleString('en-IN')}</strong> chars · PDF Links Saved:{' '}
+            <strong>{scan.pdfsFoundCount}</strong> (not scanned) · Clean Links:{' '}
             <strong>{scan.relevantLinksCount}</strong>
           </p>
         </div>

@@ -390,11 +390,12 @@ export const UrlScanCoverageCard: React.FC<UrlScanCoverageCardProps> = ({
                     ? 'bg-amber-100 text-amber-900'
                     : 'bg-red-100 text-red-900'
                 }`}>
-                  {fourStageStatus.finalQualityStatus.status === 'READY_FOR_REVIEW'
+                  {fourStageStatus.finalQualityStatus.status === 'READY_FOR_REVIEW' &&
+                  fourStageStatus.finalQualityStatus.publishEligible !== false
                     ? 'READY'
                     : fourStageStatus.finalQualityStatus.status === 'NEEDS_REVIEW'
                     ? 'REVIEW'
-                    : 'FIX'}
+                    : 'NOT READY'}
                 </span>
               </div>
               <p className="font-extrabold text-slate-900 text-xs">
@@ -659,15 +660,24 @@ export const UrlScanCoverageCard: React.FC<UrlScanCoverageCardProps> = ({
             {showFactLedger ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
             {showFactLedger
               ? 'Fact-by-Fact सत्यापन सूची छिपाएँ'
-              : `Fact-by-Fact सत्यापन देखें (शामिल: ${articleCoverageReport.includedFacts}/${articleCoverageReport.totalFacts}, आंशिक: ${articleCoverageReport.partiallyIncludedFacts}, छूटे: ${articleCoverageReport.missingFacts}${articleCoverageReport.conflictFacts ? `, विरोधाभास: ${articleCoverageReport.conflictFacts}` : ''}${articleCoverageReport.notApplicableFacts ? `, लागू नहीं: ${articleCoverageReport.notApplicableFacts}` : ''})`}
+              : `Fact-by-Fact सत्यापन देखें (शामिल: ${articleCoverageReport.includedFacts}/${articleCoverageReport.totalFacts}, आंशिक: ${articleCoverageReport.partiallyIncludedFacts}, छूटे: ${articleCoverageReport.missingFacts}${articleCoverageReport.ambiguousFacts ? `, संदिग्ध: ${articleCoverageReport.ambiguousFacts}` : ''}${articleCoverageReport.conflictFacts ? `, विरोधाभास: ${articleCoverageReport.conflictFacts}` : ''}${articleCoverageReport.notApplicableFacts ? `, लागू नहीं: ${articleCoverageReport.notApplicableFacts}` : ''})`}
           </button>
           {showFactLedger && (
             <div className="rounded-lg border border-slate-200 bg-white divide-y divide-slate-100 max-h-64 overflow-y-auto">
               {articleCoverageReport.entries.map((fe, idx) => (
                 <div key={idx} className="p-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                  <div className="min-w-0 flex-1">
-                    <span className="font-bold text-slate-900">{fe.labelHi}:</span>{' '}
-                    <span className="text-slate-700 break-words">{fe.value}</span>
+                  <div className="min-w-0 flex-1 space-y-0.5">
+                    <div>
+                      <span className="font-bold text-slate-900">{fe.labelHi}:</span>{' '}
+                      <span className="text-slate-700 break-words">{fe.value}</span>
+                    </div>
+                    {(fe.sourceHeading || fe.articleSectionRefHi) && (
+                      <p className="text-[10px] text-slate-500 break-words">
+                        {fe.sourceHeading ? `Source: ${fe.sourceHeading}` : ''}
+                        {fe.sourceHeading && fe.articleSectionRefHi ? ' · ' : ''}
+                        {fe.articleSectionRefHi ? `Article: ${fe.articleSectionRefHi}` : ''}
+                      </p>
+                    )}
                   </div>
                   <span
                     className={`px-1.5 py-0.5 rounded text-[10px] font-extrabold whitespace-nowrap border ${
@@ -675,6 +685,8 @@ export const UrlScanCoverageCard: React.FC<UrlScanCoverageCardProps> = ({
                         ? 'bg-emerald-100 text-emerald-900 border-emerald-300'
                         : fe.status === 'partial'
                         ? 'bg-amber-100 text-amber-900 border-amber-300'
+                        : fe.status === 'ambiguous'
+                        ? 'bg-yellow-100 text-yellow-900 border-yellow-300'
                         : fe.status === 'conflict'
                         ? 'bg-orange-100 text-orange-900 border-orange-300'
                         : fe.status === 'missing'
@@ -686,6 +698,8 @@ export const UrlScanCoverageCard: React.FC<UrlScanCoverageCardProps> = ({
                       ? 'Included'
                       : fe.status === 'partial'
                       ? 'Partial'
+                      : fe.status === 'ambiguous'
+                      ? 'Ambiguous'
                       : fe.status === 'conflict'
                       ? 'Conflict'
                       : fe.status === 'not_applicable'

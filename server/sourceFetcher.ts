@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import * as cheerio from 'cheerio';
 import { PDFParse } from 'pdf-parse';
 import { assertSafePublicUrl } from './security';
@@ -129,6 +130,7 @@ export interface WebpageExtract {
   paginationLinks?: string[];
   discoveredLinks?: DiscoveredLink[];
   scanMetrics?: SourceScanMetrics;
+  contentHash?: string;
   extractedAt: string;
   error?: string;
   blockedBySite?: boolean;
@@ -562,7 +564,7 @@ function resolveAbsoluteUrl(href: string | undefined, baseUrl: string): string |
 const PDF_PATH_REGEX =
   /(\.pdf($|\?)|\/download\/|download\.php|viewpdf|viewfile|viewdocument|getfile|getdocument|download\?|\/circulars\/.*\.pdf|drive\.google\.com\/file\/|drive\.google\.com\/uc\?)/i;
 const IMPORTANT_LINK_REGEX =
-  /(download|pdf|apply\s*online|online\s*form|registration|register|login|admit\s*card|hall\s*ticket|result|merit\s*list|model\s*paper|question\s*paper|sample\s*paper|answer\s*key|syllabus|notification|notice|guideline|scholarship|official\s*website|official\s*portal|status\s*check|check\s*status|आवेदन|डाउनलोड|प्रवेश\s*पत्र|रिजल्ट|परिणाम|मॉडल\s*पेपर|उत्तर\s*कुंजी|आधिकारिक|वेबसाइट|पोर्टल|लॉगिन|सूचना|गाइडलाइन)/i;
+  /(download|pdf|apply\s*online|apply\s*link|online\s*form|application\s*portal|registration|register|login|admit\s*card|hall\s*ticket|result|merit\s*list|model\s*paper|question\s*paper|sample\s*paper|answer\s*key|syllabus|notification|official\s*notice|notice|guideline|instruction|department|scholarship|official\s*website|official\s*portal|official\s*link|status\s*check|check\s*status|govt?\s*service|आवेदन|रजिस्ट्रेशन|पंजीकरण|डाउनलोड|प्रवेश\s*पत्र|रिजल्ट|परिणाम|मॉडल\s*पेपर|उत्तर\s*कुंजी|आधिकारिक|वेबसाइट|पोर्टल|लॉगिन|सूचना|गाइडलाइन|निर्देश|विभाग|सेवा)/i;
 const NOTICE_SUBPAGE_REGEX =
   /(notice|notif|important-notice|latest-update|whats-?new|circular|recruitment|vacancy|advt|advertisement|result|admit|model-?paper|answer-?key|exam-?calendar|calendar|archived-news|archive|scholar|press-release|corrigendum|\/node\/\d+)/i;
 
@@ -596,7 +598,8 @@ function classifyImportantLinkType(label: string, url: string, isDirectPdf: bool
     if (/portal|login|status|dashboard|student|scholarship/.test(combined)) return 'portal';
     return 'official';
   }
-  if (/portal|login|status|official/.test(combined)) return 'portal';
+  if (/आधिकारिक\s*वेबसाइट|official\s*website/.test(combined)) return 'official';
+  if (/portal|login|status|official|पोर्टल|आधिकारिक/.test(combined)) return 'portal';
   return 'other';
 }
 
@@ -652,90 +655,174 @@ function getHostnameSafe(urlStr: string): string {
   }
 }
 
-export async function fetchOfficialWebpage(rawUrl: string): Promise<WebpageExtract> {
-  const extractedAt = new Date().toISOString();
-  try {
-    const { response, finalUrl, buffer, contentType } = await safeFetchUrl(rawUrl, {
-      accept: 'text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.1',
-      maxBytes: MAX_HTML_BYTES
-    });
+export function computeWebpageContentHash(
+  title: string,
+  textContent: string,
+  importantLinks: ExtractedImportantLink[]
+): string {
+  const normalizedLinks = importantLinks
+    .map((l) => `${l.type}|${l.url.trim()}|${l.label.trim()}`)
+    .sort()
+    .join('\n');
+  return createHash('sha256')
+    .update(`${title.trim()}\n---\n${textContent.trim()}\n---\n${normalizedLinks}`)
+    .digest('hex');
+}
 
-    if (contentType.includes('application/pdf') || buffer.slice(0, 5).toString('ascii') === '%PDF-') {
-      return {
-        ok: false,
-        finalUrl,
-        statusCode: response.status,
-        textContent: '',
-        pdfLinks: [finalUrl],
-        applyLinks: [],
-        discoveredLinks: [
-          { url: finalUrl, text: 'Direct PDF', contextText: '', isPdf: true, isNoticeSubpage: false }
-        ],
-        extractedAt,
-        error: 'The provided Website URL points directly to a PDF file. Please read it via the PDF extractor.'
-      };
+export function extractWebpageContentFromHtml(
+  html: string,
+  finalUrl: string,
+  statusCode = 200
+): WebpageExtract {
+  const extractedAt = new Date().toISOString();
+  const htmlLower = html.toLowerCase();
+  const $ = cheerio.load(html);
+  const pageHost = getHostnameSafe(finalUrl);
+  const isOfficialPageHost = /\.(gov\.in|nic\.in|ac\.in|edu\.in|res\.in)$/i.test(pageHost);
+
+  // FIRST: Strip scripts, styles, ads, popups, comments, related posts, TOC & promo widgets
+  // ALWAYS — even when nested inside <main>, <article>, or .entry-content!
+  const embeddedNoiseSelector = [
+    'script',
+    'style',
+    'noscript',
+    'iframe',
+    'svg',
+    'canvas',
+    'form input[type="hidden"]',
+    '.adsbygoogle',
+    '.advertisement',
+    '.ad-container',
+    '.ad-slot',
+    '.ad-banner',
+    '.share-buttons',
+    '.social-share',
+    '.sharedaddy',
+    '.comments',
+    '#comments',
+    '.comment-list',
+    '.comment-respond',
+    '.related-posts',
+    '.related-articles',
+    '.yarpp-related',
+    '.crp_related',
+    '.jp-relatedposts',
+    '.wp-block-latest-posts',
+    '.post-navigation',
+    '.prev-next-posts',
+    '.author-box',
+    '.entry-author',
+    '.ez-toc-container',
+    '[class*="ez-toc"]',
+    '[id*="ez-toc"]',
+    '[class*="app-stores"]',
+    '[class*="app-widget"]',
+    '[class*="preferred-source-widget"]',
+    '.popup',
+    '.modal-backdrop',
+    '.cookie-banner',
+    '[aria-hidden="true"]'
+  ].join(', ');
+  $(embeddedNoiseSelector).remove();
+
+  // Strip outer nav/header/footer/aside/sidebar elements only when not wrapping main/article
+  $('nav, aside, .sidebar, .widget-area, footer, header').each((_i, el) => {
+    const $node = $(el);
+    if ($node.find('main, article').length > 0) return;
+    if ($node.closest('main, article').length > 0) return;
+    $node.remove();
+  });
+
+  // Collect rich official PDF, notice, apply, portal, department & related govt service links
+  // WITH anchor + row context — strictly from the cleaned main article!
+  const discoveredMap = new Map<string, DiscoveredLink>();
+  const importantLinkMap = new Map<string, ExtractedImportantLink>();
+  const pdfLinkSet = new Set<string>();
+  const applyLinkSet = new Set<string>();
+
+  const $primaryScope = $('article .entry-content, .entry-content, article, main').first();
+  const $linkScope = $primaryScope.length > 0 ? $primaryScope : $('body');
+  const linkNoiseSelector =
+    'nav, header, footer, aside, .sidebar, .widget-area, .related-posts, .related-articles, .comments, #comments, .comment-list, .comment-respond, .adsbygoogle, .advertisement, .ad-container, .ad-banner, .popup, .modal, .share-buttons, .social-share, .breadcrumb, .byline, .entry-meta, .post-meta, .cat-links, .tags-links';
+
+  const promoHostRegex =
+    /(link\.biharhelp\.in|google\.com\/preferences|news\.google\.com|play\.google\.com|apps\.apple\.com|t\.me|telegram\.me|whatsapp\.com|api\.whatsapp\.com|chat\.whatsapp\.com|facebook\.com|twitter\.com|x\.com|instagram\.com|youtube\.com|linkedin\.com|pinterest\.com)/i;
+  const promoTextRegex =
+    /(download\s+(?:our\s+)?android\s+app|download\s+.*mobile\s+app|join\s+(?:our\s+)?telegram|join\s+(?:our\s+)?whatsapp|follow\s+us\s+on|available\s+as\s+preferred\s+source|bihar\s*help\s*mobile\s*app|jobs\s*&\s*शिक्षा\s*से\s*जुड़ी)/i;
+
+  $linkScope.find('a[href]').each((_idx, el) => {
+    const $el = $(el);
+    // NEVER bypass noise selector even inside <article> or <main>!
+    if ($el.closest(linkNoiseSelector).length > 0) {
+      return;
+    }
+    const href = $el.attr('href');
+    const abs = resolveAbsoluteUrl(href, finalUrl);
+    if (!abs) return;
+
+    const anchorText = $el.text().replace(/\s+/g, ' ').trim();
+    const titleAttr = ($el.attr('title') || $el.attr('aria-label') || '').replace(/\s+/g, ' ').trim();
+    const linkText = (anchorText || titleAttr).slice(0, 220);
+
+    // Skip promo apps, social channels, Google Preferences, author/home links
+    const lowerUrl = abs.toLowerCase();
+    if (promoHostRegex.test(lowerUrl) || promoTextRegex.test(linkText)) return;
+
+    // Capture enclosing row/item text so generic "Download" / "Click Here" links keep their label!
+    let contextText = '';
+    const container = $el.closest('tr, li, .views-row, .notice-item, .list-group-item, p');
+    if (container.length > 0) {
+      contextText = container.text().replace(/\s+/g, ' ').trim().slice(0, 320);
+    }
+    if (promoTextRegex.test(contextText) && !/\.(gov\.in|nic\.in|org|edu\.in|ac\.in)\b/i.test(lowerUrl)) {
+      return;
     }
 
-    const html = buffer.toString('utf8');
-    const htmlLower = html.toLowerCase();
-    const $ = cheerio.load(html);
-    const pageHost = getHostnameSafe(finalUrl);
+    const combined = `${linkText} ${contextText} ${lowerUrl}`.toLowerCase();
+    const isDirectPdf =
+      /\.pdf($|\?)/i.test(lowerUrl) ||
+      PDF_PATH_REGEX.test(lowerUrl);
+    const isPdf = isDirectPdf;
+    const linkHost = getHostnameSafe(abs);
+    const sameHost = linkHost === pageHost;
+    const isIgnoredSocial = IGNORE_SUBPAGE_REGEX.test(lowerUrl);
 
-    // Collect rich official PDF, notice subpage, download & apply links WITH anchor + row context BEFORE stripping noise
-    const discoveredMap = new Map<string, DiscoveredLink>();
-    const importantLinkMap = new Map<string, ExtractedImportantLink>();
-    const pdfLinkSet = new Set<string>();
-    const applyLinkSet = new Set<string>();
+    // CRITICAL ISOLATION: On third-party blog/news sites (non-.gov/.nic/.ac/.edu),
+    // skip same-host unrelated article/category/author links unless it's a PDF!
+    const isThirdPartySameHostArticle =
+      !isOfficialPageHost &&
+      !isPdf &&
+      (sameHost || (pageHost && linkHost.endsWith(`.${pageHost}`)));
+    if (isThirdPartySameHostArticle) {
+      return;
+    }
 
-    $('a[href]').each((_idx, el) => {
-      const $el = $(el);
-      const href = $el.attr('href');
-      const abs = resolveAbsoluteUrl(href, finalUrl);
-      if (!abs) return;
+    const isNoticeSubpage =
+      !isPdf &&
+      sameHost &&
+      isOfficialPageHost &&
+      NOTICE_SUBPAGE_REGEX.test(`${linkText} ${lowerUrl}`) &&
+      !isIgnoredSocial;
+    const isImportant =
+      !isIgnoredSocial &&
+      (isPdf ||
+        IMPORTANT_LINK_REGEX.test(`${linkText} ${contextText}`) ||
+        /\.(gov\.in|nic\.in|ac\.in|edu\.in)\b/i.test(lowerUrl) ||
+        (!sameHost && !isThirdPartySameHostArticle && $el.closest('table').length > 0));
 
-      const anchorText = $el.text().replace(/\s+/g, ' ').trim();
-      const titleAttr = ($el.attr('title') || $el.attr('aria-label') || '').replace(/\s+/g, ' ').trim();
-      const linkText = (anchorText || titleAttr).slice(0, 220);
+    if (isPdf) {
+      pdfLinkSet.add(abs);
+    }
 
-      // Capture enclosing row/item text so generic "Download" / "Click Here" links keep their label!
-      let contextText = '';
-      const container = $el.closest('tr, li, .views-row, .notice-item, .list-group-item, article, p');
-      if (container.length > 0) {
-        contextText = container.text().replace(/\s+/g, ' ').trim().slice(0, 320);
-      }
-
-      const lowerUrl = abs.toLowerCase();
-      const combined = `${linkText} ${contextText} ${lowerUrl}`.toLowerCase();
-      const isDirectPdf =
-        /\.pdf($|\?)/i.test(lowerUrl) ||
-        PDF_PATH_REGEX.test(lowerUrl);
-      const isPdf = isDirectPdf;
-      const sameHost = getHostnameSafe(abs) === pageHost;
-      const isIgnoredSocial = IGNORE_SUBPAGE_REGEX.test(lowerUrl);
-      const isNoticeSubpage =
-        !isPdf &&
-        sameHost &&
-        NOTICE_SUBPAGE_REGEX.test(`${linkText} ${lowerUrl}`) &&
-        !isIgnoredSocial;
-      const isImportant =
-        !isIgnoredSocial &&
-        (isPdf ||
-          IMPORTANT_LINK_REGEX.test(`${linkText} ${contextText}`) ||
-          /\.(gov\.in|nic\.in)\b/i.test(lowerUrl));
-
-      if (isPdf) {
-        pdfLinkSet.add(abs);
-      }
-
-      if (
-        !isIgnoredSocial &&
-        (combined.includes('apply online') ||
-          combined.includes('online form') ||
-          combined.includes('आवेदन') ||
-          lowerUrl.includes('apply'))
-      ) {
-        applyLinkSet.add(abs);
-      }
+    if (
+      !isIgnoredSocial &&
+      (combined.includes('apply online') ||
+        combined.includes('online form') ||
+        combined.includes('आवेदन') ||
+        lowerUrl.includes('apply'))
+    ) {
+      applyLinkSet.add(abs);
+    }
 
       if (isImportant && abs !== finalUrl) {
         // Build clean human-readable label (prefer meaningful row label over bare "Click Here")
@@ -858,10 +945,7 @@ export async function fetchOfficialWebpage(rawUrl: string): Promise<WebpageExtra
       $('#root, #__next, #app, [data-reactroot]').filter((_i, el) => $(el).text().trim().length < 120)
         .length > 0;
 
-    // Remove script/style/noisy elements (keep <details>, accordions, tab panels, tables & bottom content!)
-    $(
-      'script, style, noscript, iframe, svg, canvas, form input[type="hidden"], .adsbygoogle, .advertisement, .share-buttons, .social-share'
-    ).remove();
+    // Noise widgets were already stripped above before link extraction; keep <details>, accordions, tables & bottom content intact.
 
     const missingElements: string[] = [];
     let headingsCount = 0;
@@ -896,7 +980,7 @@ export async function fetchOfficialWebpage(rawUrl: string): Promise<WebpageExtra
       let liCount = 0;
       let oversizedTables = 0;
 
-      $root.find('h1, h2, h3, h4, p, li, dt, dd, figcaption, table, tr, blockquote, summary').each((_i, el) => {
+      $root.find('h1, h2, h3, h4, h5, h6, p, li, dt, dd, figcaption, table, tr, blockquote, summary').each((_i, el) => {
         const tag = (el.tagName || '').toLowerCase();
         const $el = $(el);
         // Skip rows inside tables we already format via the <table> block
@@ -961,13 +1045,15 @@ export async function fetchOfficialWebpage(rawUrl: string): Promise<WebpageExtra
         }
         const txt = $el.text().replace(/\s+/g, ' ').trim();
         if (!txt || txt.length < 2) return;
+        // Skip third-party promotional app/telegram/google-news blocks inside article body
+        if (promoTextRegex.test(txt) && txt.length < 180) return;
         if (tag === 'h1') {
           hCount += 1;
           blocks.push(`# ${txt}`);
         } else if (tag === 'h2') {
           hCount += 1;
           blocks.push(`## ${txt}`);
-        } else if (tag === 'h3' || tag === 'h4' || tag === 'summary') {
+        } else if (tag === 'h3' || tag === 'h4' || tag === 'h5' || tag === 'h6' || tag === 'summary') {
           hCount += 1;
           blocks.push(`### ${txt}`);
         } else if (tag === 'li') {
@@ -1000,8 +1086,15 @@ export async function fetchOfficialWebpage(rawUrl: string): Promise<WebpageExtra
         tableColsMax = tcMax;
         listItemsCount = liCount;
       }
+      const joinedParts: string[] = [];
+      for (let bi = 0; bi < deduped.length; bi++) {
+        const cur = deduped[bi];
+        const prev = bi > 0 ? deduped[bi - 1] : '';
+        const sep = prev.startsWith('- ') && cur.startsWith('- ') ? '\n' : '\n\n';
+        joinedParts.push(bi === 0 ? cur : `${sep}${cur}`);
+      }
       return {
-        text: deduped.join('\n').trim(),
+        text: joinedParts.join('').trim(),
         counts: {
           headings: hCount,
           paragraphs: pCount,
@@ -1016,24 +1109,34 @@ export async function fetchOfficialWebpage(rawUrl: string): Promise<WebpageExtra
 
     const $main = $('main').first();
     const $article = $('article').first();
+    const $entry = $('article .entry-content, .entry-content').first();
     const bodyRes = extractStructuredText($('body'), false);
     const mainRes = $main.length ? extractStructuredText($main, false) : null;
     const articleRes = $article.length ? extractStructuredText($article, false) : null;
+    const entryRes = $entry.length ? extractStructuredText($entry, false) : null;
 
-    // Pick the most complete content container so bottom tables/links outside <article> are NEVER missed
+    // Prefer the cleanest complete main article container (.entry-content / <article> / <main>)
+    // so sidebars/headers/footers are never mixed in, while ensuring ALL tables stay intact!
     let chosenRes = bodyRes;
     if (
-      mainRes &&
-      mainRes.text.length >= Math.max(400, bodyRes.text.length * 0.85) &&
-      mainRes.counts.tables >= bodyRes.counts.tables
+      entryRes &&
+      entryRes.text.length >= 400 &&
+      entryRes.counts.tables >= (articleRes?.counts.tables ?? 0) &&
+      entryRes.counts.tables >= Math.max(1, bodyRes.counts.tables - 0)
     ) {
-      chosenRes = mainRes;
+      chosenRes = entryRes;
     } else if (
       articleRes &&
-      articleRes.text.length >= Math.max(400, bodyRes.text.length * 0.88) &&
+      articleRes.text.length >= Math.max(400, bodyRes.text.length * 0.65) &&
       articleRes.counts.tables >= bodyRes.counts.tables
     ) {
       chosenRes = articleRes;
+    } else if (
+      mainRes &&
+      mainRes.text.length >= Math.max(400, bodyRes.text.length * 0.7) &&
+      mainRes.counts.tables >= bodyRes.counts.tables
+    ) {
+      chosenRes = mainRes;
     }
     headingsCount = chosenRes.counts.headings;
     paragraphsCount = chosenRes.counts.paragraphs;
@@ -1105,7 +1208,7 @@ export async function fetchOfficialWebpage(rawUrl: string): Promise<WebpageExtra
       tableRowsCount,
       tableColsMax,
       listItemsCount,
-      relevantLinksCount: discoveredLinks.length + applyLinkSet.size,
+      relevantLinksCount: importantLinks.length,
       pdfsFoundCount: pdfLinkSet.size,
       pdfsAccessedCount: 0,
       expandableSectionsCount,
@@ -1127,7 +1230,7 @@ export async function fetchOfficialWebpage(rawUrl: string): Promise<WebpageExtra
       return {
         ok: false,
         finalUrl,
-        statusCode: response.status,
+        statusCode,
         failureCode: failCode,
         isCaptchaOrJsGate: true,
         title,
@@ -1147,25 +1250,57 @@ export async function fetchOfficialWebpage(rawUrl: string): Promise<WebpageExtra
         },
         extractedAt,
         blockedBySite: true,
-        error: describeFailureCode(failCode, response.status)
+        error: describeFailureCode(failCode, statusCode)
       };
     }
+
+    const finalExtractedText = bodyText.slice(0, MAX_EXTRACTED_CHARS);
+    const contentHash = computeWebpageContentHash(title, finalExtractedText, importantLinks);
 
     return {
       ok: true,
       finalUrl,
-      statusCode: response.status,
+      statusCode,
       title,
       description,
-      textContent: bodyText.slice(0, MAX_EXTRACTED_CHARS),
+      textContent: finalExtractedText,
       pdfLinks: Array.from(pdfLinkSet).slice(0, 100),
       applyLinks: Array.from(applyLinkSet).slice(0, 20),
       importantLinks,
       paginationLinks,
       discoveredLinks,
       scanMetrics,
+      contentHash,
       extractedAt
     };
+}
+
+export async function fetchOfficialWebpage(rawUrl: string): Promise<WebpageExtract> {
+  const extractedAt = new Date().toISOString();
+  try {
+    const { response, finalUrl, buffer, contentType } = await safeFetchUrl(rawUrl, {
+      accept: 'text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.1',
+      maxBytes: MAX_HTML_BYTES
+    });
+
+    if (contentType.includes('application/pdf') || buffer.slice(0, 5).toString('ascii') === '%PDF-') {
+      return {
+        ok: false,
+        finalUrl,
+        statusCode: response.status,
+        textContent: '',
+        pdfLinks: [finalUrl],
+        applyLinks: [],
+        discoveredLinks: [
+          { url: finalUrl, text: 'Direct PDF', contextText: '', isPdf: true, isNoticeSubpage: false }
+        ],
+        extractedAt,
+        error: 'The provided Website URL points directly to a PDF file. PDF scanning is disabled — please submit the article webpage URL instead.'
+      };
+    }
+
+    const html = buffer.toString('utf8');
+    return extractWebpageContentFromHtml(html, finalUrl, response.status);
   } catch (err: unknown) {
     const info = classifyFetchError(err);
     return {

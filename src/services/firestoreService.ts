@@ -1275,7 +1275,12 @@ export async function fetchPostLinks(postId: string): Promise<CmsImportantLinkEn
   if (!cleanPostId || !/^[a-zA-Z0-9._-]+$/.test(cleanPostId)) return [];
   try {
     const linksCol = collection(db, 'posts', cleanPostId, 'links');
-    const snap = await getDocs(query(linksCol, orderBy('order', 'asc')));
+    let snap;
+    try {
+      snap = await getDocs(query(linksCol, orderBy('order', 'asc')));
+    } catch {
+      snap = await getDocs(linksCol);
+    }
     const items: CmsImportantLinkEntry[] = [];
     snap.forEach((docSnap) => {
       const d = docSnap.data() as Record<string, unknown>;

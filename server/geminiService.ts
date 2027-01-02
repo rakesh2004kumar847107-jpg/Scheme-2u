@@ -70,18 +70,18 @@ export const GEMINI_FREE_TIER_GROUNDING_ENABLED =
 
 // Officially supported @google/genai 2.32.0 RequestOptions:
 // - NEVER auto-retry HTTP 429 (quota/rate limit), 408, or 409.
-// - At most 1 controlled retry for temporary 500/502/503/504 server errors with backoff.
+// - At most 2 bounded retries with exponential backoff for temporary 500/502/503/504 overload or transient network errors.
 export const GEMINI_INTERACTION_REQUEST_OPTIONS = {
   retries: {
     strategy: 'attempt-count-backoff' as const,
-    maxRetries: 1,
+    maxRetries: 2,
     backoff: {
-      initialInterval: 2000,
-      maxInterval: 4000,
+      initialInterval: 1500,
+      maxInterval: 5000,
       exponent: 2,
-      maxElapsedTime: 10000
+      maxElapsedTime: 14000
     },
-    retryConnectionErrors: false
+    retryConnectionErrors: true
   },
   retry_codes: ['500', '502', '503', '504']
 };
