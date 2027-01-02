@@ -52,6 +52,8 @@ import {
   type ImportantLinksTypes
 } from './ImportantLinksEditor';
 import { Scheme2uPresenterBanner } from './Scheme2uArticleTemplate';
+import { Scheme2uArticleContent } from './Scheme2uArticleContent';
+import { buildArticleRenderModel } from '../utils/articleRenderModel';
 import { doesBannerMatchTopic, isPresenterAssetUrl, toFirestoreSafeImageUrl } from '../utils/localAssets';
 import {
   runAiEditorAction,
@@ -70,7 +72,6 @@ import {
   getOnlineServiceArticleTemplate,
   getHowToApplyTemplate,
   getFollowUpUpdateTemplate,
-  parseStructuredHowToApply,
   isMissingConfirmationText
 } from '../utils/postStructure';
 import {
@@ -79,16 +80,8 @@ import {
   mergeUniqueFaqs
 } from '../utils/articleQuality';
 import {
-  RichMarkdownArticle,
-  buildCleanImportantLinks,
-  deduplicateArticleContent,
-  renderInlineFormatted
-} from '../utils/markdownRenderer';
-import {
   auditPublicPostForInternalLabels,
-  cleanPublicDateField,
   cleanPublicPostContent,
-  cleanPublicText,
   type CleanPublicPostInput,
   type CleanPublicPostReport
 } from '../utils/publicContentCleaner';
@@ -794,33 +787,44 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
     setAiStatusMsg('मूल (Original) सामग्री वापस बहाल कर दी गई है।');
   };
 
-  const previewSteps = parseStructuredHowToApply(cleanPublicText(howToApply, { fieldKind: 'field' }).cleaned);
-  const previewSummary = cleanPublicText(shortSummaryHi || shortSummaryEn, { fieldKind: 'summary' }).cleaned;
-  const previewBodyRaw = cleanPublicText(fullContentHi || fullContentEn, { fieldKind: 'body' }).cleaned;
-  const previewBodyDeduped = previewBodyRaw.trim()
-    ? deduplicateArticleContent(previewBodyRaw, {
-        shortSummary: previewSummary,
-        hasStructuredDates: Boolean(applicationStartDate || applicationLastDate || examDate),
-        hasStructuredEligibility: Boolean(eligibility.trim()) && !isMissingConfirmationText(eligibility),
-        hasStructuredAge: Boolean(ageLimit.trim()) && !isMissingConfirmationText(ageLimit),
-        hasStructuredFee: Boolean(applicationFee.trim()) && !isMissingConfirmationText(applicationFee),
-        hasStructuredDocs: Boolean(requiredDocuments.trim()) && !isMissingConfirmationText(requiredDocuments),
-        hasStructuredSelection: Boolean(selectionProcess.trim()) && !isMissingConfirmationText(selectionProcess),
-        hasStructuredHowToApply: previewSteps.length > 0,
-        hasStructuredOfficialLinks:
-          isSafeHttpUrl(officialApplicationUrl) ||
-          isSafeHttpUrl(officialPdfUrl) ||
-          isSafeHttpUrl(officialWebsiteUrl),
-        hasStructuredFaqs: faqs.some((f) => f.q?.trim() && f.a?.trim()),
-        structuredRawTexts: {
-          dates: [applicationStartDate, applicationLastDate, examDate].filter(Boolean).join(' '),
-          eligibility,
-          docs: requiredDocuments,
-          howToApply,
-          selection: selectionProcess
-        }
-      })
-    : '';
+  const previewRenderModel = buildArticleRenderModel(
+    {
+      category,
+      titleHi,
+      titleEn,
+      shortSummaryHi,
+      shortSummaryEn,
+      fullContentHi,
+      fullContentEn,
+      organizationHi,
+      organizationEn,
+      postNameHi,
+      postNameEn,
+      advertisementNumber,
+      totalVacancies,
+      salaryPayScale,
+      applicationStartDate,
+      applicationLastDate,
+      examDate,
+      admitCardDate,
+      resultDate,
+      eligibility,
+      ageLimit,
+      applicationFee,
+      requiredDocuments,
+      selectionProcess,
+      howToApply,
+      importantInstructions,
+      officialWebsiteUrl,
+      officialSourceUrl,
+      officialSourceName,
+      officialApplicationUrl,
+      officialPdfUrl,
+      customLinks: linkEntries.length > 0 ? linkEntries : undefined,
+      faqs
+    },
+    { isHindi: true }
+  );
 
   return (
     <div className="space-y-5">
@@ -1958,7 +1962,10 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
               </button>
             </div>
             <div className="flex-1 overflow-y-auto p-4 sm:p-6 flex justify-center">
-              <div className={`bg-white border border-slate-200 rounded-2xl p-5 space-y-4 w-full ${previewMode === 'mobile' ? 'max-w-[375px]' : 'max-w-3xl'}`}>
+              <div
+                data-article-theme="permanent-light"
+                className={`bg-white text-black border border-[#CBD5E1] rounded-2xl p-4 sm:p-6 space-y-6 w-full ${previewMode === 'mobile' ? 'max-w-[375px]' : 'max-w-3xl'}`}
+              >
                 {(() => {
                   const previewImg = featuredImageUrl.trim();
                   const isUsablePreviewImg =
@@ -1977,151 +1984,42 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
                       : undefined;
                   return (
                     <Scheme2uPresenterBanner
-                      title={existingPost?.bannerHeadlineHi?.trim() || titleHi || titleEn || 'Untitled Post'}
-                      badgeLabel={profile.badgeHi}
+                      title={existingPost?.bannerHeadlineHi?.trim() || previewRenderModel.title || 'Untitled Post'}
+                      badgeLabel={previewRenderModel.profile.badgeHi}
+                      subline={
+                        previewRenderModel.orgName
+                          ? `${previewRenderModel.orgName} · पात्रता • तिथियाँ • आधिकारिक लिंक`
+                          : undefined
+                      }
                       isHindi
                       verifiedTopicBannerUrl={verifiedCustomUrl}
                       bannerWidth={bannerWidth || 1280}
                       bannerHeight={bannerHeight || 720}
-                      imageAltText={imageAltText || titleHi || titleEn}
+                      imageAltText={imageAltText || previewRenderModel.title}
                     />
                   );
                 })()}
-                <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold">
-                  <span className="px-2 py-0.5 rounded bg-blue-50 text-[#0B235B] border border-blue-100">
-                    {profile.badgeEn}
-                  </span>
-                  {verificationStatus === 'verified' ? (
-                    <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
-                      Source Verified
-                    </span>
-                  ) : (
-                    <span className="px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200">
-                      {verificationStatus.replace('_', ' ')}
-                    </span>
-                  )}
-                </div>
-                <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 leading-snug break-words">
-                  {titleHi || titleEn || 'Untitled Post'}
-                </h1>
-                {previewSummary && (
-                  <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-200 break-words">
-                    <RichMarkdownArticle content={previewSummary} />
-                  </div>
-                )}
-                {(totalVacancies || salaryPayScale || advertisementNumber) && (
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
-                    {totalVacancies && (
-                      <div className="p-2.5 rounded-lg bg-blue-50/70 border border-blue-100">
-                        <span className="text-blue-700 font-bold block">{profile.fields.totalVacancies.labelEn}</span>
-                        <span className="text-slate-900 font-extrabold">{totalVacancies}</span>
-                      </div>
-                    )}
-                    {salaryPayScale && (
-                      <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200">
-                        <span className="text-slate-600 font-bold block">{profile.fields.salaryPayScale.labelEn}</span>
-                        <span className="text-slate-900 font-bold">{salaryPayScale}</span>
-                      </div>
-                    )}
-                    {advertisementNumber && (
-                      <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200">
-                        <span className="text-slate-600 font-bold block">{profile.fields.advertisementNumber.labelEn}</span>
-                        <span className="text-slate-900 font-bold">{advertisementNumber}</span>
-                      </div>
+                <header className="space-y-3 border-b-2 border-[#E2E8F0] pb-4">
+                  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs font-semibold text-[#374151]">
+                    <span className="text-[#0B235B] font-extrabold">{previewRenderModel.profile.badgeHi}</span>
+                    <span aria-hidden="true">·</span>
+                    <span>{stateScope || 'Bihar'}</span>
+                    <span aria-hidden="true">·</span>
+                    {verificationStatus === 'verified' ? (
+                      <span className="text-emerald-700 font-bold">आधिकारिक स्रोत सत्यापित</span>
+                    ) : (
+                      <span className="text-amber-700 font-bold">{verificationStatus.replace('_', ' ')}</span>
                     )}
                   </div>
-                )}
-                {(applicationStartDate || applicationLastDate || examDate) && (
-                  <div className="text-xs space-y-1 p-3 rounded-xl bg-slate-50 border border-slate-200">
-                    <p className="font-bold flex items-center gap-1 text-[#0B235B]"><Calendar className="w-3.5 h-3.5" /> Important Dates</p>
-                    {applicationStartDate && <p>Start: {cleanPublicDateField(applicationStartDate).cleaned}</p>}
-                    {applicationLastDate && <p className="text-red-600 font-bold">Last Date: {cleanPublicDateField(applicationLastDate, { isLastDate: true }).cleaned}</p>}
-                    {examDate && <p>Exam Date: {cleanPublicDateField(examDate).cleaned}</p>}
-                  </div>
-                )}
-                {previewBodyDeduped ? (
-                  <RichMarkdownArticle content={previewBodyDeduped} />
-                ) : null}
-                {howToApply.trim() && !isMissingConfirmationText(howToApply) && previewSteps.length > 0 && (
-                  <div className="space-y-3 p-3.5 rounded-xl bg-slate-50 border border-slate-200">
-                    <p className="text-xs font-extrabold text-[#0B235B]">How to Apply / आवेदन कैसे करें</p>
-                    <div className="space-y-2.5">
-                      {previewSteps.map((step) => (
-                        <div
-                          key={step.stepNumber}
-                          className="p-3 rounded-xl bg-white border border-slate-200 space-y-1.5"
-                        >
-                          <div className="flex items-start gap-2.5">
-                            <span className="px-2 py-0.5 rounded-md bg-[#0B235B] text-yellow-400 text-[10px] font-extrabold shrink-0 mt-0.5">
-                              Step {step.stepNumber}
-                            </span>
-                            <p className="text-xs font-bold text-slate-900 leading-snug">
-                              {renderInlineFormatted(step.title)}
-                            </p>
-                          </div>
-                          {step.details.length > 0 && (
-                            <ul className="pl-3 space-y-1 text-xs text-slate-700 list-disc list-inside leading-relaxed">
-                              {step.details.map((detail, dIdx) => (
-                                <li key={dIdx}>{renderInlineFormatted(detail)}</li>
-                              ))}
-                            </ul>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-                {(() => {
-                  const previewLinks = buildCleanImportantLinks({
-                    officialWebsiteUrl,
-                    officialSourceUrl,
-                    officialSourceName,
-                    officialApplicationUrl,
-                    officialApplicationLabel: profile.fields.officialApplicationUrl.labelHi || profile.fields.officialApplicationUrl.labelEn,
-                    officialPdfUrl,
-                    officialPdfLabel: profile.fields.officialPdfUrl.labelHi || profile.fields.officialPdfUrl.labelEn,
-                    customLinks: linkEntries.length > 0 ? linkEntries : undefined,
-                    topicTitle: titleHi || titleEn,
-                    isHindi: true
-                  });
-                  if (previewLinks.links.length === 0) return null;
-                  return (
-                    <div className="rounded-xl border border-[#CBD5E1] bg-white overflow-hidden">
-                      <div className="px-3.5 py-2.5 bg-[#0B235B] text-white text-xs font-extrabold">
-                        महत्वपूर्ण लिंक (Important Links)
-                      </div>
-                      <div className="divide-y divide-[#E2E8F0]">
-                        {previewLinks.links.map((lnk) => (
-                          <div key={lnk.key} className="p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
-                            <span className="font-bold text-black flex flex-wrap items-center gap-2 break-words">
-                              <span>{lnk.label}</span>
-                              {lnk.linkType && (
-                                <span className={`px-1.5 py-0.5 rounded text-[10px] font-extrabold shrink-0 ${lnk.isPdf ? 'bg-red-100 text-red-800' : 'bg-blue-50 text-[#0B235B] border border-blue-200'}`}>
-                                  {lnk.linkType}
-                                </span>
-                              )}
-                            </span>
-                            <a
-                              href={lnk.url}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className={
-                                lnk.isPdf
-                                  ? 'inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-red-600 text-white font-extrabold'
-                                  : lnk.kind === 'official'
-                                  ? 'inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-[#0B235B] bg-white text-[#0B235B] font-extrabold'
-                                  : 'inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#0B235B] text-[#FACC15] font-extrabold'
-                              }
-                            >
-                              <span>{lnk.actionLabel}</span>
-                              {!lnk.isPdf && <ExternalLink className="w-3 h-3" />}
-                            </a>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  );
-                })()}
+                  <h1 className="text-[22px] sm:text-[28px] lg:text-[32px] font-extrabold text-[#0B235B] leading-[1.3] [text-wrap:balance] break-words">
+                    {previewRenderModel.title || 'Untitled Post'}
+                  </h1>
+                </header>
+                <Scheme2uArticleContent
+                  model={previewRenderModel}
+                  isHindi
+                  officialPdfUrl={officialPdfUrl}
+                />
                 {getSafeYouTubeEmbedUrl(youtubeVideoUrl) && (
                   <div className="rounded-xl border border-[#CBD5E1] bg-white overflow-hidden">
                     <div className="px-3.5 py-2.5 bg-[#0B235B] text-white text-xs font-extrabold flex items-center gap-2">
@@ -2134,7 +2032,7 @@ export const AdminPostEditor: React.FC<AdminPostEditorProps> = ({
                         title={titleHi || titleEn || 'YouTube Video'}
                         loading="lazy"
                         referrerPolicy="strict-origin-when-cross-origin"
-                        sandbox="allow-scripts allow-same-origin allow-presentation allow-popups"
+                        sandbox="allow-scripts allow-same-origin allow-presentation allow-popups allow-popups-to-escape-sandbox"
                         allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
                         allowFullScreen
                         className="w-full h-full border-0 block"

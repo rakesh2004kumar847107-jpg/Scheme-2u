@@ -33,19 +33,14 @@ import {
   deriveLegacyLinkFields,
   mergeAiAndManualLinks
 } from '../types/cms';
+// shared markdown rendering handled via Scheme2uArticleContent
+import { isMissingConfirmationText } from '../utils/postStructure';
 import {
-  RichMarkdownArticle,
-  buildCleanImportantLinks,
-  deduplicateArticleContent
-} from '../utils/markdownRenderer';
-import {
-  isMissingConfirmationText,
-  stripMissingConfirmationLines
-} from '../utils/postStructure';
-import {
-  sanitizeArticleMarkdown,
-  extractOfficialUrlsFromText
+  extractOfficialUrlsFromText,
+  sanitizeArticleMarkdown
 } from '../utils/articleSanitizer';
+import { buildArticleRenderModel } from '../utils/articleRenderModel';
+import { Scheme2uArticleContent } from './Scheme2uArticleContent';
 import { cleanPublicPostContent } from '../utils/publicContentCleaner';
 import {
   compositeScheme2uBanner,
@@ -78,13 +73,10 @@ import { UrlScanCoverageCard } from './UrlScanCoverageCard';
 import { PreGenScanPreviewCard } from './PreGenScanPreviewCard';
 import { FinalQualityAuditCard } from './FinalQualityAuditCard';
 import { ResearchEditorReportCard } from './ResearchEditorReportCard';
-import {
-  Scheme2uPresenterBanner,
-  SCHEME2U_DESIGN
-} from './Scheme2uArticleTemplate';
+import { Scheme2uPresenterBanner } from './Scheme2uArticleTemplate';
 import { validateArticleBeforePublish } from '../utils/articleValidation';
 import { proofreadArticleFields } from '../utils/hindiProofreader';
-import { isPresenterAssetUrl } from '../utils/localAssets';
+import { doesBannerMatchTopic, isPresenterAssetUrl } from '../utils/localAssets';
 import { checkAiEngineHealth, type AiEngineHealth } from '../services/aiCmsService';
 import {
   getSafeFirestoreErrorMessage,
@@ -2105,298 +2097,248 @@ export const OneClickAutoPublish: React.FC<OneClickAutoPublishProps> = ({
                   </div>
                 </div>
 
-                {/* 1. Single Topic-Exact 1280×720 Banner (EXACT same single banner as Banner tab) */}
-                <Scheme2uPresenterBanner
-                  title={bannerHeadlineEdit.trim() || article.bannerHeadlineHi || article.titleHi}
-                  badgeLabel={bannerBadgeEdit.trim() || article.bannerBadgeHi || article.category.toUpperCase()}
-                  subline={bannerSublineEdit.trim() || article.bannerSublineHi}
-                  isHindi
-                  verifiedTopicBannerUrl={
-                    hasCustomNonPresenterBanner && validation.checks.find((c) => c.id === 'topic_banner_match')?.passed
-                      ? uploadedBanner?.featuredImageUrl
-                      : bannerOut?.dataUrl
-                  }
-                  bannerWidth={uploadedBanner?.bannerWidth || bannerOut?.width || 1280}
-                  bannerHeight={uploadedBanner?.bannerHeight || bannerOut?.height || 720}
-                  imageAltText={article.imageAltText}
-                />
-
-                {/* 2. Article Title */}
-                <div className="space-y-2 border-b-2 border-[#E2E8F0] pb-4">
-                  <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
-                    <span className="text-[#0B235B] font-extrabold">{article.category.toUpperCase()}</span>
-                    <span className="text-[#374151]">•</span>
-                    <span className="text-[#374151]">{article.stateScope}</span>
-                    <span className="text-[#374151]">•</span>
-                    <span
-                      className={
-                        article.officialDomainConfirmed
-                          ? 'text-emerald-700'
-                          : 'text-amber-700'
-                      }
-                    >
-                      {article.officialDomainConfirmed
-                        ? 'आधिकारिक डोमेन सत्यापित'
-                        : 'आधिकारिक स्रोत समीक्षा आवश्यक'}
-                    </span>
-                  </div>
-                  <h2 className="text-xl sm:text-2xl font-extrabold text-[#0B235B] leading-snug">
-                    {article.titleHi}
-                  </h2>
-                </div>
-
-                {/* 3. Short Introduction */}
+                {/* Canonical Published-Post Preview (exact same model, banner check & renderer as /post/:slug) */}
                 {(() => {
-                  const cleanPreviewSummary = stripMissingConfirmationLines(
-                    article.excerpt || article.shortSummaryHi
+                  const previewModel = buildArticleRenderModel(
+                    {
+                      category: article.category,
+                      titleHi: article.titleHi,
+                      titleEn: article.titleEn,
+                      shortSummaryHi: article.shortSummaryHi,
+                      shortSummaryEn: article.shortSummaryEn,
+                      fullContentHi: article.fullContentHi,
+                      fullContentEn: article.fullContentEn,
+                      organizationHi: article.organizationHi,
+                      organizationEn: article.organizationEn,
+                      advertisementNumber: article.advertisementNumber,
+                      totalVacancies: article.totalVacancies,
+                      salaryPayScale: article.salaryPayScale,
+                      applicationStartDate: article.applicationStartDate,
+                      applicationLastDate: article.applicationLastDate,
+                      examDate: article.examDate,
+                      admitCardDate: article.admitCardDate,
+                      resultDate: article.resultDate,
+                      eligibility: article.eligibility,
+                      ageLimit: article.ageLimit,
+                      applicationFee: article.applicationFee,
+                      requiredDocuments: article.requiredDocuments,
+                      selectionProcess: article.selectionProcess,
+                      howToApply: article.howToApply,
+                      importantInstructions: article.importantInstructions,
+                      officialWebsiteUrl: article.officialWebsiteUrl,
+                      officialWebsiteLabel: linkLabels.officialWebsiteUrl,
+                      officialSourceUrl: article.officialSourceUrl,
+                      officialSourceName: article.officialSourceName,
+                      officialApplicationUrl: article.officialApplicationUrl,
+                      officialApplicationLabel: linkLabels.officialApplicationUrl,
+                      officialPdfUrl: article.officialPdfUrl,
+                      officialPdfLabel: linkLabels.officialPdfUrl,
+                      customLinks: linkEntries.length > 0 ? linkEntries : undefined,
+                      faqs: article.faqs
+                    },
+                    { isHindi: true }
                   );
-                  const previewLinksResult = buildCleanImportantLinks({
-                    officialWebsiteUrl: article.officialWebsiteUrl,
-                    officialWebsiteLabel: linkLabels.officialWebsiteUrl,
-                    officialSourceUrl: article.officialSourceUrl,
-                    officialSourceName: article.officialSourceName,
-                    officialApplicationUrl: article.officialApplicationUrl,
-                    officialApplicationLabel: linkLabels.officialApplicationUrl,
-                    officialPdfUrl: article.officialPdfUrl,
-                    officialPdfLabel: linkLabels.officialPdfUrl,
-                    customLinks: linkEntries.length > 0 ? linkEntries : undefined,
-                    topicTitle: article.titleHi || article.titleEn,
-                    isHindi: true
-                  });
-                  const previewFaqs = (article.faqs || []).filter(
-                    (f) => f.q?.trim() && f.a?.trim() && !isMissingConfirmationText(f.a)
-                  );
-                  const cleanPreviewBody = deduplicateArticleContent(article.fullContentHi, {
-                    shortSummary: cleanPreviewSummary,
-                    hasStructuredOfficialLinks:
-                      previewLinksResult.links.length > 0 ||
-                      Boolean(previewLinksResult.officialWebsite),
-                    hasStructuredFaqs: previewFaqs.length > 0
-                  });
+
+                  const candidateBannerUrl = uploadedBanner?.featuredImageUrl || '';
+                  const isSafeCandidate = /^https?:\/\//i.test(candidateBannerUrl.trim());
+                  const topicCheck = isSafeCandidate
+                    ? doesBannerMatchTopic(
+                        candidateBannerUrl,
+                        `${article.titleHi || ''} ${article.titleEn || ''}`,
+                        article.category,
+                        article.slug
+                      )
+                    : { matches: false, isPresenterPhoto: false };
+                  const verifiedLiveBannerUrl =
+                    isSafeCandidate &&
+                    topicCheck.matches &&
+                    !isPresenterAssetUrl(candidateBannerUrl) &&
+                    !topicCheck.isPresenterPhoto
+                      ? candidateBannerUrl
+                      : undefined;
+
+                  const hasUnstoredExtraDates =
+                    (article.feeLastDate && !isMissingConfirmationText(article.feeLastDate)) ||
+                    (article.correctionDate && !isMissingConfirmationText(article.correctionDate)) ||
+                    (article.otherImportantDates && !isMissingConfirmationText(article.otherImportantDates));
 
                   return (
-                    <>
-                      {cleanPreviewSummary && (
-                        <div className={SCHEME2U_DESIGN.introBox}>
-                          <p className="text-xs font-extrabold text-[#0B235B] uppercase tracking-wide">
-                            संक्षिप्त परिचय (Short Introduction)
-                          </p>
-                          <p className={SCHEME2U_DESIGN.paragraphText}>{cleanPreviewSummary}</p>
-                        </div>
-                      )}
+                    <div className="space-y-5">
+                      {/* 1. Banner (exact same resolution as PostDetailPage) */}
+                      <Scheme2uPresenterBanner
+                        title={bannerHeadlineEdit.trim() || article.bannerHeadlineHi?.trim() || previewModel.title}
+                        badgeLabel={previewModel.profile.badgeHi}
+                        subline={
+                          previewModel.orgName
+                            ? `${previewModel.orgName} · पात्रता • तिथियाँ • आधिकारिक लिंक`
+                            : undefined
+                        }
+                        isHindi
+                        verifiedTopicBannerUrl={verifiedLiveBannerUrl}
+                        bannerWidth={uploadedBanner?.bannerWidth || 1280}
+                        bannerHeight={uploadedBanner?.bannerHeight || 720}
+                        imageAltText={article.imageAltText}
+                      />
 
-                      {/* 4. Important Information (All distinct deadlines separated) */}
-                      <div className={SCHEME2U_DESIGN.card}>
-                        <div className={SCHEME2U_DESIGN.navyHeaderBar}>
-                          <span>महत्वपूर्ण जानकारी (Important Information)</span>
-                        </div>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-px bg-[#E2E8F0] text-xs">
-                          {article.organizationHi && (
-                            <div className="bg-[#F8FAFC] p-3">
-                              <span className="text-[#374151] font-bold block">विभाग / संगठन</span>
-                              <span className="font-extrabold text-[#0B235B] mt-0.5 block">{article.organizationHi}</span>
-                            </div>
-                          )}
-                          {article.applicationStartDate && !isMissingConfirmationText(article.applicationStartDate) && (
-                            <div className="bg-white p-3">
-                              <span className="text-[#374151] font-bold block">आवेदन प्रारंभ तिथि</span>
-                              <span className="font-extrabold text-black mt-0.5 block">{article.applicationStartDate}</span>
-                            </div>
-                          )}
-                          {article.applicationLastDate && !isMissingConfirmationText(article.applicationLastDate) && (
-                            <div className="bg-[#FACC15]/18 border-l-4 border-[#FACC15] p-3">
-                              <span className="text-[#071535] font-bold block">आवेदन अंतिम तिथि</span>
-                              <span className="font-extrabold text-[#071535] mt-0.5 block">{article.applicationLastDate}</span>
-                            </div>
-                          )}
-                          {article.feeLastDate && !isMissingConfirmationText(article.feeLastDate) && (
-                            <div className="bg-white p-3">
-                              <span className="text-[#374151] font-bold block">फीस जमा करने की अंतिम तिथि</span>
-                              <span className="font-extrabold text-black mt-0.5 block">{article.feeLastDate}</span>
-                            </div>
-                          )}
-                          {article.correctionDate && !isMissingConfirmationText(article.correctionDate) && (
-                            <div className="bg-white p-3">
-                              <span className="text-[#374151] font-bold block">सुधार (Correction) तिथि</span>
-                              <span className="font-extrabold text-black mt-0.5 block">{article.correctionDate}</span>
-                            </div>
-                          )}
-                          {article.totalVacancies && !isMissingConfirmationText(article.totalVacancies) && (
-                            <div className="bg-[#EFF6FF] p-3">
-                              <span className="text-[#374151] font-bold block">कुल पद / लाभ</span>
-                              <span className="font-extrabold text-[#0B235B] mt-0.5 block">{article.totalVacancies}</span>
-                            </div>
-                          )}
-                          {article.examDate && !isMissingConfirmationText(article.examDate) && (
-                            <div className="bg-white p-3">
-                              <span className="text-[#374151] font-bold block">परीक्षा तिथि</span>
-                              <span className="font-extrabold text-black mt-0.5 block">{article.examDate}</span>
-                            </div>
-                          )}
-                          {article.admitCardDate && !isMissingConfirmationText(article.admitCardDate) && (
-                            <div className="bg-white p-3">
-                              <span className="text-[#374151] font-bold block">एडमिट कार्ड तिथि</span>
-                              <span className="font-extrabold text-black mt-0.5 block">{article.admitCardDate}</span>
-                            </div>
-                          )}
-                          {article.resultDate && !isMissingConfirmationText(article.resultDate) && (
-                            <div className="bg-white p-3">
-                              <span className="text-[#374151] font-bold block">परिणाम तिथि</span>
-                              <span className="font-extrabold text-black mt-0.5 block">{article.resultDate}</span>
-                            </div>
-                          )}
-                          {article.otherImportantDates && !isMissingConfirmationText(article.otherImportantDates) && (
-                            <div className="bg-[#F8FAFC] p-3 sm:col-span-2">
-                              <span className="text-[#374151] font-bold block">अन्य महत्वपूर्ण तारीखें</span>
-                              <span className="font-extrabold text-black mt-0.5 block">{article.otherImportantDates}</span>
-                            </div>
-                          )}
-                          {previewLinksResult.officialWebsite && (
-                            <div className="bg-[#F8FAFC] p-3">
-                              <span className="text-[#374151] font-bold block">आधिकारिक वेबसाइट</span>
-                              <span className="font-extrabold text-black mt-0.5 block break-words">
-                                {previewLinksResult.officialWebsite.name &&
-                                previewLinksResult.officialWebsite.name.toLowerCase() !==
-                                  previewLinksResult.officialWebsite.displayUrl.toLowerCase()
-                                  ? `${previewLinksResult.officialWebsite.name} (${previewLinksResult.officialWebsite.displayUrl})`
-                                  : previewLinksResult.officialWebsite.displayUrl}
-                              </span>
-                            </div>
-                          )}
-                        </div>
-                      </div>
-
-                      {/* 5. Complete Detailed Article + Inline Live Editor */}
-                      <div className="space-y-3">
-                        <div className="flex flex-wrap items-center justify-between gap-2 pb-1 border-b border-slate-200">
-                          <span className="text-xs font-extrabold text-[#0B235B]">
-                            लेख सामग्री पूर्वावलोकन (Live Article Preview)
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => setShowArticleEditorInPreview((v) => !v)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#0B235B] hover:bg-[#13327A] text-[#FACC15] text-[11px] font-bold cursor-pointer"
-                          >
-                            <Pencil className="w-3 h-3" />
-                            <span>
-                              {showArticleEditorInPreview
-                                ? 'Inline Editor बंद करें'
-                                : 'शीर्षक / लेख / टेबल / FAQ यहीं Edit करें'}
+                      <div
+                        data-article-theme="permanent-light"
+                        className="bg-white text-black border border-[#CBD5E1] rounded-2xl p-4 sm:p-6 space-y-6 shadow-xs"
+                      >
+                        {/* 2. Article Title & Meta */}
+                        <header className="space-y-3 border-b-2 border-[#E2E8F0] pb-4">
+                          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs font-semibold text-[#374151]">
+                            <span className="text-[#0B235B] font-extrabold">{previewModel.profile.badgeHi}</span>
+                            <span aria-hidden="true">·</span>
+                            <span>{article.stateScope || 'Bihar'}</span>
+                            <span aria-hidden="true">·</span>
+                            <span
+                              className={
+                                article.officialDomainConfirmed
+                                  ? 'text-emerald-700 font-bold'
+                                  : 'text-amber-700 font-bold'
+                              }
+                            >
+                              {article.officialDomainConfirmed
+                                ? 'आधिकारिक स्रोत सत्यापित'
+                                : 'आधिकारिक स्रोत समीक्षा आवश्यक'}
                             </span>
-                          </button>
-                        </div>
+                          </div>
+                          <h1 className="text-[22px] sm:text-[28px] lg:text-[32px] font-extrabold text-[#0B235B] leading-[1.3] [text-wrap:balance] break-words">
+                            {previewModel.title}
+                          </h1>
+                        </header>
 
-                        {showArticleEditorInPreview && (
-                          <div className="p-3.5 rounded-xl bg-slate-50 border border-blue-200 space-y-3 text-xs">
-                            <div className="grid grid-cols-1 gap-2.5">
-                              <div>
-                                <label className="block font-extrabold text-[#0B235B] mb-1">
-                                  पोस्ट शीर्षक (Title Hindi)
-                                </label>
-                                <input
-                                  type="text"
-                                  value={article.titleHi}
-                                  onChange={(e) => updateArticleField('titleHi', e.target.value)}
-                                  className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-semibold"
-                                />
-                              </div>
-                              <div>
-                                <label className="block font-extrabold text-[#0B235B] mb-1">
-                                  संक्षिप्त परिचय (Short Summary Hindi)
-                                </label>
-                                <textarea
-                                  rows={2}
-                                  value={article.shortSummaryHi}
-                                  onChange={(e) => updateArticleField('shortSummaryHi', e.target.value)}
-                                  className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white"
-                                />
-                              </div>
-                              <div>
-                                <label className="block font-extrabold text-[#0B235B] mb-1">
-                                  पूरा लेख, Headings व Tables (Markdown — बदलाव नीचे तुरंत दिखेंगे)
-                                </label>
-                                <textarea
-                                  rows={12}
-                                  value={article.fullContentHi}
-                                  onChange={(e) => updateArticleField('fullContentHi', e.target.value)}
-                                  className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-mono text-[11px] leading-relaxed"
-                                />
-                              </div>
-                            </div>
+                        {hasUnstoredExtraDates && (
+                          <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
+                            <strong>सूचना:</strong> फीस अंतिम तिथि / सुधार तिथि / अन्य तिथियाँ मुख्य लेख (Markdown) में शामिल हैं। लाइव पोस्ट में अलग से केवल प्रारंभ, अंतिम, परीक्षा, एडमिट कार्ड और परिणाम तिथि के कॉलम दिखते हैं।
+                          </div>
+                        )}
 
-                            {/* Inline FAQ Editor */}
-                            <div className="space-y-2 pt-2 border-t border-slate-200">
-                              <div className="flex items-center justify-between gap-2">
-                                <span className="font-extrabold text-[#0B235B]">
-                                  FAQ संपादक ({(article.faqs || []).length})
+                        <Scheme2uArticleContent
+                          model={previewModel}
+                          isHindi
+                          officialPdfUrl={article.officialPdfUrl}
+                          beforeBodySlot={
+                            <div className="space-y-3">
+                              <div className="flex flex-wrap items-center justify-between gap-2 pb-1 border-b border-slate-200">
+                                <span className="text-xs font-extrabold text-[#0B235B]">
+                                  लेख सामग्री पूर्वावलोकन (Live Article Preview)
                                 </span>
                                 <button
                                   type="button"
-                                  onClick={() =>
-                                    updateArticleField('faqs', [
-                                      ...(article.faqs || []),
-                                      { q: '', a: '' }
-                                    ])
-                                  }
-                                  className="px-2.5 py-1 rounded bg-emerald-700 text-white text-[11px] font-bold cursor-pointer"
+                                  onClick={() => setShowArticleEditorInPreview((v) => !v)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#0B235B] hover:bg-[#13327A] text-[#FACC15] text-[11px] font-bold cursor-pointer"
                                 >
-                                  + FAQ जोड़ें
+                                  <Pencil className="w-3 h-3" />
+                                  <span>
+                                    {showArticleEditorInPreview
+                                      ? 'Inline Editor बंद करें'
+                                      : 'शीर्षक / लेख / टेबल / FAQ यहीं Edit करें'}
+                                  </span>
                                 </button>
                               </div>
-                              {(article.faqs || []).map((fq, fIdx) => (
-                                <div key={fIdx} className="p-2.5 rounded-lg bg-white border border-slate-200 space-y-1.5">
-                                  <div className="flex items-center gap-2">
-                                    <input
-                                      type="text"
-                                      placeholder={`प्रश्न ${fIdx + 1}`}
-                                      value={fq.q}
-                                      onChange={(e) => {
-                                        const next = [...(article.faqs || [])];
-                                        next[fIdx] = { ...next[fIdx], q: e.target.value };
-                                        updateArticleField('faqs', next);
-                                      }}
-                                      className="flex-1 px-2.5 py-1.5 rounded border border-slate-300 font-semibold"
-                                    />
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        const next = (article.faqs || []).filter((_, i) => i !== fIdx);
-                                        updateArticleField('faqs', next);
-                                      }}
-                                      className="px-2 py-1 rounded bg-red-100 text-red-800 font-bold text-[10px] cursor-pointer"
-                                    >
-                                      हटाएँ
-                                    </button>
+
+                              {showArticleEditorInPreview && (
+                                <div className="p-3.5 rounded-xl bg-slate-50 border border-blue-200 space-y-3 text-xs">
+                                  <div className="grid grid-cols-1 gap-2.5">
+                                    <div>
+                                      <label className="block font-extrabold text-[#0B235B] mb-1">
+                                        पोस्ट शीर्षक (Title Hindi)
+                                      </label>
+                                      <input
+                                        type="text"
+                                        value={article.titleHi}
+                                        onChange={(e) => updateArticleField('titleHi', e.target.value)}
+                                        className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-semibold"
+                                      />
+                                    </div>
+                                    <div>
+                                      <label className="block font-extrabold text-[#0B235B] mb-1">
+                                        संक्षिप्त परिचय (Short Summary Hindi)
+                                      </label>
+                                      <textarea
+                                        rows={2}
+                                        value={article.shortSummaryHi}
+                                        onChange={(e) => updateArticleField('shortSummaryHi', e.target.value)}
+                                        className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white"
+                                      />
+                                    </div>
+                                    <div>
+                                      <label className="block font-extrabold text-[#0B235B] mb-1">
+                                        पूरा लेख, Headings व Tables (Markdown — बदलाव नीचे तुरंत दिखेंगे)
+                                      </label>
+                                      <textarea
+                                        rows={12}
+                                        value={article.fullContentHi}
+                                        onChange={(e) => updateArticleField('fullContentHi', e.target.value)}
+                                        className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-mono text-[11px] leading-relaxed"
+                                      />
+                                    </div>
                                   </div>
-                                  <textarea
-                                    rows={2}
-                                    placeholder={`उत्तर ${fIdx + 1}`}
-                                    value={fq.a}
-                                    onChange={(e) => {
-                                      const next = [...(article.faqs || [])];
-                                      next[fIdx] = { ...next[fIdx], a: e.target.value };
-                                      updateArticleField('faqs', next);
-                                    }}
-                                    className="w-full px-2.5 py-1.5 rounded border border-slate-300"
-                                  />
+
+                                  {/* Inline FAQ Editor */}
+                                  <div className="space-y-2 pt-2 border-t border-slate-200">
+                                    <div className="flex items-center justify-between gap-2">
+                                      <span className="font-extrabold text-[#0B235B]">
+                                        FAQ संपादक ({(article.faqs || []).length})
+                                      </span>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          updateArticleField('faqs', [
+                                            ...(article.faqs || []),
+                                            { q: '', a: '' }
+                                          ])
+                                        }
+                                        className="px-2.5 py-1 rounded bg-emerald-700 text-white text-[11px] font-bold cursor-pointer"
+                                      >
+                                        + FAQ जोड़ें
+                                      </button>
+                                    </div>
+                                    {(article.faqs || []).map((fq, fIdx) => (
+                                      <div key={fIdx} className="p-2.5 rounded-lg bg-white border border-slate-200 space-y-1.5">
+                                        <div className="flex items-center gap-2">
+                                          <input
+                                            type="text"
+                                            placeholder={`प्रश्न ${fIdx + 1}`}
+                                            value={fq.q}
+                                            onChange={(e) => {
+                                              const next = [...(article.faqs || [])];
+                                              next[fIdx] = { ...next[fIdx], q: e.target.value };
+                                              updateArticleField('faqs', next);
+                                            }}
+                                            className="flex-1 px-2.5 py-1.5 rounded border border-slate-300 font-semibold"
+                                          />
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              const next = (article.faqs || []).filter((_, i) => i !== fIdx);
+                                              updateArticleField('faqs', next);
+                                            }}
+                                            className="px-2 py-1 rounded bg-red-100 text-red-800 font-bold text-[10px] cursor-pointer"
+                                          >
+                                            हटाएँ
+                                          </button>
+                                        </div>
+                                        <textarea
+                                          rows={2}
+                                          placeholder={`उत्तर ${fIdx + 1}`}
+                                          value={fq.a}
+                                          onChange={(e) => {
+                                            const next = [...(article.faqs || [])];
+                                            next[fIdx] = { ...next[fIdx], a: e.target.value };
+                                            updateArticleField('faqs', next);
+                                          }}
+                                          className="w-full px-2.5 py-1.5 rounded border border-slate-300"
+                                        />
+                                      </div>
+                                    ))}
+                                  </div>
                                 </div>
-                              ))}
+                              )}
                             </div>
-                          </div>
-                        )}
-
-                        {cleanPreviewBody.trim() && (
-                          <div className="max-w-none text-black bg-white">
-                            <RichMarkdownArticle content={cleanPreviewBody} />
-                          </div>
-                        )}
-                      </div>
-
-                      {/* 6. Important Links (single deduplicated section: 1. Official Website, 2. Direct Apply Online, 3. Single PDF — ALWAYS immediately above FAQs) */}
-                      <div className="space-y-3">
-                        <div className={SCHEME2U_DESIGN.card}>
-                          <div className={`${SCHEME2U_DESIGN.navyHeaderBar} flex flex-wrap items-center justify-between gap-2`}>
-                            <span>महत्वपूर्ण लिंक (Important Links)</span>
+                          }
+                          linksHeaderActions={
                             <div className="flex flex-wrap items-center gap-1.5">
                               <button
                                 type="button"
@@ -2448,87 +2390,38 @@ export const OneClickAutoPublish: React.FC<OneClickAutoPublishProps> = ({
                                 <span>{showLinksEditorInPreview ? 'Hide Link Editor' : 'Edit / Add / Delete Links'}</span>
                               </button>
                             </div>
-                          </div>
-                          {previewLinksResult.links.length > 0 ? (
-                            <div className="divide-y divide-[#E2E8F0] text-xs sm:text-sm bg-white">
-                              {previewLinksResult.links.map((lnk) => (
-                                <div key={lnk.key} className="p-3.5 bg-white flex flex-wrap items-center justify-between gap-2">
-                                  <span className="font-semibold text-black flex flex-wrap items-center gap-2 min-w-0">
-                                    <span className="break-words">{lnk.label}</span>
-                                    {lnk.linkType && (
-                                      <span className={`px-1.5 py-0.5 rounded text-[10px] font-extrabold shrink-0 ${lnk.isPdf ? 'bg-red-100 text-red-800' : 'bg-blue-50 text-[#0B235B] border border-blue-200'}`}>
-                                        {lnk.linkType}
-                                      </span>
-                                    )}
-                                  </span>
-                                  <a
-                                    href={lnk.url}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className={
-                                      lnk.isPdf
-                                        ? 'px-3 py-1.5 rounded-lg bg-red-600 text-white font-extrabold text-xs shrink-0'
-                                        : lnk.kind === 'official'
-                                        ? 'px-3 py-1.5 rounded-lg border border-[#0B235B] bg-white text-[#0B235B] font-extrabold text-xs shrink-0'
-                                        : 'px-3 py-1.5 rounded-lg bg-[#0B235B] text-[#FACC15] font-extrabold text-xs shrink-0'
-                                    }
-                                  >
-                                    {lnk.actionLabel}
-                                  </a>
-                                </div>
-                              ))}
-                            </div>
-                          ) : (
-                            <div className="p-4 bg-white text-xs text-slate-600">
-                              अभी कोई सत्यापित Important Link नहीं दिख रहा है। नीचे दिए गए एडिटर से लिंक जोड़ें या Edit करें।
-                            </div>
-                          )}
+                          }
+                          afterLinksSlot={
+                            showLinksEditorInPreview ? (
+                              <ImportantLinksEditor
+                                entries={linkEntries}
+                                onChangeEntries={handleLinkEntriesChange}
+                                values={{
+                                  officialWebsiteUrl: article.officialWebsiteUrl || '',
+                                  officialApplicationUrl: article.officialApplicationUrl || '',
+                                  officialPdfUrl: article.officialPdfUrl || ''
+                                }}
+                                labels={linkLabels}
+                                types={linkTypes}
+                                topicTitle={article.titleHi || article.titleEn}
+                                manuallyEdited={linksManuallyEdited}
+                                isSaving={isSavingLinks}
+                                onChange={handleLinksChange}
+                                onSaveChanges={handleSaveLinksChanges}
+                                compact
+                                headingHi="Unlimited Important Links (Preview से सीधे Add / Edit / Delete करें)"
+                              />
+                            ) : null
+                          }
+                          showEmptyLinksHint
+                        />
+
+                        {/* 9. Related Posts */}
+                        <div className="pt-3 border-t border-[#E2E8F0] text-xs text-[#374151]">
+                          <strong className="text-[#0B235B]">9. Related Posts:</strong> प्रकाशित होने के बाद इस श्रेणी ({article.category}) के संबंधित लेख लाइव पेज पर सबसे नीचे स्वतः दिखाई देंगे।
                         </div>
-
-                        {showLinksEditorInPreview && (
-                          <ImportantLinksEditor
-                            entries={linkEntries}
-                            onChangeEntries={handleLinkEntriesChange}
-                            values={{
-                              officialWebsiteUrl: article.officialWebsiteUrl || '',
-                              officialApplicationUrl: article.officialApplicationUrl || '',
-                              officialPdfUrl: article.officialPdfUrl || ''
-                            }}
-                            labels={linkLabels}
-                            types={linkTypes}
-                            topicTitle={article.titleHi || article.titleEn}
-                            manuallyEdited={linksManuallyEdited}
-                            isSaving={isSavingLinks}
-                            onChange={handleLinksChange}
-                            onSaveChanges={handleSaveLinksChanges}
-                            compact
-                            headingHi="Unlimited Important Links (Preview से सीधे Add / Edit / Delete करें)"
-                          />
-                        )}
                       </div>
-
-                      {/* 8. FAQs */}
-                      {previewFaqs.length > 0 && (
-                        <div className="space-y-3">
-                          <h3 className={SCHEME2U_DESIGN.sectionTitle}>
-                            अक्सर पूछे जाने वाले प्रश्न (FAQs)
-                          </h3>
-                          <div className="space-y-2">
-                            {previewFaqs.map((f, idx) => (
-                              <div key={idx} className="p-3.5 rounded-xl bg-[#F8FAFC] border border-[#CBD5E1] border-l-4 border-l-[#0B235B] text-xs sm:text-sm">
-                                <p className="font-extrabold text-[#0B235B]">Q{idx + 1}. {f.q}</p>
-                                <p className="text-black mt-1">{f.a}</p>
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-
-                      {/* 9. Related Posts */}
-                      <div className="pt-3 border-t border-[#E2E8F0] text-xs text-[#374151]">
-                        <strong className="text-[#0B235B]">9. Related Posts:</strong> प्रकाशित होने के बाद इस श्रेणी ({article.category}) के संबंधित लेख लाइव पेज पर सबसे नीचे स्वतः दिखाई देंगे।
-                      </div>
-                    </>
+                    </div>
                   );
                 })()}
               </div>

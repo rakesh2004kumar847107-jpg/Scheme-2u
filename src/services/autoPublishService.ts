@@ -1085,6 +1085,7 @@ export async function publishAutoDraftNow(params: {
       shortSummaryHi: (article.shortSummaryHi || '').trim().slice(0, 1200),
       shortSummaryEn: (article.shortSummaryEn || '').trim().slice(0, 1000),
       fullContentHi: (article.fullContentHi || '').trim().slice(0, 60000),
+      fullContentEn: (article.fullContentEn || '').trim().slice(0, 60000),
       category: (article.category || 'jobs').trim().slice(0, 60),
       subcategory: (article.subcategory || '').trim().slice(0, 80),
       stateScope: article.stateScope || 'Bihar',
@@ -1101,11 +1102,24 @@ export async function publishAutoDraftNow(params: {
       bannerStoragePath: (uploadedBanner.bannerStoragePath || '').trim().slice(0, 300),
       bannerContentType: (uploadedBanner.bannerContentType || '').trim().slice(0, 60),
       bannerHeadlineHi: (article.bannerHeadlineHi || '').trim().slice(0, 200),
+      author: (article.author || 'Scheme 2U Editorial Team').trim().slice(0, 160),
+      organizationHi: (article.organizationHi || '').trim().slice(0, 300),
+      organizationEn: (article.organizationEn || '').trim().slice(0, 240),
+      advertisementNumber: (article.advertisementNumber || '').trim().slice(0, 120),
+      totalVacancies: (article.totalVacancies || '').trim().slice(0, 120),
+      salaryPayScale: (article.salaryPayScale || '').trim().slice(0, 200),
       applicationStartDate: (article.applicationStartDate || '').trim().slice(0, 120),
       applicationLastDate: (article.applicationLastDate || '').trim().slice(0, 120),
       examDate: (article.examDate || '').trim().slice(0, 120),
       admitCardDate: (article.admitCardDate || '').trim().slice(0, 120),
       resultDate: (article.resultDate || '').trim().slice(0, 120),
+      applicationFee: (article.applicationFee || '').trim().slice(0, 2000),
+      ageLimit: (article.ageLimit || '').trim().slice(0, 1000),
+      eligibility: (article.eligibility || '').trim().slice(0, 8000),
+      requiredDocuments: (article.requiredDocuments || '').trim().slice(0, 6000),
+      selectionProcess: (article.selectionProcess || '').trim().slice(0, 4000),
+      howToApply: (article.howToApply || '').trim().slice(0, 8000),
+      importantInstructions: (article.importantInstructions || '').trim().slice(0, 6000),
       officialApplicationUrl: cleanOptionalHttpUrl(article.officialApplicationUrl),
       officialWebsiteUrl: cleanOptionalHttpUrl(article.officialWebsiteUrl),
       officialPdfUrl: cleanOptionalHttpUrl(article.officialPdfUrl),
@@ -1114,7 +1128,15 @@ export async function publishAutoDraftNow(params: {
       sourceUrls: Array.isArray(article.sourceUrls)
         ? article.sourceUrls.map((u) => cleanOptionalHttpUrl(u)).filter(Boolean).slice(0, 20)
         : [],
-      faqs: Array.isArray(article.faqs) ? article.faqs.slice(0, 12) : [],
+      faqs: Array.isArray(article.faqs)
+        ? article.faqs
+            .filter((f) => f && f.q && f.a)
+            .slice(0, 12)
+            .map((f) => ({
+              q: String(f.q).trim().slice(0, 240),
+              a: String(f.a).trim().slice(0, 600)
+            }))
+        : [],
       publicationStatus: 'published',
       verificationStatus: 'verified',
       lastVerifiedDate: todayStr,
